@@ -67,16 +67,14 @@
     .notesDate { color: $grayTextColor; font-size: rem.convert(12px); margin-block: rem.convert(4px 10px); }
   }
 }
-// Keep metadata and archive actions available in the existing compact layouts.
+// Allow trash actions to fit in compact layouts.
 @media (min-width: 481px) {
-  .plantListWrap:is(.plantListWrap--columns-5, .plantListWrap--columns-6, .plantListWrap--columns-7, .plantListWrap--columns-8) .plantWrap {
-    .plantInfo .aboutPlant .aboutPlantWrap .textInfos .dateOfAppearance { display: block; font-size: rem.convert(13px); }
-    .btnsWrap.cardBtns { display: flex; max-width: 100%; }
+  .plantListWrap--compact .plantWrap {
+    .btnsWrap.cardBtns { max-width: 100%; }
   }
 }
 @media (max-width: 480px) {
   .plantListWrap--mobile-compact .plantWrap {
-    .plantInfo .aboutPlant .aboutPlantWrap .textInfos .dateOfAppearance { display: block; font-size: rem.convert(13px); }
-    .btnsWrap.cardBtns { display: flex; max-width: 100%; }
+    .btnsWrap.cardBtns { max-width: 100%; }
   }
 }

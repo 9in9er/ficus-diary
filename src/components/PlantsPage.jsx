@@ -46,9 +46,9 @@ function PlantsPage({ isWishlist = false }) {
     const [gridColumns, setGridColumns] = useState(
         () => {
             const savedColumns = Number(localStorage.getItem(gridStorageKey));
-            if (isWishlist) return [2, 3, 4].includes(savedColumns) ? savedColumns : 4;
-            if ([5, 6, 7].includes(savedColumns)) return 8;
-            return [2, 3, 4, 8].includes(savedColumns) ? savedColumns : 4;
+            if (isWishlist) return [2, 3, 4, 5].includes(savedColumns) ? savedColumns : 4;
+            if ([6, 7].includes(savedColumns)) return 8;
+            return [2, 3, 4, 5, 8].includes(savedColumns) ? savedColumns : 4;
         }
     );
     const [mobileCompact, setMobileCompact] = useState(
@@ -64,10 +64,11 @@ function PlantsPage({ isWishlist = false }) {
     }, [mobileCompact, isWishlist]);
     
     // Preserve the preferred mode while adapting its column count to the viewport.
-    const visibleGridColumns = !isWishlist && gridColumns === 8
+    const isCompactGrid = !isWishlist && gridColumns === 8;
+    const visibleGridColumns = isCompactGrid
         ? (compactColumns || 4)
         : Math.min(Math.max(gridColumns, regularColumns[0]), regularColumns[regularColumns.length - 1]);
-    const plantListClassName = `plantListWrap plantListWrap--columns-${visibleGridColumns} ${!isWishlist && mobileCompact ? 'plantListWrap--mobile-compact' : ''}`;
+    const plantListClassName = `plantListWrap plantListWrap--columns-${visibleGridColumns} ${isCompactGrid ? 'plantListWrap--compact' : ''} ${!isWishlist && mobileCompact ? 'plantListWrap--mobile-compact' : ''}`;
 
     const submitNewPlant = async (event) => {
         event.preventDefault();
@@ -135,7 +136,7 @@ function PlantsPage({ isWishlist = false }) {
                     setShowOnlyNeedReplant={filters.setShowOnlyNeedReplant}
                     showTrash={showTrash}
                     setShowTrash={filters.setShowTrash}
-                    gridColumns={visibleGridColumns >= 5 ? 8 : visibleGridColumns}
+                    gridColumns={isCompactGrid && compactColumns ? 8 : visibleGridColumns}
                     compactColumns={compactColumns}
                     regularColumns={regularColumns}
                     setGridColumns={setGridColumns}

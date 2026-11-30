@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 function getGridLayout() {
     const width = window.innerWidth;
+    if (width >= 1900) return { regularColumns: [4, 5], compactColumns: 8 };
     if (width > 1680) return { regularColumns: [3, 4], compactColumns: 8 };
     if (width >= 1680) return { regularColumns: [3], compactColumns: 8 };
     if (width >= 1440) return { regularColumns: [3], compactColumns: 7 };

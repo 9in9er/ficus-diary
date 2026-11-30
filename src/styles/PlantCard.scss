@@ -66,6 +66,7 @@
                     width: 100%;
 
                     .dateOfAppearance,
+                    .purchasePrice,
                     .notesBlock {
                         display: none;
                     }
@@ -691,19 +692,17 @@
         }
     }
 
-    @each $columns in 5, 6, 7, 8 {
-        .plantListWrap--columns-#{$columns} .plantWrap {
-            @include compactPlantCard;
-        }
+    .plantListWrap--compact .plantWrap {
+        @include compactPlantCard;
     }
 
-    .plantListWrap--columns-5 .plantWrap {
+    .plantListWrap--compact.plantListWrap--columns-5 .plantWrap {
         padding: rem.convert(10px);
     }
 
-    // Keep the four-column layout stable as cards become narrower.
+    // Keep full four- and five-column cards side by side as they become narrower.
     @container (max-width: 380px) {
-        .plantListWrap:not(.plantListWrap--columns-4) .plantWrap .plantInfo .aboutPlant {
+        .plantListWrap:not(.plantListWrap--columns-4, .plantListWrap--columns-5:not(.plantListWrap--compact)) .plantWrap .plantInfo .aboutPlant {
             .plantName {
                 width: 100%;
                 overflow-wrap: anywhere;
@@ -723,7 +722,7 @@
             }
         }
 
-        .plantListWrap:not(.plantListWrap--columns-4) .plantWrap .btnsWrap.cardBtns {
+        .plantListWrap:not(.plantListWrap--columns-4, .plantListWrap--columns-5:not(.plantListWrap--compact)) .plantWrap .btnsWrap.cardBtns {
             position: static;
             margin-top: rem.convert(15px);
             flex-wrap: wrap;

@@ -11,6 +11,7 @@ jest.mock('./ScrollToTop', () => () => null);
 jest.mock('./Footer', () => () => null);
 jest.mock('../i/icons/grid-3-columns.svg', () => ({ ReactComponent: () => <svg /> }));
 jest.mock('../i/icons/grid-4-columns.svg', () => ({ ReactComponent: () => <svg /> }));
+jest.mock('../i/icons/grid-5-columns.svg', () => ({ ReactComponent: () => <svg /> }));
 jest.mock('../i/icons/grid-8-columns.svg', () => ({ ReactComponent: () => <svg /> }));
 jest.mock('../i/icons/grid-1-column.svg', () => ({ ReactComponent: () => <svg /> }));
 jest.mock('../i/icons/grid-2-columns.svg', () => ({ ReactComponent: () => <svg /> }));
@@ -40,7 +41,8 @@ afterEach(() => {
 });
 
 test.each([
-    [1920, 8, [3, 4]], [1681, 8, [3, 4]], [1680, 8, [3]], [1679, 7, [3]], [1440, 7, [3]],
+    [2560, 8, [4, 5]], [1920, 8, [4, 5]], [1900, 8, [4, 5]], [1899, 8, [3, 4]],
+    [1681, 8, [3, 4]], [1680, 8, [3]], [1679, 7, [3]], [1440, 7, [3]],
     [1439, 6, [2]], [1280, 6, [2]], [1279, 5, [2]], [481, 5, [2]],
     [480, null, [3, 4]], [375, null, [3, 4]],
 ])('offers the right compact grid at %i px', (width, compactColumns, regularColumns) => {
@@ -52,7 +54,7 @@ test.each([
     expect(controls.getAllByRole('button')).toHaveLength(regularColumns.length + (compactColumns ? 1 : 0));
     expect(controls.queryAllByRole('button', { name: /^Средние:/ })).toHaveLength(regularColumns.length - 1);
     regularColumns.forEach((columns, index) => {
-        expect(controls.getByRole('button', { name: `${index === 0 ? 'Крупные' : 'Средние'}: ${columns} карточки в ряду` }))
+        expect(controls.getByRole('button', { name: `${index === 0 ? 'Крупные' : 'Средние'}: ${columns} ${columns === 5 ? 'карточек' : 'карточки'} в ряду` }))
             .toHaveAttribute('aria-pressed', !compactColumns && columns === 4 ? 'true' : 'false');
     });
     const compactButtons = controls.queryAllByRole('button', { name: /^Компактные:/ });
@@ -63,6 +65,38 @@ test.each([
     });
     expect(screen.getByRole('list', { name: 'Растения' }))
         .toHaveClass(`plantListWrap--columns-${compactColumns || 4}`);
+});
+
+test('keeps five medium cards distinct from compact mode and remembers the selection', () => {
+    resize(1900);
+    const { unmount } = renderPage();
+    const grid = screen.getByRole('list', { name: 'Растения' });
+    const large = screen.getByRole('button', { name: 'Крупные: 4 карточки в ряду' });
+    const medium = screen.getByRole('button', { name: 'Средние: 5 карточек в ряду' });
+    const compact = screen.getByRole('button', { name: 'Компактные: 8 карточек в ряду' });
+    expect(large).toHaveAttribute('aria-pressed', 'true');
+    expect(grid).toHaveClass('plantListWrap--columns-4');
+
+    fireEvent.click(medium);
+    expect(grid).toHaveClass('plantListWrap--columns-5');
+    expect(grid).not.toHaveClass('plantListWrap--compact');
+    expect(medium).toHaveAttribute('aria-pressed', 'true');
+    expect(compact).toHaveAttribute('aria-pressed', 'false');
+    expect(localStorage.getItem('plantsGridColumns')).toBe('5');
+
+    resize(1899);
+    expect(grid).toHaveClass('plantListWrap--columns-4');
+    resize(1900);
+    expect(grid).toHaveClass('plantListWrap--columns-5');
+    unmount();
+    renderPage();
+    expect(screen.getByRole('list', { name: 'Растения' })).toHaveClass('plantListWrap--columns-5');
+    expect(screen.getByRole('button', { name: 'Средние: 5 карточек в ряду' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Компактные: 8 карточек в ряду' }));
+    expect(screen.getByRole('list', { name: 'Растения' })).toHaveClass('plantListWrap--columns-8', 'plantListWrap--compact');
+    resize(1024);
+    expect(screen.getByRole('list', { name: 'Растения' })).toHaveClass('plantListWrap--columns-5', 'plantListWrap--compact');
 });
 
 test('adapts compact mode on resize and keeps mobile selection independent', () => {

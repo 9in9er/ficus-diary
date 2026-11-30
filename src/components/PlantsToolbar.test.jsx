@@ -6,6 +6,7 @@ import PlantsToolbar from './PlantsToolbar';
 // CRA's SVG test transformer emits React 18 elements; use the React 19 runtime.
 jest.mock('../i/icons/grid-3-columns.svg', () => ({ ReactComponent: () => <svg /> }));
 jest.mock('../i/icons/grid-4-columns.svg', () => ({ ReactComponent: () => <svg /> }));
+jest.mock('../i/icons/grid-5-columns.svg', () => ({ ReactComponent: () => <svg /> }));
 jest.mock('../i/icons/grid-8-columns.svg', () => ({ ReactComponent: () => <svg /> }));
 jest.mock('../i/icons/grid-1-column.svg', () => ({ ReactComponent: () => <svg /> }));
 jest.mock('../i/icons/grid-2-columns.svg', () => ({ ReactComponent: () => <svg /> }));

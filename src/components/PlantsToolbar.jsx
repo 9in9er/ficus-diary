@@ -6,6 +6,7 @@ import shovelIcon from '../i/icons/shovel.svg';
 import trashIcon from '../i/icons/trash.svg';
 import { ReactComponent as GridThreeIcon } from '../i/icons/grid-3-columns.svg';
 import { ReactComponent as GridFourIcon } from '../i/icons/grid-4-columns.svg';
+import { ReactComponent as GridFiveIcon } from '../i/icons/grid-5-columns.svg';
 import { ReactComponent as GridEightIcon } from '../i/icons/grid-8-columns.svg';
 import { ReactComponent as GridOneIcon } from '../i/icons/grid-1-column.svg';
 import { ReactComponent as GridTwoIcon } from '../i/icons/grid-2-columns.svg';
@@ -21,7 +22,7 @@ function ToolbarIcon({ name }) {
 }
 
 function GridControls({ mobile, value, onChange, compactColumns, regularColumns }) {
-    const icons = { 2: GridTwoIcon, 3: GridThreeIcon, 4: GridFourIcon };
+    const icons = { 2: GridTwoIcon, 3: GridThreeIcon, 4: GridFourIcon, 5: GridFiveIcon };
     const choices = mobile ? [
         { value: false, Icon: GridOneIcon, label: 'Обычный вид: 1 карточка в ряду' },
         { value: true, Icon: GridTwoIcon, label: 'Компактный вид: 2 карточки в ряду' },
@@ -29,7 +30,7 @@ function GridControls({ mobile, value, onChange, compactColumns, regularColumns 
         ...regularColumns.map((columns, index) => ({
             value: columns,
             Icon: icons[columns],
-            label: `${index === 0 ? 'Крупные' : 'Средние'}: ${columns} карточки в ряду`,
+            label: `${index === 0 ? 'Крупные' : 'Средние'}: ${columns} ${columns === 5 ? 'карточек' : 'карточки'} в ряду`,
         })),
         ...(compactColumns ? [{ value: 8, Icon: GridEightIcon, label: `Компактные: ${compactColumns} карточек в ряду` }] : []),
     ];
