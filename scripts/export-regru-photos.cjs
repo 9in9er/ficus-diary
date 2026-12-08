@@ -12,6 +12,7 @@ const digest = (bytes, algorithm = 'sha256') => createHash(algorithm).update(byt
 
 async function inventory(client, bucket) {
   const entries = [];
+  const tokens = new Set();
   let token;
   do {
     const page = await client.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: 'plants/', ContinuationToken: token }));
@@ -20,8 +21,9 @@ async function inventory(client, bucket) {
       if (!validKey(object.Key) || !object.ETag || !Number.isSafeInteger(object.Size) || object.Size < 1) throw new Error('Unexpected source object');
       entries.push({ key: object.Key, size: object.Size, etag: object.ETag });
     }
-    if (page.IsTruncated && (!page.NextContinuationToken || page.NextContinuationToken === token)) throw new Error('Invalid source pagination');
+    if (page.IsTruncated && (!page.NextContinuationToken || tokens.has(page.NextContinuationToken))) throw new Error('Invalid source pagination');
     token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    if (token) tokens.add(token);
   } while (token);
   entries.sort((a, b) => a.key.localeCompare(b.key, 'en'));
   if (new Set(entries.map((x) => x.key)).size !== entries.length) throw new Error('Duplicate source keys');
@@ -42,6 +44,9 @@ async function safeDirectory(root, key) {
 async function exportPhotos({ client, bucket, destination }) {
   // Use a dedicated private directory. No source writes/deletes exist in this script.
   const root = path.resolve(destination);
+  const relative = path.relative(path.resolve(__dirname, '..'), root);
+  const insideRepository = relative === '' || (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative));
+  if (insideRepository && !['backups', 'migration-data'].includes(relative.split(path.sep)[0])) throw new Error('Photo exports must stay outside tracked/public repository directories');
   await fs.mkdir(root, { recursive: true, mode: 0o700 });
   if ((await fs.lstat(root)).isSymbolicLink() || await fs.realpath(root) !== root) throw new Error('Unsafe export root');
   const manifestPath = path.join(root, 'manifest.json');
@@ -78,7 +83,11 @@ async function exportPhotos({ client, bucket, destination }) {
   if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error('Source inventory changed; stop writes and repeat export');
   const manifest = { version: 1, complete: true, count: objects.length,
     totalBytes: objects.reduce((n, item) => n + item.size, 0), objects };
-  await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+  const partial = path.join(root, `manifest-${randomUUID()}.part`);
+  try {
+    await fs.writeFile(partial, JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+    await fs.link(partial, manifestPath); // Never publish a partial completion manifest.
+  } finally { await fs.unlink(partial).catch(() => {}); }
   return { count: manifest.count, totalBytes: manifest.totalBytes };
 }
 
@@ -88,7 +97,8 @@ async function main() {
   const env = process.env;
   if (!env.YANDEX_BUCKET_NAME || !env.YANDEX_ACCESS_KEY_ID || !env.YANDEX_SECRET_ACCESS_KEY) throw new Error('Missing source configuration');
   const endpoint = env.YANDEX_S3_ENDPOINT || 'https://storage.yandexcloud.net';
-  if (new URL(endpoint).origin !== 'https://storage.yandexcloud.net') throw new Error('Unexpected source endpoint');
+  const source = new URL(endpoint);
+  if (source.origin !== 'https://storage.yandexcloud.net' || source.pathname !== '/' || source.search || source.hash || source.username || source.password) throw new Error('Unexpected source endpoint');
   const client = new S3Client({ endpoint, region: 'ru-central1', forcePathStyle: true,
     credentials: { accessKeyId: env.YANDEX_ACCESS_KEY_ID, secretAccessKey: env.YANDEX_SECRET_ACCESS_KEY },
     requestChecksumCalculation: 'WHEN_REQUIRED', responseChecksumValidation: 'WHEN_REQUIRED' });

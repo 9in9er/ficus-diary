@@ -40,3 +40,7 @@ JSON и другие приватные ключи Firebase, секреты Yand
 - Секреты: `gitleaks git --log-opts='--all --full-history -m' --redact --no-banner .` и `gitleaks dir --redact --no-banner` для подготовленного артефакта.
 - Установка локального hook: `git config core.hooksPath .githooks` (требуется Gitleaks).
 - Не удаляйте Node backend и Vercel-конфигурацию до успешного переноса.
+- Подготовка данных не разрешает остановку приложения или перенос фотографий.
+  Перед freeze/copy сообщите о готовности и дождитесь команды владельца.
+  См. `docs/regru-data-migration.md`; реальным ключам и приватным migration receipts
+  нельзя менять место хранения без явного разрешения владельца.

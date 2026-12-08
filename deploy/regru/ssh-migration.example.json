@@ -1,0 +1,10 @@
+{
+  "host": "ssh.example.com",
+  "port": 22,
+  "user": "EXAMPLE",
+  "base": "/home/EXAMPLE/ficus",
+  "identityFile": "/PRIVATE/ficus-migration/id_ed25519",
+  "knownHostsFile": "/PRIVATE/ficus-migration/known_hosts",
+  "hostKeySha256": "REPLACE_WITH_TRUSTED_SHA256_FINGERPRINT_FROM_HOSTING_PANEL",
+  "restricted": true
+}

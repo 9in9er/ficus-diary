@@ -83,3 +83,19 @@ test('REG.RU export refuses symlink destinations', { skip: process.platform === 
   await assert.rejects(exportPhotos({ client: client(), bucket: 'test-bucket', destination: root }), /Unsafe destination/);
   assert.deepEqual(await fs.readdir(outside), []);
 });
+
+test('REG.RU export rejects multi-page token cycles and multipart objects use SHA-256 without treating ETag as MD5', async (t) => {
+  const root = await fixture(t);
+  let page = 0;
+  const cycling = client({ list: () => ({ Contents: [], IsTruncated: true, NextContinuationToken: ++page % 2 ? 'a' : 'b' }) });
+  await assert.rejects(exportPhotos({ client: cycling, bucket: 'test-bucket', destination: root }), /pagination/);
+  const multipart = '"not-an-md5-2"';
+  const source = { async send(command) {
+    if (command.constructor.name === 'ListObjectsV2Command') return { Contents: [{ Key: key, Size: bytes.length, ETag: multipart }] };
+    assert.equal(command.input.IfMatch, multipart);
+    return { ContentLength: bytes.length, ETag: multipart, Body: [bytes] };
+  } };
+  await exportPhotos({ client: source, bucket: 'test-bucket', destination: root });
+  const manifest = JSON.parse(await fs.readFile(path.join(root, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.objects[0].sha256, createHash('sha256').update(bytes).digest('hex'));
+});

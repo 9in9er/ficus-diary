@@ -268,8 +268,46 @@ $tests['migration manifest detects missing, corrupt and duplicate objects'] = fu
     $file = $files->root.DIRECTORY_SEPARATOR.'manifest.json'; file_put_contents($file, json_encode($manifest));
     eq(MigrationVerifier::verify($files, $file)['count'], 1);
     file_put_contents($files->path($key), str_repeat('x', strlen($bytes))); fails(fn() => MigrationVerifier::verify($files, $file));
+    fails(fn() => MigrationVerifier::verify($files, $file, true)); // Existing mismatches can never be overwritten by copy.
     unlink($files->path($key)); fails(fn() => MigrationVerifier::verify($files, $file));
+    eq(MigrationVerifier::verify($files, $file, true)['missingCount'], 1);
+    eq(MigrationVerifier::verify($files, $file, true)['missingBytes'], strlen($bytes));
     $manifest['objects'][] = $manifest['objects'][0]; $manifest['count'] = 2; file_put_contents($file, json_encode($manifest)); fails(fn() => MigrationVerifier::verify($files, $file));
+};
+$tests['migration snapshot digest is order independent and notices changes beyond photo fields'] = function (): void {
+    $a = ['one' => '2026-12-08T11:00:00Z', 'two' => '2026-12-08T11:01:00Z'];
+    eq(MigrationVerifier::snapshotDigest($a), MigrationVerifier::snapshotDigest(array_reverse($a, true)));
+    ok(MigrationVerifier::snapshotDigest($a) !== MigrationVerifier::snapshotDigest(['one' => $a['one']]));
+    ok(MigrationVerifier::snapshotDigest($a) !== MigrationVerifier::snapshotDigest(['one' => $a['one'], 'two' => '2026-12-08T11:02:00Z']));
+};
+$tests['direct SSH receiver preserves bytes and keys, skips matching files and never overwrites conflicts'] = function (): void {
+    [$db, $files] = fixture();
+    $bytes = webp(40, 20);
+    $key = LocalFiles::prefix('owner', 'p1').'photos/'.LocalFiles::uuid().'.webp';
+    $manifest = ['version' => 1, 'complete' => true, 'count' => 1, 'totalBytes' => strlen($bytes),
+        'objects' => [['key' => $key, 'size' => strlen($bytes), 'sha256' => hash('sha256', $bytes)]]];
+    $missing = Ficus\PhotoCopyReceiver::missing($files, $manifest);
+    eq(count($missing), 1);
+    $stream = fopen('php://temp', 'w+b'); fwrite($stream, $bytes); rewind($stream);
+    Ficus\PhotoCopyReceiver::receive($files, $missing, $stream); fclose($stream);
+    eq(file_get_contents($files->path($key)), $bytes);
+    eq(Ficus\PhotoCopyReceiver::missing($files, $manifest), []);
+    $bad = $manifest; $bad['objects'][0]['sha256'] = str_repeat('0', 64);
+    fails(fn() => Ficus\PhotoCopyReceiver::missing($files, $bad));
+    eq(file_get_contents($files->path($key)), $bytes);
+};
+$tests['direct receiver rejects corrupt, truncated and excess streams without publishing invalid files'] = function (): void {
+    [$db, $files] = fixture();
+    $bytes = webp(40, 20);
+    foreach ([substr($bytes, 0, -1), str_repeat('x', strlen($bytes))] as $input) {
+        $key = LocalFiles::prefix('owner', 'p1').'photos/'.LocalFiles::uuid().'.webp';
+        $entry = ['key' => $key, 'size' => strlen($bytes), 'sha256' => hash('sha256', $bytes)];
+        $stream = fopen('php://temp', 'w+b'); fwrite($stream, $input); rewind($stream);
+        fails(fn() => Ficus\PhotoCopyReceiver::receive($files, [$entry], $stream)); fclose($stream);
+        ok(!is_file($files->path($key)));
+    }
+    $stream = fopen('php://temp', 'w+b'); fwrite($stream, 'unexpected'); rewind($stream);
+    fails(fn() => Ficus\PhotoCopyReceiver::receive($files, [], $stream)); fclose($stream);
 };
 
 $failed = 0;
