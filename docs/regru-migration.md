@@ -55,7 +55,7 @@ BASE/
    приватном конфиге, без вывода в терминал (путь ниже замените своим):
 
    ```sh
-   php -r '$p="/home/EXAMPLE/ficus/private/config.php"; $c=require $p; $c["signing_key_base64"]=base64_encode(random_bytes(32)); file_put_contents($p,"<?php\nreturn ".var_export($c,true).";\n"); chmod($p,0600);'
+   php84 -r '$p="/home/EXAMPLE/ficus/private/config.php"; $c=require $p; $c["signing_key_base64"]=base64_encode(random_bytes(32)); file_put_contents($p,"<?php\nreturn ".var_export($c,true).";\n"); chmod($p,0600);'
    ```
 
    Не меняйте ключ при обычном деплое. Его замена аннулирует выданные ссылки.
@@ -110,7 +110,20 @@ Node и глобальный Composer на Рег.ру не используют
 
 После передачи файлов `scripts/check-regru-runtime.sh` через тот же SSH выполняет
 проверки PHP CLI, приватных прав и bootstrap без обращения к пользовательским
-данным. Затем с `curl --resolve` обращается к IP SSH-соединения с Host/SNI
+данным. На Рег.ру используется явно `php84`, включая разбор JSON HTTP-ответов;
+системный `php` может запускать PHP 8.2 и не применяется для серверных проверок.
+До передачи файлов проверяются доступность `php84` в SSH-сессии и версия 8.4.
+Версия PHP, настроенная Actions, относится только к runner, версия web PHP
+выбирается отдельно в панели. Приватный `bin/cli-preflight.php` печатает версию,
+успешные проверки и фиксированное имя этапа ошибки без значений конфигурации,
+путей, сообщений исключений и неожиданных выводов config/bootstrap. Пустой маркер
+корректен. Для повторения той же CLI-проверки в Shell-клиенте (путь фиктивный):
+
+```sh
+php84 -d display_errors=0 -d log_errors=0 /home/EXAMPLE/ficus/private/app/bin/cli-preflight.php /home/EXAMPLE/ficus
+```
+
+Затем с `curl --resolve` проверка обращается к IP SSH-соединения с Host/SNI
 `ficus-diary.ru`: проверяет выдачу именно загруженного index.html по SHA-256,
 SPA, неавторизованные ответы API и недоступность приватных/скрытых файлов. IP,
 конфиг, секреты и тела ответов не печатаются. Если web IP отличается от SSH IP,
@@ -202,7 +215,7 @@ Firebase пользователем. Не создавайте загрузки 
 6. На хостинге с PHP 8.4 выполните:
 
    ```sh
-   php /home/EXAMPLE/ficus/private/app/bin/verify-migration.php /home/EXAMPLE/ficus/private/config.php /home/EXAMPLE/ficus/private/migration/manifest.json
+   php84 /home/EXAMPLE/ficus/private/app/bin/verify-migration.php /home/EXAMPLE/ficus/private/config.php /home/EXAMPLE/ficus/private/migration/manifest.json
    ```
 
    Проверка читает каждый файл и сравнивает размер/SHA-256 со всеми записями

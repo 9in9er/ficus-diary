@@ -4,29 +4,8 @@ umask 077
 # Run through the verified SSH connection. No writes to Firebase, S3 or configuration.
 # No credentials, account names, IPs, response bodies or server paths are printed.
 base="${1:?Supply the dedicated deployment base}"
-php -r '
-ini_set("display_errors", "0"); ini_set("log_errors", "0");
-try {
-    $base = $argv[1];
-    if (PHP_VERSION_ID < 80400 || PHP_VERSION_ID >= 80500) throw new RuntimeException();
-    foreach (["curl", "openssl", "gd", "fileinfo", "mbstring", "sodium", "iconv"] as $extension) {
-        if (!extension_loaded($extension)) throw new RuntimeException();
-    }
-    if (!(gd_info()["WebP Support"] ?? false)) throw new RuntimeException();
-    $file = $base."/private/config.php";
-    $config = require $file;
-    if ($config["storage_root"] !== $base."/private/photos" || $config["service_account_file"] !== $base."/private/firebase-service-account.json") throw new RuntimeException();
-    foreach ([$file, $config["service_account_file"], $base."/private", $config["storage_root"]] as $private) {
-        if (!file_exists($private) || is_link($private) || (fileperms($private) & 0077) !== 0) throw new RuntimeException();
-    }
-    if (($config["enable_permanent_delete"] ?? null) !== false || ($config["diagnostic_token"] ?? null) !== "" || ($config["diagnostic_until"] ?? null) !== 0) throw new RuntimeException();
-    $_SERVER["DOCUMENT_ROOT"] = $base."/public";
-    $create = require $base."/private/app/bootstrap.php";
-    $app = $create($file);
-    if ($app->handle(["REQUEST_URI"=>"/api/photos", "REQUEST_METHOD"=>"POST"], [], "{}")[0] !== 401) throw new RuntimeException();
-    echo "CLI runtime, private permissions and application bootstrap: OK\n";
-} catch (Throwable) { fwrite(STDERR, "CLI preflight failed; check PHP extensions, private permissions and configuration privately.\n"); exit(1); }
-' "$base"
+command -v php84 >/dev/null 2>&1 || { echo 'Required PHP 8.4 CLI command php84 is unavailable in the SSH session.' >&2; exit 1; }
+php84 -d display_errors=0 -d log_errors=0 "$base/private/app/bin/cli-preflight.php" "$base"
 
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
@@ -64,7 +43,7 @@ echo 'SPA routing: OK'
 for specification in 'GET /api/photos 405' 'POST /api/photos 401' 'GET /api/files 403' 'POST /api/runtime 404'; do
   read -r method route expected_status <<< "$specification"
   request "$method" "$route"
-  if [[ "$status" != "$expected_status" ]] || ! php -r '$body=json_decode(file_get_contents($argv[1]),true); exit(is_array($body) && is_string($body["error"] ?? null) ? 0 : 1);' "$scratch/body"; then
+  if [[ "$status" != "$expected_status" ]] || ! php84 -d display_errors=0 -d log_errors=0 -r '$body=json_decode(file_get_contents($argv[1]),true); exit(is_array($body) && is_string($body["error"] ?? null) ? 0 : 1);' "$scratch/body"; then
     echo "Unauthenticated API check failed: $method $route (HTTP $status)."
     exit 1
   fi
