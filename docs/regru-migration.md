@@ -75,7 +75,7 @@ BASE/
 | Secret | Назначение |
 | --- | --- |
 | `REGRU_HOST`, `REGRU_USER`, `REGRU_PORT` | SSH хост, пользователь, порт (по умолчанию 22) |
-| `REGRU_BASE` | Абсолютный BASE без пробелов, например `/home/EXAMPLE/ficus` |
+| `REGRU_BASE` | Абсолютный BASE без пробелов, например `/home/EXAMPLE/ficus` или `/home/EXAMPLE/diary.example.com`; сегменты `.` и `..` запрещены |
 | `REGRU_SSH_PRIVATE_KEY` | Отдельный ключ деплоя для этого аккаунта |
 | `REGRU_KNOWN_HOSTS` | Проверенная строка known_hosts; для нестандартного порта `[host]:port` |
 

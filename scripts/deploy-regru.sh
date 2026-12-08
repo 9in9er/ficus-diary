@@ -7,7 +7,7 @@ port="${REGRU_PORT:-22}"
 [[ "$REGRU_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]+$ ]]
 [[ "$REGRU_USER" =~ ^[a-zA-Z0-9_-]+$ ]]
 [[ "$port" =~ ^[0-9]{1,5}$ ]] && (( port > 0 && port < 65536 ))
-[[ "$REGRU_BASE" =~ ^/[a-zA-Z0-9_/-]+$ && "$REGRU_BASE" != / && "$REGRU_BASE" != */../* && "$REGRU_BASE" != */.. ]]
+[[ "$REGRU_BASE" =~ ^(/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)+$ ]] || { echo 'Invalid REGRU_BASE: use an absolute path with named segments.' >&2; exit 1; }
 test -f build/index.html
 test -f php/vendor/autoload.php
 test -f php/composer.lock
