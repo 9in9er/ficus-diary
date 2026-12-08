@@ -4,9 +4,9 @@ umask 077
 # Run on the trusted CI runner. Remote target is a dedicated BASE with public/ and private/.
 : "${REGRU_HOST:?}" "${REGRU_USER:?}" "${REGRU_BASE:?}" "${REGRU_SSH_KEY_FILE:?}" "${REGRU_KNOWN_HOSTS_FILE:?}"
 port="${REGRU_PORT:-22}"
-[[ "$REGRU_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]+$ ]]
-[[ "$REGRU_USER" =~ ^[a-zA-Z0-9_-]+$ ]]
-[[ "$port" =~ ^[0-9]{1,5}$ ]] && (( port > 0 && port < 65536 ))
+[[ "$REGRU_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]+$ ]] || { echo 'Invalid REGRU_HOST format.' >&2; exit 1; }
+[[ "$REGRU_USER" =~ ^[a-zA-Z0-9_-]+$ ]] || { echo 'Invalid REGRU_USER format.' >&2; exit 1; }
+[[ "$port" =~ ^[0-9]{1,5}$ ]] && (( port > 0 && port < 65536 )) || { echo 'Invalid REGRU_PORT format.' >&2; exit 1; }
 [[ "$REGRU_BASE" =~ ^(/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)+$ ]] || { echo 'Invalid REGRU_BASE: use an absolute path with named segments.' >&2; exit 1; }
 test -f build/index.html
 test -f php/vendor/autoload.php
@@ -15,7 +15,18 @@ ssh_options=(-i "$REGRU_SSH_KEY_FILE" -p "$port" -o BatchMode=yes -o IdentitiesO
 remote="$REGRU_USER@$REGRU_HOST"
 # Pre-created marker prevents deploying into an accidental home/document-root path.
 # No remote delete is used. Secrets, photos, locks and migration manifests are never synced.
-ssh "${ssh_options[@]}" "$remote" "test -f '$REGRU_BASE/private/.ficus-deploy-target' && test -d '$REGRU_BASE/public' && test -d '$REGRU_BASE/private/app' && test ! -L '$REGRU_BASE/public' && test ! -L '$REGRU_BASE/private/app' && test -f '$REGRU_BASE/private/config.php'"
+ssh "${ssh_options[@]}" "$remote" "bash -s -- '$REGRU_BASE'" <<'PREFLIGHT'
+set -euo pipefail
+umask 077
+base="$1"
+test -f "$base/private/.ficus-deploy-target" || { echo 'Deployment target marker is missing.' >&2; exit 1; }
+test -d "$base/public" && test ! -L "$base/public" || { echo 'Deployment public directory is missing or unsafe.' >&2; exit 1; }
+test -d "$base/private" && test ! -L "$base/private" || { echo 'Deployment private directory is missing or unsafe.' >&2; exit 1; }
+test -f "$base/private/config.php" || { echo 'Private configuration file is missing.' >&2; exit 1; }
+test ! -L "$base/private/app" || { echo 'Deployment application directory is unsafe.' >&2; exit 1; }
+mkdir -p "$base/private/app"
+echo 'SSH deployment target verified; private application directory is ready.'
+PREFLIGHT
 stage="$(mktemp -d)"
 trap 'rm -rf -- "$stage"' EXIT
 mkdir -p "$stage/app" "$stage/public"
