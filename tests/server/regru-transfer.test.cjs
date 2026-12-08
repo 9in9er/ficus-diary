@@ -6,14 +6,24 @@ const os = require('node:os');
 const { EventEmitter } = require('node:events');
 const { PassThrough, Writable } = require('node:stream');
 const { createHash } = require('node:crypto');
-const { connection, sshArguments, verifiedHostLine, exchange } = require('../../scripts/transfer-regru-photos.cjs');
+const { connection, sshArguments, verifiedHostLine, exchange, transportFailure } = require('../../scripts/transfer-regru-photos.cjs');
 const config = () => ({ host: 'ssh.example.com', user: 'example', port: 22, base: '/home/example/diary.example.com',
   identityFile: path.resolve('private-identity'), knownHostsFile: path.resolve('private-known-hosts'), restricted: true });
 test('direct transfer pins SSH host and keeps forced commands limited to protocol modes', () => {
   const args = sshArguments(config(), 'copy');
   assert.ok(args.includes('StrictHostKeyChecking=yes')); assert.ok(args.includes('BatchMode=yes')); assert.equal(args.at(-1), 'copy');
+  assert.ok(args.includes('ConnectTimeout=15')); assert.ok(args.includes('ConnectionAttempts=1'));
   for (const patch of [{ host: '-oProxyCommand=bad' }, { base: '/home/../private' }, { user: 'user;command' }, { port: 0 }]) assert.throws(() => connection({ ...config(), ...patch }));
   assert.throws(() => sshArguments(config(), 'bash'));
+});
+test('transport diagnostics distinguish a missing banner from a key mismatch and never echo SSH output', () => {
+  const sensitive = 'private-test-detail-not-for-output';
+  const banner = transportFailure(`Connection timed out during banner exchange ${sensitive}`);
+  const changed = transportFailure(`REMOTE HOST IDENTIFICATION HAS CHANGED ${sensitive}`);
+  assert.match(banner, /before the server banner/); assert.match(changed, /identity verification failed/);
+  assert.notEqual(banner, changed);
+  for (const result of [banner, changed, transportFailure(`Permission denied (publickey). ${sensitive}`)]) assert.ok(!result.includes(sensitive));
+  assert.equal(transportFailure(sensitive), null);
 });
 test('host key scan is accepted only with the independently trusted fingerprint', () => {
   const bytes = Buffer.from('public-test-key-blob');

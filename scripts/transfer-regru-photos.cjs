@@ -13,6 +13,21 @@ const { S3Client } = require('@aws-sdk/client-s3');
 const { exportPhotos, validKey } = require('./export-regru-photos.cjs');
 const { validateReceipt } = require('./regru-migration-state.cjs');
 
+const transportFailures = {
+  scan: 'SSH host-key scan failed before verification. Use an independently verified existing host key; never disable host checking.',
+  banner: 'SSH connection timed out before the server banner. Server identity and authentication were not checked.',
+  timeout: 'SSH connection timed out. Migration was not confirmed.',
+  host: 'SSH server identity verification failed. Do not replace the trusted key without independent verification.',
+  auth: 'SSH public-key authentication failed. Migration was not confirmed.',
+};
+function transportFailure(stderr) {
+  if (/REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed/i.test(stderr)) return transportFailures.host;
+  if (/timed out during banner exchange/i.test(stderr)) return transportFailures.banner;
+  if (/Connection timed out|Operation timed out/i.test(stderr)) return transportFailures.timeout;
+  if (/Permission denied.*publickey/i.test(stderr)) return transportFailures.auth;
+  return null;
+}
+
 function connection(value) {
   if (!value || !/^[a-zA-Z0-9][a-zA-Z0-9.-]+$/.test(value.host) || !/^[a-zA-Z0-9_-]+$/.test(value.user)
     || !Number.isInteger(value.port) || value.port < 1 || value.port > 65535
@@ -27,6 +42,7 @@ function sshArguments(config, mode) {
   if (!['preflight', 'copy', 'verify'].includes(mode)) throw new Error('Invalid SSH operation');
   const command = config.restricted ? mode : `bash '${config.base}/private/app/bin/regru-ssh-migration.sh' ${mode}`;
   return ['-i', config.identityFile, '-p', String(config.port), '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=yes',
+    '-o', 'ConnectTimeout=15', '-o', 'ConnectionAttempts=1', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3',
     '-o', 'UserKnownHostsFile="' + config.knownHostsFile.replaceAll('\\', '/') + '"', '-T', config.user + '@' + config.host, command];
 }
 function verifiedHostLine(text, config) {
@@ -49,7 +65,9 @@ async function pinKnownHost(config) {
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
   if (!/^SHA256:[A-Za-z0-9+/]{43}$/.test(config.hostKeySha256 || '')) throw new Error('Trusted server fingerprint required before any connection');
   // A scan is never trusted by itself. Compare to the fingerprint entered from ISPmanager.
-  const result = await execFile('ssh-keyscan', ['-T', '10', '-t', 'ed25519', '-p', String(config.port), config.host], { timeout: 20000, maxBuffer: 1024 * 1024 });
+  let result;
+  try { result = await execFile('ssh-keyscan', ['-T', '10', '-t', 'ed25519', '-p', String(config.port), config.host], { timeout: 20000, maxBuffer: 1024 * 1024 }); }
+  catch { throw new Error(transportFailures.scan); }
   const line = verifiedHostLine(result.stdout, config);
   await fs.writeFile(config.knownHostsFile, line, { flag: 'wx', mode: 0o600 });
 }
@@ -69,7 +87,8 @@ async function exchange({ config, mode, header, directory, spawnImpl = spawn }) 
   child.stdin.on('error', () => {}); // write callbacks propagate failures without unhandled EPIPE.
   let outputBytes = 0;
   child.stdout.on('data', chunk => { outputBytes += chunk.length; if (outputBytes > 20 * 1024 * 1024) child.kill(); });
-  child.stderr.on('data', () => {}); // Never forward remote errors, keys, paths or filenames to logs.
+  let stderr = '';
+  child.stderr.on('data', chunk => { if (stderr.length < 65536) stderr += chunk; }); // Inspect fixed categories only; never print raw output.
   const timer = setTimeout(() => child.kill(), 15 * 60 * 1000);
   const exited = new Promise((resolve) => { child.once('error', () => resolve(-1)); child.once('close', resolve); });
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
@@ -97,7 +116,8 @@ async function exchange({ config, mode, header, directory, spawnImpl = spawn }) 
     const result = await response();
     if (await exited !== 0 || result.ok !== true) throw new Error('SSH verification failed');
     return result;
-  } finally { clearTimeout(timer); lines.close(); if (child.exitCode === null) child.kill(); }
+  } catch (error) { throw new Error(transportFailure(stderr) || error.message); }
+  finally { clearTimeout(timer); lines.close(); if (child.exitCode === null) child.kill(); }
 }
 async function main() {
   const args = process.argv.slice(2);
@@ -129,5 +149,5 @@ async function main() {
   if (mode === 'copy') await require('./regru-freeze.cjs').checkOldOrigins(receipt.oldOrigins);
   console.log(JSON.stringify({ verified: result.ok, objects: result.objects, bytes: result.bytes, references: result.references, sourceObjectsRetained: true }));
 }
-if (require.main === module) main().catch(() => { console.error('Direct migration not confirmed. Check the private SSH profile, frozen snapshot and source configuration. No raw errors, keys, filenames or user records printed.'); process.exitCode = 1; });
-module.exports = { connection, sshArguments, verifiedHostLine, exchange };
+if (require.main === module) main().catch(error => { console.error(Object.values(transportFailures).includes(error.message) ? error.message : 'Direct migration not confirmed. Check the private SSH profile, frozen snapshot and source configuration. No raw errors, keys, filenames or user records printed.'); process.exitCode = 1; });
+module.exports = { connection, sshArguments, verifiedHostLine, exchange, transportFailure };
