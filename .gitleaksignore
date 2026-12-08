@@ -1,0 +1,7 @@
+# Historical invalid-key fixtures in assert.rejects; exact findings only.
+91f61770b3123f2dd8c2153bd84f1264b68da6d7:tests/server/storage.test.cjs:generic-api-key:177
+64b3c1b348c08dc7a581769a6eaf5c31dd9a3e65:tests/server/storage.test.cjs:generic-api-key:123
+697afaebcac18cac3292b7b76c8c8acc28222791:tests/server/storage.test.cjs:generic-api-key:177
+1dac89da0558e71180c6126f35f59c7cdd1c2afb:tests/server/storage.test.cjs:generic-api-key:123
+156e7c00dab380294f6b2759a743dc5d7da8c220:tests/server/storage.test.cjs:generic-api-key:177
+831cf6476e4adcc659b49dd60dc15b0fb89e72e3:tests/server/storage.test.cjs:generic-api-key:177
