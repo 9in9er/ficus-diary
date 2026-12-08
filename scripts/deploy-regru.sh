@@ -15,7 +15,9 @@ ssh_options=(-i "$REGRU_SSH_KEY_FILE" -p "$port" -o BatchMode=yes -o IdentitiesO
 remote="$REGRU_USER@$REGRU_HOST"
 # Pre-created marker prevents deploying into an accidental home/document-root path.
 # No remote delete is used. Secrets, photos, locks and migration manifests are never synced.
-ssh "${ssh_options[@]}" "$remote" "bash -s -- '$REGRU_BASE'" <<'PREFLIGHT'
+{
+cat php/bin/php84-cli.sh
+cat <<'PREFLIGHT'
 set -euo pipefail
 umask 077
 base="$1"
@@ -25,10 +27,11 @@ test -d "$base/private" && test ! -L "$base/private" || { echo 'Deployment priva
 test -f "$base/private/config.php" || { echo 'Private configuration file is missing.' >&2; exit 1; }
 test ! -L "$base/private/app" || { echo 'Deployment application directory is unsafe.' >&2; exit 1; }
 mkdir -p "$base/private/app"
-command -v php84 >/dev/null 2>&1 || { echo 'Required PHP 8.4 CLI command php84 is unavailable in the SSH session.' >&2; exit 1; }
-php84 -d display_errors=0 -d log_errors=0 -r 'echo "Deployment CLI: PHP ".PHP_VERSION." (php84)\n"; if (PHP_VERSION_ID < 80400 || PHP_VERSION_ID >= 80500) { fwrite(STDERR, "Deployment requires PHP 8.4 CLI.\n"); exit(1); }'
+ficus_select_php_cli
+"$ficus_php_cli" -d display_errors=0 -d log_errors=0 -r 'echo "Deployment CLI: PHP ".PHP_VERSION." (verified executable)\n";'
 echo 'SSH deployment target verified; private application directory is ready.'
 PREFLIGHT
+} | ssh "${ssh_options[@]}" "$remote" "bash -s -- '$REGRU_BASE'"
 stage="$(mktemp -d)"
 trap 'rm -rf -- "$stage"' EXIT
 mkdir -p "$stage/app" "$stage/public"

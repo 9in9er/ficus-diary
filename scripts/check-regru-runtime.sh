@@ -4,8 +4,9 @@ umask 077
 # Run through the verified SSH connection. No writes to Firebase, S3 or configuration.
 # No credentials, account names, IPs, response bodies or server paths are printed.
 base="${1:?Supply the dedicated deployment base}"
-command -v php84 >/dev/null 2>&1 || { echo 'Required PHP 8.4 CLI command php84 is unavailable in the SSH session.' >&2; exit 1; }
-php84 -d display_errors=0 -d log_errors=0 "$base/private/app/bin/cli-preflight.php" "$base"
+source "$base/private/app/bin/php84-cli.sh"
+ficus_select_php_cli
+"$ficus_php_cli" -d display_errors=0 -d log_errors=0 "$base/private/app/bin/cli-preflight.php" "$base"
 
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
@@ -43,7 +44,7 @@ echo 'SPA routing: OK'
 for specification in 'GET /api/photos 405' 'POST /api/photos 401' 'GET /api/files 403' 'POST /api/runtime 404'; do
   read -r method route expected_status <<< "$specification"
   request "$method" "$route"
-  if [[ "$status" != "$expected_status" ]] || ! php84 -d display_errors=0 -d log_errors=0 -r '$body=json_decode(file_get_contents($argv[1]),true); exit(is_array($body) && is_string($body["error"] ?? null) ? 0 : 1);' "$scratch/body"; then
+  if [[ "$status" != "$expected_status" ]] || ! "$ficus_php_cli" -d display_errors=0 -d log_errors=0 -r '$body=json_decode(file_get_contents($argv[1]),true); exit(is_array($body) && is_string($body["error"] ?? null) ? 0 : 1);' "$scratch/body"; then
     echo "Unauthenticated API check failed: $method $route (HTTP $status)."
     exit 1
   fi
