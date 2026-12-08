@@ -174,7 +174,7 @@ test('permanent deletion removes original, thumbnail, staging and old versions o
   await storage.deletePlantFiles('owner', 'plant-1', connection);
   assert.deepEqual(deleted, keys);
   await assert.rejects(storage.deletePhotoVersions('owner', 'plant-1', {
-    photoKey: 'foreign/key', photoThumbKey: 'foreign/thumb',
+    photoKey: 'foreign/key', photoThumbKey: 'foreign/thumb', // gitleaks:allow -- invalid deletion-scope fixtures
   }, connection), /Invalid deletion scope/);
 });
 

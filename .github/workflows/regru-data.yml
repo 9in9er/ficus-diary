@@ -1,0 +1,52 @@
+name: REG.RU private migration tools and target check
+on:
+  push:
+    branches: [feature/regru-migration]
+permissions:
+  contents: read
+concurrency:
+  group: regru-deployment
+  cancel-in-progress: false
+jobs:
+  data:
+    # This workflow cannot copy photographs. Source credentials and data never enter Actions.
+    if: >-
+      github.event.head_commit.message == 'migration: preflight REG.RU data transfer'
+    runs-on: ubuntu-latest
+    environment: regru
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Scan secrets before using migration credentials
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/ficus-data-tools"
+          bash scripts/install-gitleaks.sh "$RUNNER_TEMP/ficus-data-tools"
+          "$RUNNER_TEMP/ficus-data-tools/gitleaks" git --log-opts='--all --full-history -m' --redact --no-banner .
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: node --no-experimental-require-module --test tests/server/regru-export.test.cjs tests/server/regru-migration-state.test.cjs tests/server/regru-transfer.test.cjs
+      - name: Prepare private receiver and check target
+        shell: bash
+        env:
+          REGRU_HOST: ${{ secrets.REGRU_HOST }}
+          REGRU_USER: ${{ secrets.REGRU_USER }}
+          REGRU_PORT: ${{ secrets.REGRU_PORT }}
+          REGRU_BASE: ${{ secrets.REGRU_BASE }}
+          REGRU_SSH_PRIVATE_KEY: ${{ secrets.REGRU_SSH_PRIVATE_KEY }}
+          REGRU_KNOWN_HOSTS: ${{ secrets.REGRU_KNOWN_HOSTS }}
+          REACT_APP_FIREBASE_PROJECT_ID: ${{ vars.REACT_APP_FIREBASE_PROJECT_ID }}
+        run: |
+          umask 077
+          export REGRU_SSH_KEY_FILE="$RUNNER_TEMP/ficus-migration-key"
+          export REGRU_KNOWN_HOSTS_FILE="$RUNNER_TEMP/ficus-migration-hosts"
+          trap 'rm -f -- "$REGRU_SSH_KEY_FILE" "$REGRU_KNOWN_HOSTS_FILE"' EXIT
+          printf '%s\n' "$REGRU_SSH_PRIVATE_KEY" > "$REGRU_SSH_KEY_FILE"
+          printf '%s\n' "$REGRU_KNOWN_HOSTS" > "$REGRU_KNOWN_HOSTS_FILE"
+          unset REGRU_SSH_PRIVATE_KEY REGRU_KNOWN_HOSTS
+          bash scripts/check-regru-data-target.sh

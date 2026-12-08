@@ -1,0 +1,121 @@
+name: REG.RU checks and deployment
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy the selected revision to the configured REG.RU target
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: regru-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan complete Git history and current tracked files
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/ficus-tools" "$RUNNER_TEMP/ficus-source"
+          bash scripts/install-gitleaks.sh "$RUNNER_TEMP/ficus-tools"
+          "$RUNNER_TEMP/ficus-tools/gitleaks" git --log-opts='--all --full-history -m' --redact --no-banner .
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/ficus-source"
+          "$RUNNER_TEMP/ficus-tools/gitleaks" dir --redact --no-banner "$RUNNER_TEMP/ficus-source"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea # v2
+        with:
+          php-version: '8.4'
+          extensions: curl, fileinfo, gd, mbstring, openssl, sodium, iconv
+          tools: composer:v2
+          coverage: none
+      - run: npm ci
+      - run: composer install --working-dir=php --no-interaction --prefer-dist --no-dev --optimize-autoloader
+      - run: composer validate --working-dir=php --strict && composer audit --working-dir=php
+      - run: find php/src php/bin php/tests deploy/regru -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: php php/tests/run.php
+      - run: php php/tests/cli-preflight.php
+      - run: npm run test:server
+      - run: npm test -- --watchAll=false --runInBand
+        env:
+          CI: 'true'
+      - name: Build CRA with public Firebase web configuration only
+        run: npm run build
+        env:
+          CI: 'true'
+          GENERATE_SOURCEMAP: 'false'
+          REACT_APP_FIREBASE_API_KEY: ${{ vars.REACT_APP_FIREBASE_API_KEY }}
+          REACT_APP_FIREBASE_AUTH_DOMAIN: ${{ vars.REACT_APP_FIREBASE_AUTH_DOMAIN }}
+          REACT_APP_FIREBASE_PROJECT_ID: ${{ vars.REACT_APP_FIREBASE_PROJECT_ID }}
+          REACT_APP_FIREBASE_STORAGE_BUCKET: ${{ vars.REACT_APP_FIREBASE_STORAGE_BUCKET }}
+          REACT_APP_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.REACT_APP_FIREBASE_MESSAGING_SENDER_ID }}
+          REACT_APP_FIREBASE_APP_ID: ${{ vars.REACT_APP_FIREBASE_APP_ID }}
+
+  deploy:
+    needs: checks
+    # Production deploys follow successful main checks or an explicit manual request.
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && inputs.deploy)
+    runs-on: ubuntu-latest
+    environment: regru
+    concurrency:
+      group: regru-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea # v2
+        with:
+          php-version: '8.4'
+          extensions: curl, fileinfo, gd, mbstring, openssl, sodium, iconv
+          tools: composer:v2
+          coverage: none
+      - run: npm ci
+      - run: composer install --working-dir=php --no-interaction --prefer-dist --no-dev --optimize-autoloader
+      - run: npm run build
+        env:
+          CI: 'true'
+          GENERATE_SOURCEMAP: 'false'
+          REACT_APP_FIREBASE_API_KEY: ${{ vars.REACT_APP_FIREBASE_API_KEY }}
+          REACT_APP_FIREBASE_AUTH_DOMAIN: ${{ vars.REACT_APP_FIREBASE_AUTH_DOMAIN }}
+          REACT_APP_FIREBASE_PROJECT_ID: ${{ vars.REACT_APP_FIREBASE_PROJECT_ID }}
+          REACT_APP_FIREBASE_STORAGE_BUCKET: ${{ vars.REACT_APP_FIREBASE_STORAGE_BUCKET }}
+          REACT_APP_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.REACT_APP_FIREBASE_MESSAGING_SENDER_ID }}
+          REACT_APP_FIREBASE_APP_ID: ${{ vars.REACT_APP_FIREBASE_APP_ID }}
+      - name: Deploy over pinned SSH host connection
+        shell: bash
+        env:
+          REGRU_HOST: ${{ secrets.REGRU_HOST }}
+          REGRU_USER: ${{ secrets.REGRU_USER }}
+          REGRU_PORT: ${{ secrets.REGRU_PORT }}
+          REGRU_BASE: ${{ secrets.REGRU_BASE }}
+          REGRU_SSH_PRIVATE_KEY: ${{ secrets.REGRU_SSH_PRIVATE_KEY }}
+          REGRU_KNOWN_HOSTS: ${{ secrets.REGRU_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          export REGRU_SSH_KEY_FILE="$RUNNER_TEMP/ficus-deploy-key"
+          export REGRU_KNOWN_HOSTS_FILE="$RUNNER_TEMP/ficus-known-hosts"
+          trap 'rm -f -- "$REGRU_SSH_KEY_FILE" "$REGRU_KNOWN_HOSTS_FILE"' EXIT
+          printf '%s\n' "$REGRU_SSH_PRIVATE_KEY" > "$REGRU_SSH_KEY_FILE"
+          printf '%s\n' "$REGRU_KNOWN_HOSTS" > "$REGRU_KNOWN_HOSTS_FILE"
+          unset REGRU_SSH_PRIVATE_KEY REGRU_KNOWN_HOSTS
+          bash scripts/deploy-regru.sh

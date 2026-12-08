@@ -44,3 +44,32 @@ yarn-error.log*
 
 # Local production verification receipts for photo cleanup.
 /.photo-cleanup-confirmations/
+
+# PHP runtime, private deployment data and local verification tools.
+/.tools/
+/php/vendor/
+/private/
+/storage/
+/migration-data/
+/artifacts/
+*.phar
+*credentials*.json
+*service_account*.json
+*.sqlite*
+*.dump
+*.bak
+*.tar
+*.tar.gz
+*.zip
+*gitleaks-report*
+id_rsa*
+id_ed25519*
+.ssh/
+/photos/
+/php/config.php
+/deploy/regru/config.php
+**/config.local.php
+**/config.private.php
+*secrets*.json
+*.har
+*.jsonl

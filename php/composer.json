@@ -1,0 +1,20 @@
+{
+  "name": "ficus-diary/private-api",
+  "description": "Private local photo API for REG.RU shared hosting",
+  "type": "project",
+  "license": "proprietary",
+  "require": {
+    "php": "~8.4.0",
+    "ext-curl": "*",
+    "ext-fileinfo": "*",
+    "ext-gd": "*",
+    "ext-mbstring": "*",
+    "ext-openssl": "*",
+    "google/auth": "^1.45",
+    "guzzlehttp/guzzle": "^7.9.2",
+    "kreait/firebase-php": "^8.8"
+  },
+  "autoload": { "psr-4": { "Ficus\\": "src/" } },
+  "config": { "platform": { "php": "8.4.28" }, "sort-packages": true, "allow-plugins": {} },
+  "scripts": { "test": "@php tests/run.php" }
+}

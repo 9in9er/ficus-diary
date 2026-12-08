@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Temporary maintenance only. Never replace the normal repository rules permanently.
+    // Admin SDK is governed by IAM, so the old backend must also be blocked at Vercel.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
