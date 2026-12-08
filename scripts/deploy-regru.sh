@@ -31,3 +31,4 @@ rsync -rltz --safe-links --chmod=D700,F600 -e "$rsync_shell" "$stage/app/" "$rem
 rsync -rltz --safe-links --chmod=D755,F644 --exclude=/index.html -e "$rsync_shell" "$stage/public/" "$remote:$REGRU_BASE/public/"
 rsync -rltz --safe-links --chmod=F644 -e "$rsync_shell" "$stage/public/index.html" "$remote:$REGRU_BASE/public/index.html"
 echo 'Deployment files transferred. Private configuration and photos were not synchronized.'
+ssh "${ssh_options[@]}" "$remote" "bash -s -- '$REGRU_BASE'" < scripts/check-regru-runtime.sh

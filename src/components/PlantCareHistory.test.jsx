@@ -2,9 +2,10 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import PlantCareHistory, { getCareHistoryStats } from './PlantCareHistory';
 
 const log = [
-  '2026-10-01T23:30:00+03:00',
-  '2026-10-08T01:00:00+03:00',
-  '2026-10-18T12:00:00+03:00',
+  // Calendar intervals are measured in the viewer's local timezone.
+  '2026-10-01T23:30:00',
+  '2026-10-08T01:00:00',
+  '2026-10-18T12:00:00',
 ];
 
 const props = {

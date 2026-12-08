@@ -65,7 +65,12 @@ jobs:
 
   deploy:
     needs: checks
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' && inputs.deploy
+    # Bootstrap without changing main: only this explicit feature-branch commit opts in.
+    # Ordinary feature pushes and every pull_request event still skip deployment.
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/feature/regru-migration' && github.event.head_commit.message == 'ci: deploy REG.RU from feature branch') ||
+      (github.event_name == 'workflow_dispatch' && inputs.deploy)
     runs-on: ubuntu-latest
     environment: regru
     concurrency:
