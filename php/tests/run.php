@@ -334,6 +334,39 @@ $tests['direct receiver rejects corrupt, truncated and excess streams without pu
     fails(fn() => Ficus\PhotoCopyReceiver::receive($files, [], $stream)); fclose($stream);
 };
 
+$tests['soil feedback validates all nested dates, fields, conditions and the 32-entry limit'] = function (): void {
+    $check = ['checkedAt' => '2026-12-09T10:00:00.000Z', 'wateringAt' => '2026-12-01', 'condition' => 'wet'];
+    $override = ['until' => '2026-12-11', 'wateringAt' => '2026-12-01', 'reason' => 'soilCheck', 'createdAt' => $check['checkedAt']];
+    eq(count(Rules::feedbackFields(['soilCheckLog' => array_fill(0, 32, $check)])['soilCheckLog']), 32);
+    eq(Rules::feedbackFields(['wateringCheckOverride' => $override])['wateringCheckOverride'], $override);
+    foreach (['ready', 'slightlyMoist', 'wet'] as $condition) eq(Rules::feedbackFields(['soilCheckLog' => [array_replace($check, ['condition' => $condition])]])['soilCheckLog'][0]['condition'], $condition);
+    foreach ([
+        ['soilCheckLog' => null], ['soilCheckLog' => array_fill(0, 33, $check)],
+        ['soilCheckLog' => [array_replace($check, ['condition' => 'dry'])]], ['soilCheckLog' => [$check + ['extra' => true]]],
+        ['soilCheckLog' => [array_replace($check, ['checkedAt' => '2026-02-30T10:00:00.000Z'])]],
+        ['soilCheckLog' => [array_replace($check, ['checkedAt' => '2026-12-09T24:00:00.000Z'])]],
+        ['wateringCheckOverride' => array_replace($override, ['until' => '2026-02-29'])],
+        ['wateringCheckOverride' => array_replace($override, ['reason' => 'wet'])],
+        ['wateringCheckOverride' => $override + ['extra' => true]],
+    ] as $invalid) rejects(fn() => Rules::feedbackFields($invalid), 400);
+    eq(Rules::feedbackFields(['wateringCheckOverride' => null]), ['wateringCheckOverride' => null]);
+    eq(Rules::feedbackPatch(['wateringSettings' => ['mode' => 'smart']], ['wateringSettings' => ['mode' => 'off']])['wateringCheckOverride'], null);
+    eq(Rules::feedbackPatch([], ['name' => 'Keep']), ['name' => 'Keep']);
+    foreach ([['isWishlisted' => true], ['soldAt' => '2026-12-01'], ['deletedAt' => '2026-12-01'], ['wateringSettings' => ['mode' => 'off']]] as $plant) rejects(fn() => Rules::feedbackPatch($plant, ['soilCheckLog' => [$check]]), 400);
+};
+
+$tests['photo paths retain soil history and reset overrides atomically on settings changes'] = function () use ($fields): void {
+    [$db, $files, $links, $service] = fixture();
+    $check = ['checkedAt' => '2026-12-09T10:00:00.000Z', 'wateringAt' => null, 'condition' => 'wet'];
+    $override = ['until' => '2026-12-11', 'wateringAt' => null, 'reason' => 'soilCheck', 'createdAt' => $check['checkedAt']];
+    $db->records['plants/p1']['soilCheckLog'] = [$check]; $db->records['plants/p1']['wateringCheckOverride'] = $override;
+    $service->run('owner', ['action' => 'link', 'plantId' => 'p1', 'photo' => 'https://example.com/image.jpg', 'fields' => $fields]);
+    eq($db->records['plants/p1']['wateringCheckOverride'], $override);
+    $ticket = upload($service, $links, webp());
+    $service->run('owner', ['action' => 'commit', 'plantId' => 'p1', 'uploadId' => $ticket['uploadId'], 'fields' => $fields + ['wateringSettings' => ['mode' => 'fixed', 'fixedIntervalDays' => 12]]]);
+    eq($db->records['plants/p1']['wateringCheckOverride'], null); eq($db->records['plants/p1']['soilCheckLog'], [$check]);
+};
+
 $failed = 0;
 foreach ($tests as $name => $test) {
     try { $test(); echo 'PASS '.$name."\n"; }

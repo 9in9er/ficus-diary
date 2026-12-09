@@ -1,3 +1,5 @@
+import { adaptedInterval, soilObservations, validOverride, wateringCycle, parseCalendarDate, readSoilChecks } from './soilChecks';
+
 export type WateringState = 'empty' | 'learning' | 'waiting' | 'soon' | 'today' | 'overdue' | 'off';
 
 export type WateringSettings = { mode: 'smart' | 'fixed' | 'off'; fixedIntervalDays?: number };
@@ -26,6 +28,11 @@ export function validateWateringSettings(value: unknown): WateringSettings {
   return readWateringSettings(raw);
 }
 
+export function wateringSettingsChanged(before: unknown, after: unknown): boolean {
+  const a = readWateringSettings(before), b = readWateringSettings(after);
+  return a.mode !== b.mode || a.fixedIntervalDays !== b.fixedIntervalDays;
+}
+
 export interface WateringForecast {
   state: WateringState;
   count: number;
@@ -39,6 +46,9 @@ export interface WateringForecast {
   daysUntilCheck: number | null;
   progress: number | null;
   mode?: WateringSettings['mode'];
+  baseIntervalDays?: number | null;
+  informativeCycles?: number;
+  overrideReason?: 'soilCheck' | 'postponed';
 }
 
 const DAY = 86400000;
@@ -118,7 +128,7 @@ function applyInterval(result: WateringForecast, intervalDays: number, now: Date
 }
 
 /** One entry point for cards, filters and sorting; calendar logic stays shared. */
-export function getWateringForecast(log: readonly unknown[] | null | undefined, now: Date, settings?: unknown): WateringForecast {
+export function getWateringForecast(log: readonly unknown[] | null | undefined, now: Date, settings?: unknown, checks?: unknown, override?: unknown): WateringForecast {
   const stored = readWateringSettings(settings);
   const smart = calculateWateringForecast(log, now);
   if (stored.mode === 'off') return {
@@ -127,9 +137,25 @@ export function getWateringForecast(log: readonly unknown[] | null | undefined, 
   };
   if (stored.mode === 'fixed') {
     const base = { ...smart, mode: 'fixed' as const, intervals: [], minDays: null, maxDays: null };
-    return base.lastWatering ? applyInterval(base, stored.fixedIntervalDays!, now) : base;
+    return applyCheckOverride(base.lastWatering ? applyInterval(base, stored.fixedIntervalDays!, now) : base, log, now, checks, override);
   }
-  return { ...smart, mode: 'smart' };
+  const observations = soilObservations(log, checks, now);
+  const interval = smart.intervalDays === null ? null : adaptedInterval(smart.intervalDays, observations);
+  const forecast = interval === null ? smart : applyInterval(smart, interval, now);
+  return applyCheckOverride({ ...forecast, mode: 'smart', ...(observations.length ? { baseIntervalDays: smart.intervalDays, informativeCycles: observations.length } : {}) }, log, now, checks, override);
+}
+
+function applyCheckOverride(forecast: WateringForecast, log: unknown, now: Date, checks: unknown, override: unknown): WateringForecast {
+  if (!validOverride(override) || override.wateringAt !== wateringCycle(log, now) || Date.parse(override.createdAt) > now.getTime()) return forecast;
+  if (override.wateringAt !== null && Date.parse(override.createdAt) < (override.wateringAt.length === 10 ? parseCalendarDate(override.wateringAt).getTime() : Date.parse(override.wateringAt))) return forecast;
+  if (override.reason === 'soilCheck' && !readSoilChecks(checks).some(check => check.checkedAt === override.createdAt && check.wateringAt === override.wateringAt)) return forecast;
+  const nextCheck = parseCalendarDate(override.until);
+  const daysUntilCheck = localDayNumber(nextCheck) - localDayNumber(now);
+  const start = forecast.lastWatering ?? new Date(override.createdAt);
+  const total = localDayNumber(nextCheck) - localDayNumber(start);
+  return { ...forecast, nextCheck, daysUntilCheck, overrideReason: override.reason,
+    progress: total <= 0 ? 100 : Math.max(0, Math.min(100, (localDayNumber(now) - localDayNumber(start)) / total * 100)),
+    state: daysUntilCheck < 0 ? 'overdue' : daysUntilCheck === 0 ? 'today' : daysUntilCheck === 1 ? 'soon' : 'waiting' };
 }
 
 export function pluralizeDays(value: number): string {
@@ -141,6 +167,11 @@ export function pluralizeDays(value: number): string {
 
 export function wateringForecastLabel(forecast: WateringForecast): string {
   const days = forecast.daysUntilCheck ?? 0;
+  if (forecast.overrideReason) {
+    if (days <= 0) return 'Пора повторно проверить грунт';
+    if (forecast.overrideReason === 'postponed') return `Проверка отложена до ${forecast.nextCheck!.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}`;
+    return days === 1 ? 'Повторная проверка завтра' : `Повторная проверка через ${days} ${pluralizeDays(days)}`;
+  }
   switch (forecast.state) {
     case 'empty': case 'off': return '';
     case 'learning': return `Изучаем интервалы · ${forecast.count}/4`;

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { collection, addDoc, query, where, onSnapshot, doc, updateDoc } from 'firebase/firestore';
+import { collection, addDoc, query, where, onSnapshot, doc, updateDoc, runTransaction } from 'firebase/firestore';
 import { db } from '../firebase';
 import { getLocalDate } from '../utils/plantDates';
 import { getWishlistDetails } from '../utils/wishlist';
 import { photoRequest, savePlantPhoto } from '../services/plantPhotos';
 import { getDraftPhotoUrl } from '../utils/photoUrl';
 import { parsePrice, saleFields } from '../utils/plantSales';
-import { validateWateringSettings } from '../utils/smartWatering.ts';
+import { validateWateringSettings, wateringSettingsChanged, isActivePlant } from '../utils/smartWatering.ts';
+import { soilActionPatch, removeSoilCheckPatch, validOverride } from '../utils/soilChecks.ts';
 
 const CARE_LOG_LIMIT = 8;
 
@@ -36,6 +37,14 @@ export function usePlants(user) {
   }, [userId]);
 
   const updatePlant = (id, changes) => updateDoc(doc(db, 'plants', id), changes);
+  const transactPlant = (id, getPatch, activeOnly = false) => runTransaction(db, async (transaction) => {
+    const ref = doc(db, 'plants', id);
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists()) throw new Error('Растение не найдено.');
+    const current = snapshot.data();
+    if (!userId || current.userId !== userId || current._photoDeleting || (activeOnly && !isActivePlant(current))) throw new Error('Действие недоступно для этого растения.');
+    transaction.update(ref, getPatch(current));
+  });
 
   const saveWithPhoto = (id, draft, fields, creating = false, isWishlisted = false) => {
     let plantId = id;
@@ -72,7 +81,9 @@ export function usePlants(user) {
         ? { wateringSettings: validateWateringSettings(draft.wateringSettings) } : {}),
       ...(draft.hasSale ? saleFields(draft) : {}) };
     if (draft.photoSource === 'url') return saveWithPhotoUrl(id, draft, fields);
-    return draft.photoBlob ? saveWithPhoto(id, draft, fields) : updatePlant(id, fields);
+    if (draft.photoBlob) return saveWithPhoto(id, draft, fields);
+    return fields.wateringSettings === undefined ? updatePlant(id, fields) : transactPlant(id, current => ({ ...fields,
+      ...(wateringSettingsChanged(current.wateringSettings, fields.wateringSettings) ? { wateringCheckOverride: null } : {}) }));
   };
 
   const createWish = async (draft) => {
@@ -134,9 +145,17 @@ export function usePlants(user) {
     }),
     restorePlant: (id) => updatePlant(id, { deletedAt: null }),
     permanentlyDeletePlant: (id) => photoRequest(user, { action: 'delete', plantId: id }),
-    handleWaterPlant: (id, log) => appendCareEntry(id, 'wateringLog', log),
+    handleWaterPlant: (id) => transactPlant(id, current => ({
+      wateringLog: [...(Array.isArray(current.wateringLog) ? current.wateringLog : []), new Date().toISOString()].slice(-CARE_LOG_LIMIT),
+      wateringCheckOverride: null,
+    }), true),
     handleFertilizePlant: (id, log) => appendCareEntry(id, 'fertilizingLog', log),
-    deleteWateringEntry: (id, log, entry) => deleteCareEntry(id, 'wateringLog', log, entry),
+    deleteWateringEntry: (id, log, entry) => transactPlant(id, current => ({
+      wateringLog: (Array.isArray(current.wateringLog) ? current.wateringLog : []).filter(value => value !== entry),
+      ...(validOverride(current.wateringCheckOverride) && current.wateringCheckOverride.wateringAt === entry ? { wateringCheckOverride: null } : {}),
+    }), true),
+    saveSoilCheck: (id, action) => transactPlant(id, current => soilActionPatch(current, action, new Date()), true),
+    deleteSoilCheck: (id, checkedAt) => transactPlant(id, current => removeSoilCheckPatch(current, checkedAt), true),
     deleteFertilizingEntry: (id, log, entry) => deleteCareEntry(id, 'fertilizingLog', log, entry),
     addNoteToPlant,
     deleteNoteFromPlant: (id, notes, noteId) => updatePlant(id, {

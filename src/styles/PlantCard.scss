@@ -27,6 +27,29 @@
     > span { display: block; height: 100%; background: currentColor; }
 }
 
+.soilCheckActions {
+    display: inline-flex;
+    gap: rem.convert(4px);
+    margin-left: rem.convert(3px);
+    vertical-align: middle;
+    button { display: inline-flex; align-items: center; justify-content: center; padding: rem.convert(3px); border: 1px solid #d9e3da; border-radius: rem.convert(5px); background: #fff; cursor: pointer; }
+    img { width: rem.convert(16px); height: rem.convert(16px); }
+    button:focus-visible { outline: 2px solid #52775b; outline-offset: 2px; }
+}
+.soilCheckChoices {
+    border: 0; padding: 0; margin: rem.convert(16px 0);
+    legend { margin-bottom: rem.convert(8px); font-weight: 600; }
+    label { display: flex; align-items: center; gap: rem.convert(8px); margin: rem.convert(12px 0); }
+    input { flex-shrink: 0; }
+}
+.soilCheckDelay { display: flex; align-items: center; flex-wrap: wrap; gap: rem.convert(10px); margin: rem.convert(16px 0); select { padding: rem.convert(6px); } }
+.soilCheckButtons { flex-wrap: wrap; button { white-space: normal; } }
+.soilCheckHistory {
+    font-size: rem.convert(12px); margin: rem.convert(10px 0); summary { cursor: pointer; }
+    ul { list-style: none; padding: 0; max-height: rem.convert(220px); overflow: auto; }
+    li { display: flex; gap: rem.convert(8px); align-items: center; justify-content: space-between; margin: rem.convert(8px 0); }
+}
+
 .wateringForecastDetails {
     font-size: rem.convert(12px);
     line-height: 1.4;

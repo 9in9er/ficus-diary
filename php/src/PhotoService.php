@@ -101,7 +101,7 @@ final class PhotoService
                     if (!empty($latest['creating'])) $this->db->create($path, $fields + $keys + $this->defaults($uid, $wishlist));
                     else {
                         if (Rules::truthy($latestPlant['isWishlisted'] ?? null) !== $wishlist) throw new ApiError(409, 'Растение изменилось.');
-                        $this->db->update($path, $fields + $keys);
+                        $this->db->update($path, Rules::feedbackPatch($latestPlant, $fields) + $keys);
                     }
                     $this->db->update('_photoUploads/'.$body['uploadId'], ['committedKey' => $keys['photoKey'], 'committedThumbKey' => $keys['photoThumbKey']]);
                     return $keys;
@@ -119,7 +119,7 @@ final class PhotoService
                     $wishlist = $creating ? ($body['isWishlisted'] ?? false) === true : Rules::truthy($plant['isWishlisted'] ?? null);
                     $fields = Rules::fields($body['fields'] ?? null, $wishlist);
                     if ($creating) $this->db->create($path, $fields + ['photo' => $photo] + $this->defaults($uid, $wishlist));
-                    else $this->db->update($path, $fields + ['photo' => $photo, 'photoKey' => null, 'photoThumbKey' => null]);
+                    else $this->db->update($path, Rules::feedbackPatch($plant, $fields) + ['photo' => $photo, 'photoKey' => null, 'photoThumbKey' => null]);
                     return ['photo' => $photo];
                 });
 

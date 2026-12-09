@@ -1,5 +1,6 @@
 import { renderHook } from '@testing-library/react';
-import { addDoc, doc, onSnapshot, updateDoc, deleteDoc } from 'firebase/firestore';
+import { addDoc, doc, onSnapshot, updateDoc, deleteDoc, runTransaction } from 'firebase/firestore';
+import { mockTransaction } from '../testUtils/firestoreTransaction';
 import { usePlants } from './usePlants';
 import { photoRequest, savePlantPhoto } from '../services/plantPhotos';
 
@@ -7,7 +8,7 @@ jest.mock('../firebase', () => ({ db: {} }));
 jest.mock('../services/plantPhotos', () => ({ photoRequest: jest.fn(), savePlantPhoto: jest.fn() }));
 jest.mock('firebase/firestore', () => ({
   collection: jest.fn(), query: jest.fn(), where: jest.fn(), doc: jest.fn(),
-  onSnapshot: jest.fn(), addDoc: jest.fn(), updateDoc: jest.fn(), deleteDoc: jest.fn(),
+  onSnapshot: jest.fn(), addDoc: jest.fn(), updateDoc: jest.fn(), deleteDoc: jest.fn(), runTransaction: jest.fn(),
 }));
 const user = { uid: 'owner' };
 
@@ -38,6 +39,7 @@ beforeEach(() => {
   onSnapshot.mockImplementation((query, cb) => { cb({ docs: [] }); return jest.fn(); });
   savePlantPhoto.mockResolvedValue({ photoKey: 'new-key' });
   updateDoc.mockResolvedValue();
+  mockTransaction(runTransaction, updateDoc, () => ({ userId: 'owner', wateringLog: [] }));
 });
 
 test('new plant with photo keeps its ID on retry and does not create a partial document', async () => {
@@ -155,4 +157,24 @@ test('care, sale, trash and restore patches never overwrite watering settings', 
   await actions.sellPlant('plant', { soldAt: '2026-10-28', salePrice: '0' });
   await actions.cancelSale('plant'); await actions.acquireWish('plant');
   for (const [, patch] of updateDoc.mock.calls) expect(patch).not.toHaveProperty('wateringSettings');
+});
+
+test('watering reads fresh history and clears the previous cycle override instead of replacing with stale UI history', async () => {
+  const first = '2026-11-01T10:00:00.000Z', concurrent = '2026-11-08T10:00:00.000Z';
+  mockTransaction(runTransaction, updateDoc, () => ({ userId: 'owner', wateringLog: [first, concurrent],
+    soilCheckLog: [{ checkedAt: '2026-11-09T10:00:00.000Z', wateringAt: concurrent, condition: 'wet' }], wateringCheckOverride: { until: '2026-11-11', wateringAt: concurrent, reason: 'postponed', createdAt: '2026-11-09T10:00:00.000Z' } }));
+  const { result } = renderHook(() => usePlants(user));
+  await result.current.actions.handleWaterPlant('plant', [first]);
+  const patch = updateDoc.mock.calls[0][1];
+  expect(patch.wateringLog.slice(0, 2)).toEqual([first, concurrent]); expect(patch.wateringLog).toHaveLength(3);
+  expect(patch.wateringCheckOverride).toBeNull(); expect(patch).not.toHaveProperty('soilCheckLog');
+});
+
+test('deleting a linked watering invalidates its override and keeps checks for explanation without retraining them', async () => {
+  const entry = '2026-11-01T10:00:00.000Z';
+  mockTransaction(runTransaction, updateDoc, () => ({ userId: 'owner', wateringLog: [entry],
+    wateringCheckOverride: { until: '2026-11-11', wateringAt: entry, reason: 'postponed', createdAt: '2026-11-09T10:00:00.000Z' } }));
+  const { result } = renderHook(() => usePlants(user));
+  await result.current.actions.deleteWateringEntry('plant', [], entry);
+  expect(updateDoc).toHaveBeenCalledWith({ id: 'plant' }, { wateringLog: [], wateringCheckOverride: null });
 });

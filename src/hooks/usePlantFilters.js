@@ -25,7 +25,7 @@ function comparePlants(a, b, sortMode, forecasts) {
 
 export default function usePlantFilters(plants, sortStorageKey = 'plantsSortMode') {
   const now = useCalendarNow();
-  const forecasts = new Map(plants.filter(isActivePlant).map((plant) => [plant.id, getWateringForecast(plant.wateringLog, now, plant.wateringSettings)]));
+  const forecasts = new Map(plants.filter(isActivePlant).map((plant) => [plant.id, getWateringForecast(plant.wateringLog, now, plant.wateringSettings, plant.soilCheckLog, plant.wateringCheckOverride)]));
   const [showOnlyCheckDue, setShowOnlyCheckDue] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortMode, setSortMode] = useState(() => localStorage.getItem(sortStorageKey) || 'date');

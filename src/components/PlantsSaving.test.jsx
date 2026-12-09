@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { addDoc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { addDoc, onSnapshot, updateDoc, runTransaction } from 'firebase/firestore';
+import { mockTransaction } from '../testUtils/firestoreTransaction';
 import PlantsPage from './PlantsPage';
 
 jest.mock('../firebase', () => ({ db: {} }));
@@ -10,7 +11,7 @@ jest.mock('../hooks/useAuth', () => {
 });
 jest.mock('firebase/firestore', () => ({
   collection: jest.fn(), query: jest.fn(), where: jest.fn(), doc: jest.fn(),
-  onSnapshot: jest.fn(), addDoc: jest.fn(), updateDoc: jest.fn(), deleteDoc: jest.fn(),
+  onSnapshot: jest.fn(), addDoc: jest.fn(), updateDoc: jest.fn(), deleteDoc: jest.fn(), runTransaction: jest.fn(),
 }));
 jest.mock('../i/icons/grid-3-columns.svg', () => ({ ReactComponent: () => <svg /> }));
 jest.mock('../i/icons/grid-4-columns.svg', () => ({ ReactComponent: () => <svg /> }));
@@ -40,6 +41,7 @@ beforeEach(() => {
   });
   addDoc.mockResolvedValue({ id: 'plant-2' });
   updateDoc.mockResolvedValue();
+  mockTransaction(runTransaction, updateDoc, () => ({ userId: 'user-1', name: 'Фикус' }));
 });
 
 function renderPage() {

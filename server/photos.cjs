@@ -1,6 +1,7 @@
 const { randomUUID } = require('node:crypto');
 const { getFirebase } = require('./firebase.cjs');
 const storage = require('./storage.cjs');
+const { feedbackFields, feedbackPatch } = require('./wateringFeedback.cjs');
 
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const validId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id);
@@ -28,6 +29,9 @@ function plantFields(input, isWishlisted) {
     fail(400, 'Введите название растения (до 200 символов).');
   }
   const fields = { name: input.name.trim() };
+  const feedback = feedbackFields(input);
+  if (isWishlisted && Object.keys(feedback).length) fail(400, 'Проверка недоступна для вишлиста.');
+  Object.assign(fields, feedback);
   if (isWishlisted) {
     if (typeof input.description !== 'string' || input.description.length > 10000
       || typeof input.price !== 'string' || input.price.length > 200
@@ -88,7 +92,7 @@ function createPhotoService({ db, files = storage, now = () => Date.now(), delet
           });
         } else {
           // Old objects remain available for the existing permanent-delete flow.
-          tx.update(ref, { ...fields, photo, photoKey: null, photoThumbKey: null });
+          tx.update(ref, { ...feedbackPatch(plant, fields), photo, photoKey: null, photoThumbKey: null });
         }
         return { photo };
       });
@@ -173,7 +177,7 @@ function createPhotoService({ db, files = storage, now = () => Date.now(), delet
               || !!latestPlant.isWishlisted !== isWishlisted) {
               fail(409, 'Растение изменилось. Обновите страницу.');
             }
-            tx.update(ref, { ...fields, ...keys }); // Preserve legacy photo, including base64.
+            tx.update(ref, { ...feedbackPatch(latestPlant, fields), ...keys }); // Preserve legacy photo, including base64.
           }
           tx.update(ticketRef, { committedKey: keys.photoKey, committedThumbKey: keys.photoThumbKey });
           return keys;

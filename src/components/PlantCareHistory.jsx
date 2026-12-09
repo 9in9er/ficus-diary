@@ -5,6 +5,8 @@ import WateringForecast, { WateringForecastDetails } from './WateringForecast';
 import { pluralizeDays as forecastDays } from '../utils/smartWatering.ts';
 import closeIcon from '../i/icons/close.svg';
 import deleteIcon from '../i/icons/trash.svg';
+import { readSoilChecks } from '../utils/soilChecks.ts';
+import { soilConditionLabel } from './SoilCheckDialog';
 
 const HISTORY_OPEN_EVENT = 'plant-care-history-open';
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
@@ -54,6 +56,7 @@ function pluralizeDays(value) {
 export default function PlantCareHistory({
   plantId, log, title, historyTitle, emptyMessage, icon, iconAlt,
   actionClassName, listClassName, isTrash, isPending, onAction, onDelete, forecast,
+  soilCheckLog, onDeleteSoilCheck, onCheck, onPostpone,
 }) {
   const popupId = useId();
   const anchorRef = useRef(null);
@@ -63,6 +66,7 @@ export default function PlantCareHistory({
   const daysSinceLast = forecast ? forecast.elapsedDays : getDaysSinceLastAction(log);
   const elapsed = daysSinceLast === 0 ? 'сегодня' : forecast ? `${daysSinceLast} ${forecastDays(daysSinceLast)} назад` : `${daysSinceLast} дн. назад`;
   const { rows, average } = getCareHistoryStats(log);
+  const checks = readSoilChecks(soilCheckLog).slice().reverse();
   const careType = actionClassName === 'btnWatering' ? 'watering' : 'fertilizing';
 
   const close = useCallback(() => setIsOpen(false), []);
@@ -87,7 +91,7 @@ export default function PlantCareHistory({
 
   useLayoutEffect(() => {
     if (isOpen) updatePosition();
-  }, [isOpen, rows.length, forecast?.intervalDays, updatePosition]);
+  }, [isOpen, rows.length, checks.length, forecast?.intervalDays, updatePosition]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -141,6 +145,14 @@ export default function PlantCareHistory({
         </button>
       </div>
       <WateringForecastDetails forecast={forecast} />
+      {checks.length > 0 && <details className='soilCheckHistory'>
+        <summary>Проверки грунта ({checks.length})</summary>
+        <ul>{checks.map(check => <li key={check.checkedAt}>
+          <span><time dateTime={check.checkedAt}>{formatDate(check.checkedAt)}</time> · {soilConditionLabel[check.condition]}</span>
+          {!isTrash && onDeleteSoilCheck && <button className='plantCareDelete' type='button' disabled={isPending}
+            aria-label={`Удалить проверку грунта: ${formatDate(check.checkedAt)}`} onClick={() => onDeleteSoilCheck(check.checkedAt)}><img src={deleteIcon} alt='' /></button>}
+        </li>)}</ul>
+      </details>}
       <ul className={`plantCarePopoverList ${listClassName}`}>
         {rows.map(({ value, interval }, index) => (
           <li key={`${value}-${index}`}>
@@ -180,7 +192,7 @@ export default function PlantCareHistory({
         </button>
       )}
       <div className='plantCareContent'>
-        {(forecast ? forecast.count > 0 : log.length > 0) ? (
+        {(checks.length > 0 || (forecast ? forecast.count > 0 : log.length > 0)) ? (
           <button
             ref={anchorRef}
             className='plantCareSummary plantCareSummary--interactive'
@@ -200,7 +212,7 @@ export default function PlantCareHistory({
           </div>
         )}
       </div>
-      <WateringForecast forecast={forecast} />
+      <WateringForecast forecast={forecast} onCheck={onCheck} onPostpone={onPostpone} isPending={isPending} />
       {popup}
     </div>
   );

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 // Refresh after midnight, foregrounding, or a timezone/clock change while open.
 export default function useCalendarNow() {
-  const [now, setNow] = useState(() => new Date());
+  const [, setNow] = useState(() => new Date());
   useEffect(() => {
     let timer;
     const refresh = () => {
@@ -22,5 +22,7 @@ export default function useCalendarNow() {
       document.removeEventListener('visibilitychange', refresh);
     };
   }, []);
-  return now;
+  // Snapshot updates can arrive between timer ticks; read the clock on every render
+  // so a just-saved event is not treated as a future event for up to a minute.
+  return new Date();
 }
