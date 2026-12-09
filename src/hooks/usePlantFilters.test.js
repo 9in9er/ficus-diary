@@ -34,3 +34,26 @@ test('combines search, hidden and replant filters and sorts trash independently'
   expect(result.current.sortedPlants.map((plant) => plant.id)).toEqual(['hidden']);
   expect(result.current.sortedTrashPlants.map((plant) => plant.id)).toEqual(['trash-new', 'trash-old']);
 });
+
+test('sorts forecasts by deadline with pinned priority and combines filters', () => {
+  jest.useFakeTimers().setSystemTime(new Date(2026, 9, 29, 12));
+  const log = (last) => ['2026-10-01', '2026-10-08', '2026-10-15', last];
+  const items = [
+    { id: 'later', name: 'Фикус позже', wateringLog: log('2026-10-23') },
+    { id: 'today', name: 'Фикус сегодня', wateringLog: log('2026-10-22'), replanted: true },
+    { id: 'overdue', name: 'Фикус раньше', wateringLog: log('2026-10-21'), replanted: true },
+    { id: 'pinned', pinned: true }, { id: 'empty' },
+    { id: 'wish', isWishlisted: true, wateringLog: log('2026-10-21') },
+    { id: 'sold', soldAt: '2026-10-28', wateringLog: log('2026-10-21') },
+    { id: 'trash', deletedAt: '2026-10-28', wateringLog: log('2026-10-21') },
+  ];
+  try {
+    const { result } = renderHook(() => usePlantFilters(items));
+    act(() => result.current.setSortMode('check'));
+    expect(result.current.sortedPlants.map((plant) => plant.id)).toEqual(['pinned', 'overdue', 'today', 'later', 'empty', 'wish']);
+    act(() => { result.current.setShowOnlyCheckDue(true); result.current.setSearchQuery('Фикус'); result.current.setShowOnlyNeedReplant(true); });
+    expect(result.current.sortedPlants.map((plant) => plant.id)).toEqual(['overdue', 'today']);
+    act(() => { result.current.setShowOnlyNeedReplant(false); jest.advanceTimersByTime(2 * 86400000); });
+    expect(result.current.sortedPlants.map((plant) => plant.id)).toEqual(['overdue', 'today', 'later']);
+  } finally { jest.useRealTimers(); }
+});
