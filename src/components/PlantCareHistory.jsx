@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { formatDate, getDaysSinceLastAction } from '../utils/plantDates';
 import WateringForecast, { WateringForecastDetails } from './WateringForecast';
-import { pluralizeDays as forecastDays } from '../utils/smartWatering';
+import { pluralizeDays as forecastDays } from '../utils/smartWatering.ts';
 import closeIcon from '../i/icons/close.svg';
 import deleteIcon from '../i/icons/trash.svg';
 

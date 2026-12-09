@@ -1,4 +1,4 @@
-import { wateringForecastLabel, pluralizeDays } from '../utils/smartWatering';
+import { wateringForecastLabel, pluralizeDays } from '../utils/smartWatering.ts';
 
 export default function WateringForecast({ forecast }) {
   if (!forecast || forecast.state === 'empty') return null;

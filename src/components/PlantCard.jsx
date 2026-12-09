@@ -2,7 +2,7 @@ import { useState } from 'react';
 import useAutoResizeTextarea from '../hooks/useAutoResizeTextarea';
 import { formatDate } from '../utils/plantDates';
 import PlantCareHistory from './PlantCareHistory';
-import { calculateWateringForecast, isActivePlant } from '../utils/smartWatering';
+import { calculateWateringForecast, isActivePlant } from '../utils/smartWatering.ts';
 import '../styles/PlantCard.scss';
 
 import iconEmojiDroplet from '../i/icons/droplet.svg';

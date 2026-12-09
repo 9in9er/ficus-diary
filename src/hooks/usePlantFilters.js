@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import useCalendarNow from './useCalendarNow';
-import { calculateWateringForecast, isActivePlant } from '../utils/smartWatering';
+import { calculateWateringForecast, isActivePlant } from '../utils/smartWatering.ts';
 
 function comparePlants(a, b, sortMode, forecasts) {
   if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;

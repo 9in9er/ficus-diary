@@ -16,6 +16,8 @@
 }
 
 .wateringForecastTrack {
+    width: 100%;
+    max-width: rem.convert(150px);
     height: rem.convert(3px);
     margin-top: rem.convert(4px);
     overflow: hidden;
@@ -36,6 +38,8 @@
 }
 
 @mixin compactPlantCard {
+    .wateringForecastTrack { max-width: none; }
+
     .plantInfo {
         .aboutPlant {
             .plantName {
@@ -313,7 +317,6 @@
                                 grid-template-columns: rem.convert(40px) minmax(0, 1fr);
                                 align-content: start;
                                 row-gap: rem.convert(5px);
-                                min-height: rem.convert(112px);
 
                                 .wateringForecast {
                                     grid-column: 1 / -1;
