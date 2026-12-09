@@ -1,0 +1,29 @@
+@use 'sass-rem' as rem;
+
+.mainBlock.carePage {
+  max-width: rem.convert(1200px);
+  padding-bottom: rem.convert(120px);
+  .careHeading { display: flex; align-items: baseline; justify-content: space-between; gap: rem.convert(12px); flex-wrap: wrap; margin: rem.convert(24px 0 16px); time { color: #666; font-size: rem.convert(14px); } }
+  .careStats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: rem.convert(10px); margin: rem.convert(0 0 20px); div { background: white; border: 1px solid #ddd; border-radius: rem.convert(10px); padding: rem.convert(12px); } dt { font-size: rem.convert(13px); color: #666; } dd { margin: rem.convert(5px 0 0); font-size: rem.convert(24px); font-weight: 600; } }
+  .careControls { display: flex; flex-wrap: wrap; gap: rem.convert(12px); align-items: center; justify-content: space-between; margin-bottom: rem.convert(16px); > div { display: flex; flex-wrap: wrap; gap: rem.convert(6px); } > input { box-sizing: border-box; padding: rem.convert(10px); width: rem.convert(260px); max-width: 100%; background: white; border: 1px solid #ddd; border-radius: rem.convert(8px); } }
+  .btn { border: 1px solid #ddd; border-radius: rem.convert(7px); padding: rem.convert(7px 10px); background: white; color: #444; white-space: normal; }
+  .btn[aria-pressed='true'] { color: #006b2c; border-color: #008c38; background: #eaf6ee; }
+  .btnSubmit { color: #fff; background: #008c38; border-color: #008c38; }
+  .careSelectAll { display: inline-flex; gap: rem.convert(8px); align-items: center; font-size: rem.convert(14px); }
+  input[type='checkbox'] { width: rem.convert(18px); height: rem.convert(18px); accent-color: #008c38; flex-shrink: 0; cursor: pointer; }
+  .careGroup { margin-top: rem.convert(20px); h3 { font-size: rem.convert(17px); margin-bottom: rem.convert(10px); span { color: #777; font-weight: 400; margin-left: rem.convert(6px); } } }
+  .careRow { display: grid; grid-template-columns: rem.convert(20px 52px) minmax(130px, 1fr) minmax(200px, 1.4fr) auto; gap: rem.convert(14px); align-items: center; padding: rem.convert(12px); border: 1px solid #e1e1e1; border-radius: rem.convert(9px); margin-top: rem.convert(8px); background: white; min-width: 0; }
+  .careName { overflow-wrap: anywhere; min-width: 0; font-size: rem.convert(16px); small { display: block; font-size: rem.convert(12px); color: #777; margin-top: rem.convert(4px); } }
+  .carePhoto { width: rem.convert(52px); height: rem.convert(52px); overflow: hidden; border-radius: rem.convert(6px); display: grid; place-items: center; background: #eef2ed; > img { max-width: 100%; } > img:not(.careThumbnail) { width: rem.convert(28px); } .careThumbnail { width: 100%; } }
+  .plantCareRow { display: grid; grid-template-columns: rem.convert(38px) minmax(0, 1fr); align-items: center; gap: rem.convert(3px 8px); min-width: 0; .wateringForecast { grid-column: 2; margin-top: 0; font-size: rem.convert(12px); } .wateringForecastTrack { max-width: rem.convert(180px); } }
+  .plantCareAction { grid-row: 1 / 3; padding: rem.convert(6px); display: grid; place-items: center; width: rem.convert(38px); height: rem.convert(38px); img { width: rem.convert(24px); height: rem.convert(24px); } }
+  .plantCareSummary { border: 0; background: transparent; padding: 0; font: inherit; text-align: left; font-size: rem.convert(13px); cursor: pointer; display: flex; flex-wrap: wrap; gap: rem.convert(4px); .plantCareTitle { color: #666; } .plantCareElapsed { font-weight: 600; } }
+  .plantCareSummary--interactive .plantCareTitle::after { content: ' ›'; }
+  .careQuickActions { display: flex; gap: rem.convert(6px); button { width: rem.convert(32px); height: rem.convert(32px); display: grid; place-items: center; padding: 0; } img { width: rem.convert(18px); height: rem.convert(18px); } }
+  .careMore { display: none; min-width: 0; summary { display: none; } > div { display: flex; gap: rem.convert(6px); flex-wrap: wrap; max-width: rem.convert(170px); } button { display: inline-flex; align-items: center; gap: rem.convert(4px); font-size: rem.convert(12px); } img { width: rem.convert(16px); height: rem.convert(16px); } }
+  .careBulkBar { position: sticky; bottom: rem.convert(12px); display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: rem.convert(8px); border: 1px solid #9abfa3; background: #f2faf4; border-radius: rem.convert(10px); padding: rem.convert(12px); margin-top: rem.convert(20px); box-shadow: 0 3px 16px #0001; z-index: 20; }
+  .careEmpty, .careResult { padding: rem.convert(18px); border: 1px solid #ddd; border-radius: rem.convert(8px); background: #fff; overflow-wrap: anywhere; }
+  .careResult[role='alert'] { border-color: #bf6d6d; }
+  @media (max-width: 800px) { .careRow { grid-template-columns: rem.convert(20px 52px) minmax(0, 1fr) rem.convert(30px); gap: rem.convert(10px); } .careName { grid-column: 3; } .plantCareRow { grid-column: 2 / -1; } .careQuickActions { display: none; } .careMore { display: block; grid-column: 4; grid-row: 1; position: relative; summary { display: grid; place-items: center; cursor: pointer; width: rem.convert(28px); height: rem.convert(32px); } > div { display: none; } &[open] > div { display: flex; position: absolute; right: 0; top: rem.convert(34px); z-index: 25; width: rem.convert(160px); padding: rem.convert(8px); background: white; box-shadow: 0 3px 15px #0002; border: 1px solid #ddd; border-radius: rem.convert(8px); } } }
+  @media (max-width: 480px) { .careStats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .careControls > input { width: 100%; } .careBulkBar { bottom: rem.convert(6px); padding: rem.convert(8px); justify-content: flex-start; font-size: rem.convert(13px); } .careHeading { margin-top: rem.convert(18px); } .plantsToolbarHeader > .btn { font-size: rem.convert(12px); max-width: rem.convert(105px); } }
+}

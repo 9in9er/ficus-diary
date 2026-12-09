@@ -21,10 +21,10 @@ import SalesSummary from './SalesSummary';
 
 function PlantsPage({ isWishlist = false }) {
     const { user } = useAuth();
-    const { plants, loadingPlants, plantsError, actions } = usePlants(user);
+    const { plants, loadingPlants, plantsError, actions, care } = usePlants(user);
     const { runAction, pendingPlantIds, actionError } = usePlantActions();
     const pagePlants = plants.filter((plant) => !!plant.isWishlisted === isWishlist);
-    const filters = usePlantFilters(pagePlants, isWishlist ? 'wishlistSortMode' : 'plantsSortMode');
+    const filters = usePlantFilters(pagePlants, isWishlist ? 'wishlistSortMode' : 'plantsSortMode', care?.forecasts);
     const { showOnlyNeedReplant, sortedPlants, sortedTrashPlants } = filters;
     const [showArchive, setShowArchive] = useState(false);
     const [archiveTab, setArchiveTab] = useState('sold');
@@ -119,6 +119,7 @@ function PlantsPage({ isWishlist = false }) {
         <>
             <div className='mainBlock plantsPage'>
                 <PlantsToolbar
+                    careDueCount={!loadingPlants && !plantsError ? care?.counts.attention : 0}
                     isWishlist={isWishlist}
                     count={visiblePlants.length}
                     trashCount={sortedTrashPlants.length}
