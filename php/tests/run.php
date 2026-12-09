@@ -208,6 +208,30 @@ $tests['validation rejects malformed sale/price/URL and ignores protected input'
     foreach (['javascript:alert(1)', 'data:image/png;base64,abc', 'file:///etc/passwd', "https://example.com/\r\n"] as $url) ok(!Rules::url($url));
     foreach (['../p', '', ['p']] as $id) ok(!Rules::id($id));
 };
+$tests['watering settings validate nested values across photo paths and retain old-client settings'] = function () use ($fields): void {
+    $valid = [['mode' => 'smart'], ['mode' => 'fixed', 'fixedIntervalDays' => 1],
+        ['mode' => 'fixed', 'fixedIntervalDays' => 365], ['mode' => 'off', 'fixedIntervalDays' => 12]];
+    foreach ($valid as $settings) {
+        eq(Rules::fields($fields + ['wateringSettings' => $settings], false)['wateringSettings'], $settings);
+        foreach (['link', 'commit'] as $action) {
+            [$db, $files, $links, $service] = fixture();
+            $ticket = $action === 'commit' ? upload($service, $links, webp()) : [];
+            $service->run('owner', ['action' => $action, 'plantId' => 'p1', 'uploadId' => $ticket['uploadId'] ?? null,
+                'photo' => 'https://example.com/image', 'fields' => $fields + ['wateringSettings' => $settings]]);
+            eq($db->records['plants/p1']['wateringSettings'], $settings);
+            $service->run('owner', ['action' => 'link', 'plantId' => 'p1', 'photo' => 'https://example.com/next', 'fields' => $fields]);
+            eq($db->records['plants/p1']['wateringSettings'], $settings);
+        }
+    }
+    eq(Rules::wateringSettings(['mode' => 'fixed', 'fixedIntervalDays' => 7.0]), ['mode' => 'fixed', 'fixedIntervalDays' => 7]);
+    foreach ([null, [], 'off', ['mode' => 'wrong'], ['mode' => true], ['mode' => 'fixed'],
+        ['mode' => 'smart', 'extra' => 1], ['mode' => 'off', 'fixedIntervalDays' => 0]] as $settings) {
+        rejects(fn() => Rules::fields($fields + ['wateringSettings' => $settings], false), 400);
+    }
+    foreach ([0, 366, 1.5, '7', null, false, [], INF, NAN] as $days) {
+        rejects(fn() => Rules::wateringSettings(['mode' => 'fixed', 'fixedIntervalDays' => $days]), 400);
+    }
+};
 $tests['HTTP auth, bounded JSON, errors, signed file responses and disabled diagnostics'] = function () use ($fields): void {
     [$db, $files, $links, $service] = fixture();
     $calls = [];

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import useAutoResizeTextarea from '../hooks/useAutoResizeTextarea';
 import { formatDate } from '../utils/plantDates';
 import PlantCareHistory from './PlantCareHistory';
-import { calculateWateringForecast, isActivePlant } from '../utils/smartWatering.ts';
+import { getWateringForecast, isActivePlant, validateWateringSettings } from '../utils/smartWatering.ts';
 import '../styles/PlantCard.scss';
 
 import iconEmojiDroplet from '../i/icons/droplet.svg';
@@ -49,7 +49,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
   const olderNotes = sortedNotes.slice(3);
   const wateringLog = Array.isArray(plant.wateringLog) ? plant.wateringLog : [];
   const forecast = !isTrash && isActivePlant(plant)
-    ? wateringForecast ?? calculateWateringForecast(wateringLog, new Date()) : null;
+    ? wateringForecast ?? getWateringForecast(wateringLog, new Date(), plant.wateringSettings) : null;
   const fertilizingLog = Array.isArray(plant.fertilizingLog) ? plant.fertilizingLog : [];
   const needReplant = !!plant.replanted;
   const isPinned = !!plant.pinned;
@@ -75,6 +75,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
     try {
       parsePrice(editPlant.price);
       if (sold) saleFields(editPlant);
+      if (!sold && !isTrash && editPlant.wateringSettings !== undefined) validateWateringSettings(editPlant.wateringSettings);
     } catch (error) { setEditError(error.message); return; }
     const saved = await runAction(
       () => actions.savePlant(plant.id, editPlant),
@@ -135,6 +136,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
         {isEditing ? (
           <PlantForm
             photoForm={editor}
+            showWateringSettings={!isTrash && isActivePlant(plant)}
             name={editPlant.name}
             acquiredAt={editPlant.acquiredAt}
             onNameChange={(newName) =>

@@ -454,3 +454,25 @@ test('handler requires exact env opt-in and preserves permanent deletion safegua
     else process.env.ENABLE_PERMANENT_PLANT_DELETE = previous;
   }
 });
+
+test('watering settings validate nested keys and preserve prior values on old-client photo edits', async () => {
+  for (const action of ['link', 'commit']) {
+    for (const wateringSettings of [{ mode: 'smart' }, { mode: 'fixed', fixedIntervalDays: 1 }, { mode: 'fixed', fixedIntervalDays: 365 }, { mode: 'off', fixedIntervalDays: 12 }]) {
+      const f = fixture({ 'plants/plant-1': legacy });
+      const ticket = action === 'commit' ? await f.service('owner', upload) : {};
+      await f.service('owner', { action, plantId: 'plant-1', uploadId: ticket.uploadId, photo: 'https://example.com/image', fields: { ...fields, wateringSettings } });
+      assert.deepEqual(f.records.get('plants/plant-1').wateringSettings, wateringSettings);
+      await f.service('owner', { action: 'link', plantId: 'plant-1', photo: 'https://example.com/new-image', fields });
+      assert.deepEqual(f.records.get('plants/plant-1').wateringSettings, wateringSettings);
+    }
+    for (const wateringSettings of [null, [], {}, 'off', { mode: 'invalid' }, { mode: true }, { mode: 'fixed' },
+      ...[0, 366, 1.5, '7', null, false, {}, []].map(fixedIntervalDays => ({ mode: 'fixed', fixedIntervalDays })),
+      { mode: 'smart', extra: true }, { mode: 'off', fixedIntervalDays: 0 }]) {
+      const f = fixture({ 'plants/plant-1': legacy });
+      const ticket = action === 'commit' ? await f.service('owner', upload) : {};
+      await assert.rejects(f.service('owner', { action, plantId: 'plant-1', uploadId: ticket.uploadId, photo: 'https://example.com/image', fields: { ...fields, wateringSettings } }), { status: 400 });
+      assert.deepEqual(f.records.get('plants/plant-1'), legacy);
+      assert.equal(f.files.storePhotoVersions.mock.callCount(), 0);
+    }
+  }
+});

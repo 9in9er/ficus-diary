@@ -1,6 +1,23 @@
 @use 'sass-rem' as rem;
 @use './variables' as *;
 
+.mainForm .wateringSettingsForm {
+  display: grid;
+  gap: rem.convert(8px);
+  min-width: 0;
+  margin: rem.convert(14px 0 0);
+  padding: rem.convert(12px);
+  border: 1px solid $borderColor;
+  border-radius: rem.convert(8px);
+  overflow-wrap: anywhere;
+  legend { padding: rem.convert(0 5px); font-weight: 600; }
+  select, input { width: 100%; min-width: 0; box-sizing: border-box; padding: rem.convert(8px); font: inherit; }
+  p, dl { margin: 0; font-size: rem.convert(13px); line-height: 1.4; color: $grayTextColor; }
+  dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: rem.convert(4px 8px); }
+  dd { margin: 0; font-weight: 600; }
+  .formError { color: $redPigmentColor; }
+}
+
 
 .mainForm {
   .plantPhotoPreview {

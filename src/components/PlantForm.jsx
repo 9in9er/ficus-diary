@@ -1,4 +1,5 @@
 import PlantPhotoInput from './PlantPhotoInput';
+import WateringSettingsForm from './WateringSettingsForm';
 import '../styles/PlantForm.scss';
 
 function PlantForm({
@@ -12,6 +13,7 @@ function PlantForm({
   isSubmitting = false,
   isProcessingPhoto = false,
   error = '',
+  showWateringSettings = false,
 }) {
   return (
     <form className='mainForm' onSubmit={(event) => {
@@ -64,6 +66,7 @@ function PlantForm({
       </div>}
 
       <PlantPhotoInput form={photoForm} disabled={isSubmitting} />
+      {showWateringSettings && <WateringSettingsForm form={photoForm} disabled={isSubmitting} />}
       {error && <p className='formError' role='alert'>{error}</p>}
       <div className='modalButtons'>
         <button className='btn btnSubmit' type='submit' disabled={isSubmitting || isProcessingPhoto || !photoForm.isPhotoReady}>

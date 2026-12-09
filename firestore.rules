@@ -27,20 +27,34 @@ service cloud.firestore {
           || (data.get('isWishlisted', false) == false && validSaleDate(date)
             && validMoney(price));
       }
+      function validWateringSettings() {
+        let data = request.resource.data;
+        let settings = data.get('wateringSettings', {});
+        return !data.keys().hasAny(['wateringSettings']) || (
+          settings is map
+          && settings.keys().hasOnly(['mode', 'fixedIntervalDays'])
+          && settings.keys().hasAll(['mode'])
+          && settings.mode in ['smart', 'fixed', 'off']
+          && (!settings.keys().hasAny(['fixedIntervalDays'])
+            || (settings.fixedIntervalDays is int && settings.fixedIntervalDays >= 1 && settings.fixedIntervalDays <= 365))
+          && (settings.mode != 'fixed' || settings.keys().hasAny(['fixedIntervalDays']))
+        );
+      }
       allow read: if isOwner();
       allow create: if request.auth != null
         && request.resource.data.userId == request.auth.uid
-        && validPrice() && validSale()
+        && validPrice() && validSale() && validWateringSettings()
         && request.resource.data.keys().hasOnly([
           'name', 'acquiredAt', 'description', 'price', 'links', 'isWishlisted',
           'wateringLog', 'fertilizingLog', 'notes', 'userId', 'createdAt',
-          'pinned', 'hidden', 'deletedAt', 'replanted', 'soldAt', 'salePrice'
+          'pinned', 'hidden', 'deletedAt', 'replanted', 'soldAt', 'salePrice', 'wateringSettings'
         ]);
       // Only the API can change photoKey, legacy photo, owner or deletion locks.
       // Existing base64 fields remain readable and unchanged.
       allow update: if isOwner()
         && request.resource.data.userId == resource.data.userId
         && resource.data.get('_photoDeleting', false) == false
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['wateringSettings']) || validWateringSettings())
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['price']) || validPrice())
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['soldAt', 'salePrice', 'isWishlisted']) || validSale())
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['soldAt', 'salePrice'])
@@ -48,7 +62,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'name', 'acquiredAt', 'description', 'price', 'links', 'isWishlisted',
           'wateringLog', 'fertilizingLog', 'notes', 'createdAt',
-          'pinned', 'hidden', 'deletedAt', 'replanted', 'soldAt', 'salePrice'
+          'pinned', 'hidden', 'deletedAt', 'replanted', 'soldAt', 'salePrice', 'wateringSettings'
         ]);
       allow delete: if false;
     }

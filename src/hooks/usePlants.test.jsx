@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react';
+import { renderHook } from '@testing-library/react';
 import { addDoc, doc, onSnapshot, updateDoc, deleteDoc } from 'firebase/firestore';
 import { usePlants } from './usePlants';
 import { photoRequest, savePlantPhoto } from '../services/plantPhotos';
@@ -124,10 +124,35 @@ test('opening old trash never automatically deletes records; permanent deletion 
     return jest.fn();
   });
   const { result } = renderHook(() => usePlants(user));
-  await act(async () => {});
   expect(deleteDoc).not.toHaveBeenCalled();
   expect(photoRequest).not.toHaveBeenCalled();
   await result.current.actions.permanentlyDeletePlant('old-trash');
   expect(photoRequest).toHaveBeenCalledWith(user, { action: 'delete', plantId: 'old-trash' });
   expect(deleteDoc).not.toHaveBeenCalled();
+});
+
+test.each(['file', 'url', 'none'])('watering settings are saved atomically with %s photo edits', async (photoSource) => {
+  const { result } = renderHook(() => usePlants(user));
+  const wateringSettings = { mode: 'fixed', fixedIntervalDays: 12 };
+  const draft = { name: 'Ficus', acquiredAt: '', wateringSettings, ...(photoSource === 'file' ? { photoBlob: new Blob(['webp']) }
+    : photoSource === 'url' ? { photoSource: 'url', photoUrl: 'https://example.com/image' } : {}) };
+  await result.current.actions.savePlant('plant', draft);
+  const fields = photoSource === 'file' ? savePlantPhoto.mock.calls[0][1].fields
+    : photoSource === 'url' ? photoRequest.mock.calls[0][1].fields : updateDoc.mock.calls[0][1];
+  expect(fields).toMatchObject({ name: 'Ficus', wateringSettings });
+});
+test('invalid settings fail before any write or photo request', () => {
+  const { result } = renderHook(() => usePlants(user));
+  expect(() => result.current.actions.savePlant('plant', { name: 'Ficus', acquiredAt: '', wateringSettings: { mode: 'fixed', fixedIntervalDays: 0 } })).toThrow();
+  expect(updateDoc).not.toHaveBeenCalled(); expect(photoRequest).not.toHaveBeenCalled(); expect(savePlantPhoto).not.toHaveBeenCalled();
+});
+test('care, sale, trash and restore patches never overwrite watering settings', async () => {
+  const { result } = renderHook(() => usePlants(user));
+  const actions = result.current.actions;
+  await actions.handleWaterPlant('plant', []);
+  await actions.deleteWateringEntry('plant', ['date'], 'date');
+  await actions.handleDeletePlant('plant'); await actions.restorePlant('plant');
+  await actions.sellPlant('plant', { soldAt: '2026-10-28', salePrice: '0' });
+  await actions.cancelSale('plant'); await actions.acquireWish('plant');
+  for (const [, patch] of updateDoc.mock.calls) expect(patch).not.toHaveProperty('wateringSettings');
 });

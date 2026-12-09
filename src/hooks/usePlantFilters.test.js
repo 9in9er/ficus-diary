@@ -57,3 +57,25 @@ test('sorts forecasts by deadline with pinned priority and combines filters', ()
     expect(result.current.sortedPlants.map((plant) => plant.id)).toEqual(['overdue', 'today', 'later']);
   } finally { jest.useRealTimers(); }
 });
+
+test('sorts mixed modes by deadline and excludes disabled and untrained plants from due filter', () => {
+  const history = ['2026-10-01', '2026-10-08', '2026-10-15', '2026-10-22'];
+  const items = [
+    { id: 'off', wateringLog: history, wateringSettings: { mode: 'off' } },
+    { id: 'future', wateringLog: ['2026-10-22'], wateringSettings: { mode: 'fixed', fixedIntervalDays: 10 } },
+    { id: 'smart', wateringLog: history },
+    { id: 'fixed', wateringLog: ['2026-10-22'], wateringSettings: { mode: 'fixed', fixedIntervalDays: 5 } },
+    { id: 'learning', wateringLog: ['2026-10-22'] }, { id: 'empty' },
+    { id: 'pinned', pinned: true, wateringSettings: { mode: 'off' } },
+  ];
+  jest.useFakeTimers().setSystemTime(new Date(2026, 9, 29, 12));
+  try {
+    const { result, rerender } = renderHook(({ plants }) => usePlantFilters(plants), { initialProps: { plants: items } });
+    act(() => result.current.setSortMode('check'));
+    expect(result.current.sortedPlants.map(p => p.id)).toEqual(['pinned', 'fixed', 'smart', 'future', 'off', 'learning', 'empty']);
+    act(() => result.current.setShowOnlyCheckDue(true));
+    expect(result.current.sortedPlants.map(p => p.id)).toEqual(['fixed', 'smart']);
+    rerender({ plants: items.map(p => p.id === 'fixed' ? { ...p, wateringSettings: { mode: 'off' } } : p) });
+    expect(result.current.sortedPlants.map(p => p.id)).toEqual(['smart']);
+  } finally { jest.useRealTimers(); }
+});
