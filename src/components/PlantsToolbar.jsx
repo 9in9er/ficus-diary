@@ -58,6 +58,8 @@ export default function PlantsToolbar({
     sortMode,
     setSortMode,
     showOnlyHidden,
+    showOnlyCheckDue = false,
+    setShowOnlyCheckDue,
     setShowOnlyHidden,
     showOnlyNeedReplant,
     setShowOnlyNeedReplant,
@@ -70,7 +72,7 @@ export default function PlantsToolbar({
     mobileCompact,
     setMobileCompact,
 }) {
-    const showAll = !showOnlyHidden && !showOnlyNeedReplant && !showTrash && !showArchive;
+    const showAll = !showOnlyCheckDue && !showOnlyHidden && !showOnlyNeedReplant && !showTrash && !showArchive;
     return (
         <section className='plantsToolbar' aria-label={isWishlist ? 'Управление вишлистом' : 'Управление растениями'}>
             <div className='plantsToolbarHeader'>
@@ -99,6 +101,7 @@ export default function PlantsToolbar({
                         </> : <option value='date'>Добавлены: новые → старые</option>}
                         <option value='name'>Название: А → Я</option>
                         {!isWishlist && !showSold && <option value='watering'>Полив: давно → недавно</option>}
+                        {!isWishlist && !showSold && !showTrash && <option value='check'>По сроку проверки</option>}
                     </select>
                     <ToolbarIcon name='chevron' />
                 </div>
@@ -106,7 +109,7 @@ export default function PlantsToolbar({
                 {!isWishlist && <GridControls mobile value={mobileCompact} onChange={setMobileCompact} />}
             </div>
             <div className='plantsToolbarFilters' role='group' aria-label='Фильтры растений'>
-                <button className={`btn filterChip ${showAll ? 'filterChip--active' : ''}`} type='button' aria-pressed={showAll} onClick={() => { setShowOnlyHidden(false); setShowOnlyNeedReplant(false); setShowTrash(false); setShowArchive?.(false); }}>
+                <button className={`btn filterChip ${showAll ? 'filterChip--active' : ''}`} type='button' aria-pressed={showAll} onClick={() => { setShowOnlyCheckDue?.(false); setShowOnlyHidden(false); setShowOnlyNeedReplant(false); setShowTrash(false); setShowArchive?.(false); }}>
                     <img className='filterIcon' src={sproutIcon} alt='' /><span className='desktopLabel'>{isWishlist ? 'Все желания' : 'Все растения'}</span><span className='mobileLabel'>Все</span>
                 </button>
                 {!isWishlist && <><button className={`btn filterChip ${showOnlyHidden && !showTrash && !showArchive ? 'filterChip--active' : ''}`} type='button' aria-pressed={showOnlyHidden && !showTrash && !showArchive} onClick={() => { setShowOnlyHidden(!showOnlyHidden); setShowTrash(false); setShowArchive?.(false); }}>
@@ -114,6 +117,9 @@ export default function PlantsToolbar({
                 </button>
                 <button className={`btn filterChip ${showOnlyNeedReplant && !showTrash && !showArchive ? 'filterChip--active' : ''}`} type='button' aria-pressed={showOnlyNeedReplant && !showTrash && !showArchive} onClick={() => { setShowOnlyNeedReplant(!showOnlyNeedReplant); setShowTrash(false); setShowArchive?.(false); }}>
                     <img className='filterIcon' src={shovelIcon} alt='' /><span className='desktopLabel'>На пересадку</span><span className='mobileLabel'>Пересадка</span>
+                </button>
+                <button className={`btn filterChip ${showOnlyCheckDue && !showTrash && !showArchive ? 'filterChip--active' : ''}`} type='button' aria-pressed={showOnlyCheckDue && !showTrash && !showArchive} onClick={() => { setShowOnlyCheckDue?.(!showOnlyCheckDue); setShowTrash(false); setShowArchive?.(false); }}>
+                    Пора проверить грунт
                 </button></>}
                 <div className='trashFilter'>
                     <button className={`btn filterChip ${(setShowArchive ? showArchive : showTrash) ? 'filterChip--active' : ''}`} type='button' aria-pressed={setShowArchive ? showArchive : showTrash} onClick={() => setShowArchive ? setShowArchive(!showArchive) : setShowTrash(!showTrash)}>

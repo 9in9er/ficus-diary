@@ -131,6 +131,8 @@ function PlantsPage({ isWishlist = false }) {
                     sortMode={showSold ? salesSort : filters.sortMode}
                     setSortMode={showSold ? setSalesSort : filters.setSortMode}
                     showOnlyHidden={filters.showOnlyHidden}
+                    showOnlyCheckDue={filters.showOnlyCheckDue}
+                    setShowOnlyCheckDue={filters.setShowOnlyCheckDue}
                     setShowOnlyHidden={filters.setShowOnlyHidden}
                     showOnlyNeedReplant={showOnlyNeedReplant}
                     setShowOnlyNeedReplant={filters.setShowOnlyNeedReplant}
@@ -206,6 +208,7 @@ function PlantsPage({ isWishlist = false }) {
                             editor={editor}
                             noteText={noteTextByPlant[plant.id] || ''}
                             onSale={() => setSellingPlant(plant)}
+                            wateringForecast={filters.forecasts.get(plant.id)}
                             onNoteTextChange={(value) => setNoteTextByPlant((previous) => ({ ...previous, [plant.id]: value }))}
                             isTrash={showTrash}
                         />

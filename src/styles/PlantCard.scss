@@ -1,6 +1,40 @@
 @use 'sass-rem' as rem;
 @use './variables' as *;
 
+.wateringForecast {
+    margin-top: rem.convert(5px);
+    min-width: 0;
+    color: #52775b;
+    font-size: rem.convert(12px);
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+
+    &--learning { color: $grayTextColor; }
+    &--soon, &--today { color: #946600; }
+    &--overdue { color: #b34f55; }
+}
+
+.wateringForecastTrack {
+    height: rem.convert(3px);
+    margin-top: rem.convert(4px);
+    overflow: hidden;
+    border-radius: rem.convert(2px);
+    background: #e8e8e8;
+
+    > span { display: block; height: 100%; background: currentColor; }
+}
+
+.wateringForecastDetails {
+    font-size: rem.convert(12px);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    dl { margin: rem.convert(10px 0); }
+    dl > div { display: flex; justify-content: space-between; gap: rem.convert(8px); margin-top: rem.convert(5px); }
+    dd { margin: 0; text-align: right; flex-shrink: 0; font-weight: 600; }
+    p { margin: rem.convert(8px 0); color: $grayTextColor; }
+}
+
 @mixin compactPlantCard {
     .plantInfo {
         .aboutPlant {
@@ -272,6 +306,20 @@
                             gap: rem.convert(10px);
                             min-width: 0;
                             margin-top: rem.convert(8px);
+
+                            // Full-width forecast text keeps narrow cards compact.
+                            &--forecast {
+                                display: grid;
+                                grid-template-columns: rem.convert(40px) minmax(0, 1fr);
+                                align-content: start;
+                                row-gap: rem.convert(5px);
+                                min-height: rem.convert(112px);
+
+                                .wateringForecast {
+                                    grid-column: 1 / -1;
+                                    margin-top: 0;
+                                }
+                            }
                         }
 
                         .plantPhoto + .plantCareRow {

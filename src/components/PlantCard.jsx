@@ -2,6 +2,7 @@ import { useState } from 'react';
 import useAutoResizeTextarea from '../hooks/useAutoResizeTextarea';
 import { formatDate } from '../utils/plantDates';
 import PlantCareHistory from './PlantCareHistory';
+import { calculateWateringForecast, isActivePlant } from '../utils/smartWatering';
 import '../styles/PlantCard.scss';
 
 import iconEmojiDroplet from '../i/icons/droplet.svg';
@@ -25,7 +26,7 @@ import ModalDialog from './ModalDialog';
 import saleIcon from '../i/icons/circle-dollar-sign.svg';
 import { isSold, purchasePriceText, formatMoney, priceDifference, formatDifference, parsePrice, saleFields } from '../utils/plantSales';
 
-function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash = false, isPending, runAction, onSale }) {
+function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash = false, isPending, runAction, onSale, wateringForecast }) {
   const {
     handleWaterPlant, handleFertilizePlant, deleteWateringEntry, deleteFertilizingEntry,
     handleDeletePlant, toggleNeedReplant, togglePinPlant, toggleHidePlant,
@@ -47,6 +48,8 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
   const latestNotes = sortedNotes.slice(0, 3);
   const olderNotes = sortedNotes.slice(3);
   const wateringLog = Array.isArray(plant.wateringLog) ? plant.wateringLog : [];
+  const forecast = !isTrash && isActivePlant(plant)
+    ? wateringForecast ?? calculateWateringForecast(wateringLog, new Date()) : null;
   const fertilizingLog = Array.isArray(plant.fertilizingLog) ? plant.fertilizingLog : [];
   const needReplant = !!plant.replanted;
   const isPinned = !!plant.pinned;
@@ -158,6 +161,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                   {!sold && <><PlantCareHistory
                     plantId={plant.id}
                     log={wateringLog}
+                    forecast={forecast}
                     title='Полив'
                     historyTitle='История полива'
                     emptyMessage='Ещё не поливали'

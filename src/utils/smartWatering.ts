@@ -1,0 +1,110 @@
+export type WateringState = 'empty' | 'learning' | 'waiting' | 'soon' | 'today' | 'overdue';
+
+export interface WateringForecast {
+  state: WateringState;
+  count: number;
+  lastWatering: Date | null;
+  elapsedDays: number | null;
+  intervalDays: number | null;
+  intervals: number[];
+  minDays: number | null;
+  maxDays: number | null;
+  nextCheck: Date | null;
+  daysUntilCheck: number | null;
+  progress: number | null;
+}
+
+const DAY = 86400000;
+
+// UTC is used only to number local calendar dates, never to measure elapsed hours.
+export function localDayNumber(date: Date): number {
+  const calendar = new Date(0);
+  calendar.setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate());
+  return calendar.getTime() / DAY;
+}
+
+function parseEntry(value: unknown): Date | null {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  // Date-only values belong to the viewer's local calendar, not UTC midnight.
+  const parts = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(value);
+  if (!parts) return null;
+  const [, year, month, day] = parts.map(Number);
+  const calendar = new Date(0);
+  calendar.setFullYear(year, month - 1, day);
+  calendar.setHours(0, 0, 0, 0);
+  if (calendar.getFullYear() !== year || calendar.getMonth() !== month - 1 || calendar.getDate() !== day) return null;
+  const date = value.length === 10 ? calendar : new Date(value);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
+/** Derives a forecast without changing or persisting the supplied history. */
+export function calculateWateringForecast(log: readonly unknown[] | null | undefined, now: Date): WateringForecast {
+  if (!Number.isFinite(now.getTime())) throw new RangeError('Invalid reference date');
+  const entries = (Array.isArray(log) ? log : [])
+    .map(parseEntry)
+    .filter((date): date is Date => date !== null && date.getTime() <= now.getTime())
+    .sort((a, b) => a.getTime() - b.getTime());
+  const days = new Map<number, Date>();
+  entries.forEach((date) => days.set(localDayNumber(date), date));
+  const unique = [...days.entries()];
+  const last = unique[unique.length - 1];
+  const intervals = unique.slice(1).map(([day], index) => day - unique[index][0]).slice(-7);
+  const result: WateringForecast = {
+    state: last ? 'learning' : 'empty', count: unique.length,
+    lastWatering: last ? new Date(last[1]) : null,
+    elapsedDays: last ? localDayNumber(now) - last[0] : null,
+    intervalDays: null, intervals,
+    minDays: intervals.length ? Math.min(...intervals) : null,
+    maxDays: intervals.length ? Math.max(...intervals) : null,
+    nextCheck: null, daysUntilCheck: null, progress: null,
+  };
+  if (unique.length < 4) return result;
+
+  const weighted = intervals.map((value, index) => ({ value, weight: index + 1 }))
+    .sort((a, b) => a.value - b.value);
+  const half = weighted.reduce((sum, item) => sum + item.weight, 0) / 2;
+  let cumulative = 0;
+  let median = weighted[0].value;
+  for (let index = 0; index < weighted.length; index += 1) {
+    cumulative += weighted[index].weight;
+    if (cumulative >= half) {
+      // At an exact half, use the midpoint of the two bounding values.
+      median = cumulative === half && weighted[index + 1]
+        ? (weighted[index].value + weighted[index + 1].value) / 2 : weighted[index].value;
+      break;
+    }
+  }
+  const intervalDays = Math.max(1, Math.round(median));
+  const nextCheck = new Date(last[1]);
+  nextCheck.setHours(0, 0, 0, 0);
+  nextCheck.setDate(nextCheck.getDate() + intervalDays);
+  const daysUntilCheck = localDayNumber(nextCheck) - localDayNumber(now);
+  return {
+    ...result, intervalDays, nextCheck, daysUntilCheck,
+    progress: Math.max(0, Math.min(100, result.elapsedDays! / intervalDays * 100)),
+    state: daysUntilCheck < 0 ? 'overdue' : daysUntilCheck === 0 ? 'today' : daysUntilCheck === 1 ? 'soon' : 'waiting',
+  };
+}
+
+export function pluralizeDays(value: number): string {
+  const lastTwo = Math.abs(value) % 100;
+  const last = lastTwo % 10;
+  if (lastTwo >= 11 && lastTwo <= 14) return 'дней';
+  return last === 1 ? 'день' : last >= 2 && last <= 4 ? 'дня' : 'дней';
+}
+
+export function wateringForecastLabel(forecast: WateringForecast): string {
+  const days = forecast.daysUntilCheck ?? 0;
+  switch (forecast.state) {
+    case 'empty': return '';
+    case 'learning': return `Изучаем интервалы · ${forecast.count}/4`;
+    case 'waiting': return `Проверка грунта через ${days} ${pluralizeDays(days)}`;
+    case 'soon': return 'Проверка грунта завтра';
+    case 'today': return 'Пора проверить грунт';
+    case 'overdue': return `Проверка просрочена на ${-days} ${pluralizeDays(-days)}`;
+  }
+}
+
+export function isActivePlant(plant: { deletedAt?: unknown; soldAt?: unknown; isWishlisted?: unknown }): boolean {
+  return !plant.deletedAt && !plant.soldAt && !plant.isWishlisted;
+}

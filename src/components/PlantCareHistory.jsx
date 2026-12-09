@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { formatDate, getDaysSinceLastAction } from '../utils/plantDates';
+import WateringForecast, { WateringForecastDetails } from './WateringForecast';
+import { pluralizeDays as forecastDays } from '../utils/smartWatering';
 import closeIcon from '../i/icons/close.svg';
 import deleteIcon from '../i/icons/trash.svg';
 
@@ -51,15 +53,15 @@ function pluralizeDays(value) {
 
 export default function PlantCareHistory({
   plantId, log, title, historyTitle, emptyMessage, icon, iconAlt,
-  actionClassName, listClassName, isTrash, isPending, onAction, onDelete,
+  actionClassName, listClassName, isTrash, isPending, onAction, onDelete, forecast,
 }) {
   const popupId = useId();
   const anchorRef = useRef(null);
   const popupRef = useRef(null);
   const [isOpen, setIsOpen] = useState(false);
   const [position, setPosition] = useState({ top: 0, left: 0, width: 300, visibility: 'hidden' });
-  const daysSinceLast = getDaysSinceLastAction(log);
-  const elapsed = daysSinceLast === 0 ? 'сегодня' : `${daysSinceLast} дн. назад`;
+  const daysSinceLast = forecast ? forecast.elapsedDays : getDaysSinceLastAction(log);
+  const elapsed = daysSinceLast === 0 ? 'сегодня' : forecast ? `${daysSinceLast} ${forecastDays(daysSinceLast)} назад` : `${daysSinceLast} дн. назад`;
   const { rows, average } = getCareHistoryStats(log);
   const careType = actionClassName === 'btnWatering' ? 'watering' : 'fertilizing';
 
@@ -85,7 +87,7 @@ export default function PlantCareHistory({
 
   useLayoutEffect(() => {
     if (isOpen) updatePosition();
-  }, [isOpen, rows.length, updatePosition]);
+  }, [isOpen, rows.length, forecast?.intervalDays, updatePosition]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -138,6 +140,7 @@ export default function PlantCareHistory({
           <img src={closeIcon} alt='' />
         </button>
       </div>
+      <WateringForecastDetails forecast={forecast} />
       <ul className={`plantCarePopoverList ${listClassName}`}>
         {rows.map(({ value, interval }, index) => (
           <li key={`${value}-${index}`}>
@@ -170,14 +173,14 @@ export default function PlantCareHistory({
   );
 
   return (
-    <div className='plantCareRow'>
+    <div className={`plantCareRow${forecast ? ' plantCareRow--forecast' : ''}`}>
       {!isTrash && (
         <button className={`btn plantCareAction ${actionClassName}`} type='button' disabled={isPending} aria-label={iconAlt} onClick={onAction}>
           <img src={icon} alt='' />
         </button>
       )}
       <div className='plantCareContent'>
-        {log.length > 0 ? (
+        {(forecast ? forecast.count > 0 : log.length > 0) ? (
           <button
             ref={anchorRef}
             className='plantCareSummary plantCareSummary--interactive'
@@ -197,6 +200,7 @@ export default function PlantCareHistory({
           </div>
         )}
       </div>
+      <WateringForecast forecast={forecast} />
       {popup}
     </div>
   );

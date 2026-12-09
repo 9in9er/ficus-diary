@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
+import useCalendarNow from './useCalendarNow';
+import { calculateWateringForecast, isActivePlant } from '../utils/smartWatering';
 
-function comparePlants(a, b, sortMode) {
+function comparePlants(a, b, sortMode, forecasts) {
   if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
+  if (sortMode === 'check') {
+    return (forecasts.get(a.id)?.daysUntilCheck ?? Infinity) - (forecasts.get(b.id)?.daysUntilCheck ?? Infinity) || 0;
+  }
   if (sortMode === 'name') {
     return (a.name || '').localeCompare(b.name || '', 'ru', { sensitivity: 'base' });
   }
@@ -19,6 +24,9 @@ function comparePlants(a, b, sortMode) {
 }
 
 export default function usePlantFilters(plants, sortStorageKey = 'plantsSortMode') {
+  const now = useCalendarNow();
+  const forecasts = new Map(plants.filter(isActivePlant).map((plant) => [plant.id, calculateWateringForecast(plant.wateringLog, now)]));
+  const [showOnlyCheckDue, setShowOnlyCheckDue] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortMode, setSortMode] = useState(() => localStorage.getItem(sortStorageKey) || 'date');
   const [showOnlyHidden, setShowOnlyHidden] = useState(false);
@@ -33,16 +41,18 @@ export default function usePlantFilters(plants, sortStorageKey = 'plantsSortMode
   const sortedPlants = plants.filter((plant) => {
     if (plant.deletedAt || plant.soldAt) return false;
     if (!(plant.name || '').toLowerCase().includes(normalizedSearch)) return false;
+    if (showOnlyCheckDue && !['today', 'overdue'].includes(forecasts.get(plant.id)?.state)) return false;
     // В Firestore признак «нужна пересадка» исторически называется replanted.
     if (showOnlyNeedReplant && !plant.replanted) return false;
     return showOnlyHidden ? plant.hidden === true : !plant.hidden;
-  }).sort((a, b) => comparePlants(a, b, sortMode));
+  }).sort((a, b) => comparePlants(a, b, sortMode, forecasts));
 
   const sortedTrashPlants = plants.filter((plant) => plant.deletedAt)
     .sort((a, b) => new Date(b.deletedAt) - new Date(a.deletedAt));
 
   return {
     searchQuery, setSearchQuery, sortMode, setSortMode,
+    forecasts, showOnlyCheckDue, setShowOnlyCheckDue,
     showOnlyHidden, setShowOnlyHidden, showOnlyNeedReplant, setShowOnlyNeedReplant,
     showTrash, setShowTrash, sortedPlants, sortedTrashPlants,
   };
