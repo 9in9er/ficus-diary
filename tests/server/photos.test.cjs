@@ -41,6 +41,19 @@ const legacy = { userId: 'owner', name: 'Ficus', photo: 'data:image/jpeg;base64,
 const upload = { action: 'upload', plantId: 'plant-1', size: 100 };
 const fields = { name: 'New name', acquiredAt: '2026-11-19' };
 
+test('photo link and upload preserve feedback, and reset overrides only when settings actually change', async () => {
+  const check = { checkedAt: '2026-12-09T10:00:00.000Z', wateringAt: null, condition: 'wet' };
+  const override = { until: '2026-12-11', wateringAt: null, reason: 'soilCheck', createdAt: check.checkedAt };
+  const f = fixture({ 'plants/plant-1': { ...legacy, soilCheckLog: [check], wateringCheckOverride: override } });
+  await f.service('owner', { action: 'link', plantId: 'plant-1', photo: 'https://example.com/image', fields });
+  assert.deepEqual(f.records.get('plants/plant-1').wateringCheckOverride, override);
+  const ticket = await f.service('owner', upload);
+  await f.service('owner', { action: 'commit', plantId: 'plant-1', uploadId: ticket.uploadId, fields: { ...fields, wateringSettings: { mode: 'fixed', fixedIntervalDays: 12 } } });
+  assert.equal(f.records.get('plants/plant-1').wateringCheckOverride, null);
+  assert.deepEqual(f.records.get('plants/plant-1').soilCheckLog, [check]);
+  await assert.rejects(f.service('owner', { action: 'link', plantId: 'plant-1', photo: 'https://example.com/image', fields: { ...fields, soilCheckLog: [{ ...check, condition: 'invalid' }] } }), { status: 400 });
+});
+
 test('photo API keeps purchase and sale metadata through link and uploaded-photo edits', async () => {
   const f = fixture({ 'plants/plant-1': { ...legacy, soldAt: '2026-11-25', salePrice: 100,
     notes: ['keep'], wateringLog: ['keep'], photoThumbKey: null } });

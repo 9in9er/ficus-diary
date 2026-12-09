@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { doc, onSnapshot, updateDoc, runTransaction } from 'firebase/firestore';
+import { mockTransaction } from '../testUtils/firestoreTransaction';
 import PlantsPage from './PlantsPage';
 jest.mock('../firebase', () => ({ db: {} }));
 jest.mock('../services/plantPhotos', () => ({ photoRequest: jest.fn(), savePlantPhoto: jest.fn() }));
 jest.mock('../hooks/useAuth', () => { const user = { uid: 'owner' }; return { useAuth: () => ({ user }) }; });
-jest.mock('firebase/firestore', () => ({ collection: jest.fn(), query: jest.fn(), where: jest.fn(), doc: jest.fn(), onSnapshot: jest.fn(), addDoc: jest.fn(), updateDoc: jest.fn() }));
+jest.mock('firebase/firestore', () => ({ collection: jest.fn(), query: jest.fn(), where: jest.fn(), doc: jest.fn(), onSnapshot: jest.fn(), addDoc: jest.fn(), updateDoc: jest.fn(), runTransaction: jest.fn() }));
 jest.mock('../i/icons/grid-3-columns.svg', () => ({ ReactComponent: () => <svg /> }));
 jest.mock('../i/icons/grid-4-columns.svg', () => ({ ReactComponent: () => <svg /> }));
 jest.mock('../i/icons/grid-5-columns.svg', () => ({ ReactComponent: () => <svg /> }));
@@ -22,6 +23,7 @@ beforeEach(() => {
   doc.mockImplementation((db, collection, id) => ({ id }));
   onSnapshot.mockImplementation((query, cb) => { emit = () => cb({ docs: records.map(({ id, ...data }) => ({ id, data: () => data })) }); emit(); return jest.fn(); });
   updateDoc.mockImplementation(async ({ id }, patch) => { records = records.map(p => p.id === id ? { ...p, ...patch } : p); emit(); });
+  mockTransaction(runTransaction, updateDoc, ref => ({ ...records.find(p => p.id === ref.id), userId: 'owner' }));
 });
 const renderPage = (props) => render(<MemoryRouter><PlantsPage {...props} /></MemoryRouter>);
 const edit = () => { fireEvent.click(screen.getByRole('button', { name: 'menu' })); fireEvent.click(screen.getByRole('button', { name: 'iconEmojiPencil' })); };
@@ -38,13 +40,60 @@ test('opening and cancelling settings performs no writes', () => {
   expect(updateDoc).not.toHaveBeenCalled(); expect(records[0]).not.toHaveProperty('wateringSettings');
   edit(); expect(modeSelect()).toHaveValue('smart');
 });
+
+test('soil check can be cancelled without writing, and wet results persist after remount', async () => {
+  const view = renderPage();
+  fireEvent.click(screen.getByRole('button', { name: 'Проверить грунт', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Отмена', exact: true }));
+  expect(updateDoc).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Проверить грунт', exact: true }));
+  fireEvent.click(screen.getByLabelText('Влажный, поливать рано'));
+  expect(screen.getByRole('combobox', { name: 'Повторно проверить через' })).toHaveValue('2');
+  fireEvent.change(screen.getByRole('combobox', { name: 'Повторно проверить через' }), { target: { value: '3' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить проверку', exact: true }));
+  await waitFor(() => expect(records[0].soilCheckLog).toHaveLength(1));
+  expect(records[0].wateringLog).toEqual(plant.wateringLog);
+  expect(screen.getByText('Повторная проверка через 3 дня')).toBeInTheDocument();
+  view.unmount(); renderPage();
+  expect(screen.getByText('Повторная проверка через 3 дня')).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Полив'));
+  fireEvent.click(screen.getByText('Проверки грунта (1)'));
+  fireEvent.click(screen.getByRole('button', { name: /^Удалить проверку грунта:/ }));
+  await waitFor(() => expect(records[0].soilCheckLog).toHaveLength(0));
+  expect(records[0].wateringCheckOverride).toBeNull();
+});
+
+test.each([false, true])('ready check with watering=%s keeps the two facts distinct', async water => {
+  renderPage();
+  fireEvent.click(screen.getByRole('button', { name: 'Проверить грунт', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: water ? 'Полить' : 'Только сохранить проверку', exact: true }));
+  await waitFor(() => expect(records[0].soilCheckLog).toHaveLength(1));
+  expect(records[0].soilCheckLog[0]).toMatchObject({ condition: 'ready', wateringAt: plant.wateringLog.at(-1) });
+  expect(records[0].wateringLog).toHaveLength(plant.wateringLog.length + (water ? 1 : 0));
+  expect(records[0].wateringCheckOverride === null).toBe(water);
+});
+
+test('postponement excludes a plant from the due filter without adding a soil observation', async () => {
+  renderPage(); fireEvent.click(screen.getByRole('button', { name: 'Пора проверить грунт', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Отложить проверку', exact: true }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Отложить проверку', exact: true }));
+  await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Фикус' })).not.toBeInTheDocument());
+  expect(records[0]).not.toHaveProperty('soilCheckLog'); expect(records[0].wateringLog).toEqual(plant.wateringLog);
+});
+
+test('check actions are available with no watering history, and hidden in off mode', () => {
+  records[0].wateringLog = [];
+  const view = renderPage(); expect(screen.getByRole('button', { name: 'Проверить грунт', exact: true })).toBeEnabled();
+  view.unmount(); records[0].wateringSettings = { mode: 'off' }; renderPage();
+  expect(screen.queryByRole('button', { name: 'Проверить грунт', exact: true })).not.toBeInTheDocument();
+});
 test('settings save with plant edits and persist when reopened', async () => {
   renderPage(); edit(); mode('fixed');
   fireEvent.change(screen.getByLabelText('Интервал проверки, дней'), { target: { value: '12' } });
   mode('off');
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить', exact: true }));
   await waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument());
-  expect(updateDoc).toHaveBeenCalledWith({ id: 'ficus' }, { name: 'Фикус', acquiredAt: '', price: null, wateringSettings: { mode: 'off', fixedIntervalDays: 12 } });
+  expect(updateDoc).toHaveBeenCalledWith({ id: 'ficus' }, { name: 'Фикус', acquiredAt: '', price: null, wateringSettings: { mode: 'off', fixedIntervalDays: 12 }, wateringCheckOverride: null });
   expect(records[0].wateringLog).toEqual(plant.wateringLog);
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   edit(); mode('fixed'); expect(screen.getByLabelText('Интервал проверки, дней')).toHaveValue(12);

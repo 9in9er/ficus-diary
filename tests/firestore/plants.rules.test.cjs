@@ -38,6 +38,65 @@ const client = (uid = 'alice') => uid ? env.authenticatedContext(uid).firestore(
 const plantRef = (db = client(), id = 'plant') => doc(db, 'plants', id);
 const seed = (value = legacy(), id = 'plant') => admin.collection('plants').doc(id).set(value);
 
+const soilCheck = { checkedAt: '2026-12-09T10:00:00.000Z', wateringAt: DATE, condition: 'wet' };
+const checkOverride = { until: '2026-12-11', wateringAt: DATE, reason: 'soilCheck', createdAt: soilCheck.checkedAt };
+test('soil feedback validates every nested entry, full 32-entry limit and calendar/event formats', async () => {
+  await seed({ ...legacy(), wateringLog: [DATE] });
+  const fullLog = Array.from({ length: 32 }, (_, index) => ({ ...soilCheck, checkedAt: `2026-12-09T10:00:${String(index).padStart(2, '0')}.000Z` }));
+  for (let count = 1; count <= 32; count++) await assertSucceeds(updateDoc(plantRef(), { soilCheckLog: fullLog.slice(0, count), wateringCheckOverride: checkOverride }));
+  await assertSucceeds(updateDoc(plantRef(), { soilCheckLog: [...fullLog.slice(1), { ...soilCheck, checkedAt: '2026-12-09T10:00:32.000Z' }] }));
+  await assertFails(updateDoc(plantRef(), { soilCheckLog: [{ ...soilCheck, condition: 'ready' }, { ...soilCheck, condition: 'slightlyMoist' }] }));
+  for (const patch of [
+    { soilCheckLog: Array(33).fill(soilCheck) }, { soilCheckLog: null }, { soilCheckLog: {} },
+    ...['condition', 'checkedAt', 'wateringAt'].map(field => ({ soilCheckLog: [{ ...soilCheck, [field]: 'bad' }] })),
+    { soilCheckLog: [{ ...soilCheck, extra: true }] }, { soilCheckLog: [{ checkedAt: soilCheck.checkedAt, condition: 'wet' }] },
+    { soilCheckLog: [{ ...soilCheck, checkedAt: '2026-02-30T10:00:00.000Z' }] },
+    { soilCheckLog: [{ ...soilCheck, checkedAt: '2026-12-09T24:00:00.000Z' }] },
+    { soilCheckLog: [...Array(31).fill(soilCheck), { ...soilCheck, condition: 'dry' }] },
+    { wateringCheckOverride: { ...checkOverride, until: '2026-02-29' } },
+    { wateringCheckOverride: { ...checkOverride, until: '2026-12-11T00:00:00Z' } },
+    { wateringCheckOverride: { ...checkOverride, reason: 'wet' } },
+    { wateringCheckOverride: { ...checkOverride, extra: true } },
+    { wateringCheckOverride: { ...checkOverride, createdAt: 'bad' } },
+  ]) await assertFails(updateDoc(plantRef(), patch));
+  for (const condition of ['ready', 'slightlyMoist', 'wet']) await assertSucceeds(updateDoc(plantRef(), { soilCheckLog: [{ ...soilCheck, condition, wateringAt: null }] }));
+  await assertSucceeds(updateDoc(plantRef(), { wateringCheckOverride: { ...checkOverride, until: '2028-02-29', reason: 'postponed', wateringAt: null } }));
+  await assertSucceeds(updateDoc(plantRef(), { soilCheckLog: [], wateringCheckOverride: null }));
+});
+
+test('feedback preserves owner protection, legacy data and inactive plant restrictions', async () => {
+  const patch = { soilCheckLog: [soilCheck], wateringCheckOverride: checkOverride };
+  await seed();
+  for (const uid of [null, 'bob']) await assertFails(updateDoc(plantRef(client(uid)), patch));
+  for (const extra of [{ isWishlisted: true }, { soldAt: '2026-12-01', salePrice: 0 }, { deletedAt: DATE }, { _photoDeleting: true }, { wateringSettings: { mode: 'off' } }]) {
+    await seed({ ...legacy(), ...extra }); await assertFails(updateDoc(plantRef(), patch));
+  }
+  await seed({ ...legacy(), ...patch });
+  for (const update of [{ name: 'Updated' }, { hidden: true }, { soldAt: '2026-12-01', salePrice: 0 }, { deletedAt: DATE }, { deletedAt: null }, { soldAt: null, salePrice: null }]) await assertSucceeds(updateDoc(plantRef(), update));
+  assert.deepEqual((await getDoc(plantRef())).data().soilCheckLog, patch.soilCheckLog);
+  await assertSucceeds(setDoc(plantRef(client(), 'new'), { ...base(), ...patch }));
+  await assertFails(setDoc(plantRef(client(), 'wish-feedback'), { ...wish(), ...patch }));
+});
+
+test('real client transactions atomically save ready plus watering, retry competing devices and persist after reconnect', async () => {
+  const ts = require('typescript'); const source = readFileSync(resolve(__dirname, '../../src/utils/soilChecks.ts'), 'utf8');
+  const feedback = {}; new Function('exports', ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(feedback);
+  await seed({ ...legacy(), wateringLog: [DATE], notes: ['preserve'] });
+  const save = (db, time, water = false) => runTransaction(db, async tx => {
+    const ref = plantRef(db); const current = (await tx.get(ref)).data();
+    tx.update(ref, feedback.soilActionPatch(current, { kind: 'check', wateringAt: DATE, condition: water ? 'ready' : 'wet', days: 2, water }, new Date(time)));
+  });
+  await Promise.all([save(client(), '2026-12-08T10:00:00.000Z'), save(client(), '2026-12-08T11:00:00.000Z')]);
+  let saved = (await getDoc(plantRef(client()))).data();
+  assert.equal(saved.soilCheckLog.length, 2); assert.deepEqual(saved.wateringLog, [DATE]);
+  await save(client(), '2026-12-09T10:00:00.000Z', true);
+  saved = (await getDoc(plantRef(client()))).data();
+  assert.equal(saved.soilCheckLog.length, 3); assert.equal(saved.wateringLog.length, 2);
+  assert.equal(saved.wateringCheckOverride, null); assert.deepEqual(saved.notes, ['preserve']);
+  await assert.rejects(save(client(), '2026-12-10T10:00:00.000Z'), /изменилась/);
+  assert.equal((await getDoc(plantRef(client()))).data().soilCheckLog.length, 3);
+});
+
 test('a restored legacy plant with no purchase price can be sold for 600 on a past date', async () => {
   const original = { ...legacy(), name: 'Каладиум роузбад 2', deletedAt: DATE,
     photoKey: key, photoThumbKey: key, notes: [{ id: 'note', text: 'Keep history' }] };

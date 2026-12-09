@@ -12,6 +12,20 @@ const plants = [
 
 beforeEach(() => localStorage.clear());
 
+test('effective check dates drive sorting and re-enter due filtering at midnight', () => {
+  jest.useFakeTimers().setSystemTime(new Date(2026, 11, 9, 23, 59, 59));
+  const log = ['2026-11-01', '2026-11-08', '2026-11-15', '2026-11-22'];
+  const postponed = { id: 'later', wateringLog: log, wateringCheckOverride: { until: '2026-12-10', wateringAt: log.at(-1), reason: 'postponed', createdAt: '2026-12-09T10:00:00.000Z' } };
+  const { result, unmount } = renderHook(() => usePlantFilters([postponed, { id: 'due', wateringLog: log }]));
+  act(() => result.current.setSortMode('check'));
+  expect(result.current.sortedPlants.map(p => p.id)).toEqual(['due', 'later']);
+  act(() => result.current.setShowOnlyCheckDue(true));
+  expect(result.current.sortedPlants.map(p => p.id)).toEqual(['due']);
+  act(() => jest.advanceTimersByTime(1100));
+  expect(result.current.sortedPlants.map(p => p.id)).toEqual(['due', 'later']);
+  unmount(); jest.useRealTimers();
+});
+
 test.each([
   ['date', ['aloe', 'ficus', 'fern']],
   ['name', ['aloe', 'fern', 'ficus']],

@@ -23,6 +23,7 @@ import PlantPhoto from './PlantPhoto';
 import CardSavingOverlay from './CardSavingOverlay';
 import PlantName from './PlantName';
 import ModalDialog from './ModalDialog';
+import SoilCheckDialog from './SoilCheckDialog';
 import saleIcon from '../i/icons/circle-dollar-sign.svg';
 import { isSold, purchasePriceText, formatMoney, priceDifference, formatDifference, parsePrice, saleFields } from '../utils/plantSales';
 
@@ -36,6 +37,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
   const [isDotsMenuOpen, setIsDotsMenuOpen] = useState(false);
   const [editError, setEditError] = useState('');
   const [confirmCancelSale, setConfirmCancelSale] = useState(false);
+  const [soilDialog, setSoilDialog] = useState(null);
   const sold = isSold(plant);
   const difference = priceDifference(plant);
   const isEditing = editingId === plant.id;
@@ -49,7 +51,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
   const olderNotes = sortedNotes.slice(3);
   const wateringLog = Array.isArray(plant.wateringLog) ? plant.wateringLog : [];
   const forecast = !isTrash && isActivePlant(plant)
-    ? wateringForecast ?? getWateringForecast(wateringLog, new Date(), plant.wateringSettings) : null;
+    ? wateringForecast ?? getWateringForecast(wateringLog, new Date(), plant.wateringSettings, plant.soilCheckLog, plant.wateringCheckOverride) : null;
   const fertilizingLog = Array.isArray(plant.fertilizingLog) ? plant.fertilizingLog : [];
   const needReplant = !!plant.replanted;
   const isPinned = !!plant.pinned;
@@ -121,6 +123,8 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
       onMouseLeave={() => setIsDotsMenuOpen(false)}
     >
       {isPending && <CardSavingOverlay />}
+      {soilDialog && forecast && forecast.mode !== 'off' && <SoilCheckDialog plant={plant} postpone={soilDialog === 'postpone'} isPending={isPending}
+        onClose={() => setSoilDialog(null)} onSave={action => runAction(() => actions.saveSoilCheck(plant.id, action), 'Не удалось сохранить проверку. Попробуйте ещё раз.')} />}
       {confirmCancelSale && <ModalDialog labelledBy={`cancelSale-${plant.id}`} onClose={() => setConfirmCancelSale(false)} isBusy={isPending}>
         <h2 id={`cancelSale-${plant.id}`}>Отменить продажу?</h2>
         <p>«{plant.name}» вернётся в основную коллекцию. Цена и дата продажи будут очищены.</p>
@@ -164,6 +168,10 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                     plantId={plant.id}
                     log={wateringLog}
                     forecast={forecast}
+                    soilCheckLog={plant.soilCheckLog}
+                    onCheck={forecast && forecast.mode !== 'off' ? () => setSoilDialog('check') : undefined}
+                    onPostpone={() => setSoilDialog('postpone')}
+                    onDeleteSoilCheck={forecast && forecast.mode !== 'off' ? checkedAt => runAction(() => actions.deleteSoilCheck(plant.id, checkedAt), 'Не удалось удалить проверку. Попробуйте ещё раз.') : undefined}
                     title='Полив'
                     historyTitle='История полива'
                     emptyMessage='Ещё не поливали'

@@ -20,3 +20,11 @@ test('refreshes on foregrounding after sleep or clock changes', () => {
   act(() => window.dispatchEvent(new Event('focus')));
   expect(result.current.getDate()).toBe(5);
 });
+
+test('reads the current clock when a snapshot rerenders between timer ticks', () => {
+  const { result, rerender } = renderHook(() => useCalendarNow());
+  const initial = result.current.getTime();
+  jest.setSystemTime(new Date(initial + 500));
+  rerender();
+  expect(result.current.getTime()).toBe(initial + 500);
+});

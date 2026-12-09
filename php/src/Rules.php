@@ -71,6 +71,9 @@ final class Rules
         if (!is_array($input) || !is_string($input['name'] ?? null) || self::trim($input['name']) === ''
             || self::length($input['name']) > 200) throw new ApiError(400, 'Введите название растения (до 200 символов).');
         $fields = ['name' => self::trim($input['name'])];
+        $feedback = self::feedbackFields($input);
+        if ($wishlist && $feedback) throw new ApiError(400, 'Проверка недоступна для вишлиста.');
+        $fields += $feedback;
         if ($wishlist) {
             if (!is_string($input['description'] ?? null) || self::length($input['description']) > 10000
                 || !is_string($input['price'] ?? null) || self::length($input['price']) > 200
@@ -99,6 +102,55 @@ final class Rules
             $fields += ['soldAt' => $date, 'salePrice' => $input['salePrice']];
         }
         // Explicit allowlist: never accept owner, photo keys, locks or other protected fields.
+        return $fields;
+    }
+
+    private static function calendarDate(mixed $v): bool
+    {
+        if (!is_string($v) || !preg_match('/\A[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}\z/D', $v)) return false;
+        return checkdate((int) substr($v, 5, 2), (int) substr($v, 8, 2), (int) substr($v, 0, 4));
+    }
+
+    private static function eventDate(mixed $v): bool
+    {
+        return is_string($v) && preg_match('/\A[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\.[0-9]{3}Z\z/D', $v)
+            && self::calendarDate(substr($v, 0, 10));
+    }
+
+    private static function cycle(mixed $v): bool { return $v === null || self::calendarDate($v) || self::eventDate($v); }
+
+    public static function feedbackFields(array $input): array
+    {
+        $fields = [];
+        if (array_key_exists('soilCheckLog', $input)) {
+            $log = $input['soilCheckLog'];
+            if (!is_array($log) || !array_is_list($log) || count($log) > 32) throw new ApiError(400, 'Некорректная история проверок.');
+            foreach ($log as $v) {
+                if (!is_array($v) || count($v) !== 3 || !array_key_exists('wateringAt', $v)
+                    || !self::eventDate($v['checkedAt'] ?? null) || !self::cycle($v['wateringAt'])
+                    || !in_array($v['condition'] ?? null, ['ready', 'slightlyMoist', 'wet'], true)) throw new ApiError(400, 'Некорректная проверка грунта.');
+            }
+            $fields['soilCheckLog'] = $log;
+        }
+        if (array_key_exists('wateringCheckOverride', $input)) {
+            $v = $input['wateringCheckOverride'];
+            if ($v !== null && (!is_array($v) || count($v) !== 4 || !array_key_exists('wateringAt', $v)
+                || !self::calendarDate($v['until'] ?? null) || !self::cycle($v['wateringAt'])
+                || !self::eventDate($v['createdAt'] ?? null) || !in_array($v['reason'] ?? null, ['soilCheck', 'postponed'], true))) throw new ApiError(400, 'Некорректный перенос проверки.');
+            $fields['wateringCheckOverride'] = $v;
+        }
+        return $fields;
+    }
+
+    public static function feedbackPatch(array $plant, array $fields): array
+    {
+        if ((array_key_exists('soilCheckLog', $fields) || isset($fields['wateringCheckOverride']))
+            && (self::truthy($plant['soldAt'] ?? null) || self::truthy($plant['isWishlisted'] ?? null)
+                || self::truthy($plant['deletedAt'] ?? null) || ($plant['wateringSettings']['mode'] ?? 'smart') === 'off')) throw new ApiError(400, 'Проверка недоступна.');
+        if (isset($fields['wateringSettings'])) {
+            $a = $plant['wateringSettings'] ?? ['mode' => 'smart']; $b = $fields['wateringSettings'];
+            if (($a['mode'] ?? 'smart') !== $b['mode'] || ($a['fixedIntervalDays'] ?? null) !== ($b['fixedIntervalDays'] ?? null)) $fields['wateringCheckOverride'] = null;
+        }
         return $fields;
     }
 }

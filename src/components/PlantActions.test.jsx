@@ -1,6 +1,7 @@
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { deleteDoc, doc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { deleteDoc, doc, onSnapshot, updateDoc, runTransaction } from 'firebase/firestore';
+import { mockTransaction } from '../testUtils/firestoreTransaction';
 import PlantsPage from './PlantsPage';
 import usePlantActions from '../hooks/usePlantActions';
 import { photoRequest } from '../services/plantPhotos';
@@ -14,7 +15,7 @@ jest.mock('../hooks/useAuth', () => {
 });
 jest.mock('firebase/firestore', () => ({
   collection: jest.fn(), query: jest.fn(), where: jest.fn(), doc: jest.fn(),
-  onSnapshot: jest.fn(), addDoc: jest.fn(), updateDoc: jest.fn(), deleteDoc: jest.fn(),
+  onSnapshot: jest.fn(), addDoc: jest.fn(), updateDoc: jest.fn(), deleteDoc: jest.fn(), runTransaction: jest.fn(),
 }));
 jest.mock('../i/icons/grid-3-columns.svg', () => ({ ReactComponent: () => <svg /> }));
 jest.mock('../i/icons/grid-4-columns.svg', () => ({ ReactComponent: () => <svg /> }));
@@ -69,6 +70,7 @@ beforeEach(() => {
     return jest.fn();
   });
   updateDoc.mockResolvedValue();
+  mockTransaction(runTransaction, updateDoc, ref => ({ ...plants.find(p => p.id === ref.id), userId: 'user-1' }));
   deleteDoc.mockResolvedValue();
   photoRequest.mockResolvedValue({ deleted: true });
 });
@@ -112,7 +114,7 @@ test.each([
   ];
   controls.forEach((control) => expect(control).toBeDisabled());
   fireEvent.click(trigger);
-  expect(request).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
 
   await act(async () => pending.reject(new Error('permission-denied')));
   expect(await screen.findByRole('alert')).toHaveTextContent(`Фикус: ${message}`);
