@@ -6,6 +6,7 @@ import { getWishlistDetails } from '../utils/wishlist';
 import { photoRequest, savePlantPhoto } from '../services/plantPhotos';
 import { getDraftPhotoUrl } from '../utils/photoUrl';
 import { parsePrice, saleFields } from '../utils/plantSales';
+import { validateWateringSettings } from '../utils/smartWatering.ts';
 
 const CARE_LOG_LIMIT = 8;
 
@@ -67,6 +68,8 @@ export function usePlants(user) {
 
   const savePlant = (id, draft) => {
     const fields = { name: draft.name, acquiredAt: draft.acquiredAt, price: parsePrice(draft.price),
+      ...(!draft.hasSale && draft.wateringSettings !== undefined
+        ? { wateringSettings: validateWateringSettings(draft.wateringSettings) } : {}),
       ...(draft.hasSale ? saleFields(draft) : {}) };
     if (draft.photoSource === 'url') return saveWithPhotoUrl(id, draft, fields);
     return draft.photoBlob ? saveWithPhoto(id, draft, fields) : updatePlant(id, fields);

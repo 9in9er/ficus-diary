@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { resizePlantPhoto } from '../utils/resizePlantPhoto';
 import { isHttpPhotoUrl } from '../utils/photoUrl';
 import { readPrice } from '../utils/plantSales';
+import { isActivePlant, readWateringSettings } from '../utils/smartWatering.ts';
 
 const emptyDraft = () => ({ id: null, name: '', acquiredAt: '', photoKey: null, photo: null, photoBlob: null, photoSource: 'file', photoUrl: '', photoUrlStatus: 'loading', description: '', price: '', links: '' });
 
@@ -31,6 +32,10 @@ export default function usePlantDraft() {
       hasSale: !!plant.soldAt,
       salePrice: plant.salePrice ?? '',
       links: Array.isArray(plant.links) ? plant.links.join('\n') : '',
+      ...(isActivePlant(plant) ? {
+        wateringSettings: readWateringSettings(plant.wateringSettings),
+        wateringLog: Array.isArray(plant.wateringLog) ? [...plant.wateringLog] : [],
+      } : {}),
     } : emptyDraft());
   };
 

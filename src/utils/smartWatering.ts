@@ -1,4 +1,30 @@
-export type WateringState = 'empty' | 'learning' | 'waiting' | 'soon' | 'today' | 'overdue';
+export type WateringState = 'empty' | 'learning' | 'waiting' | 'soon' | 'today' | 'overdue' | 'off';
+
+export type WateringSettings = { mode: 'smart' | 'fixed' | 'off'; fixedIntervalDays?: number };
+
+export function validFixedInterval(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 365;
+}
+
+/** Safe read for old or malformed documents; never writes a repair to storage. */
+export function readWateringSettings(value: unknown): WateringSettings {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { mode: 'smart' };
+  const raw = value as Record<string, unknown>;
+  const interval = validFixedInterval(raw.fixedIntervalDays) ? { fixedIntervalDays: raw.fixedIntervalDays } : {};
+  const mode = raw.mode === 'off' || raw.mode === 'fixed' || raw.mode === 'smart' ? raw.mode : 'smart';
+  return { mode: mode === 'fixed' && !interval.fixedIntervalDays ? 'smart' : mode, ...interval };
+}
+
+/** Strict write validation, including optional intervals retained in smart/off modes. */
+export function validateWateringSettings(value: unknown): WateringSettings {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Некорректный режим полива.');
+  const raw = value as Record<string, unknown>;
+  if (!['smart', 'fixed', 'off'].includes(raw.mode as string)
+    || Object.keys(raw).some((key) => !['mode', 'fixedIntervalDays'].includes(key))) throw new Error('Некорректный режим полива.');
+  if (('fixedIntervalDays' in raw && !validFixedInterval(raw.fixedIntervalDays))
+    || (raw.mode === 'fixed' && !validFixedInterval(raw.fixedIntervalDays))) throw new Error('Укажите целый интервал от 1 до 365 дней.');
+  return readWateringSettings(raw);
+}
 
 export interface WateringForecast {
   state: WateringState;
@@ -12,6 +38,7 @@ export interface WateringForecast {
   nextCheck: Date | null;
   daysUntilCheck: number | null;
   progress: number | null;
+  mode?: WateringSettings['mode'];
 }
 
 const DAY = 86400000;
@@ -75,7 +102,11 @@ export function calculateWateringForecast(log: readonly unknown[] | null | undef
     }
   }
   const intervalDays = Math.max(1, Math.round(median));
-  const nextCheck = new Date(last[1]);
+  return applyInterval(result, intervalDays, now);
+}
+
+function applyInterval(result: WateringForecast, intervalDays: number, now: Date): WateringForecast {
+  const nextCheck = new Date(result.lastWatering!);
   nextCheck.setHours(0, 0, 0, 0);
   nextCheck.setDate(nextCheck.getDate() + intervalDays);
   const daysUntilCheck = localDayNumber(nextCheck) - localDayNumber(now);
@@ -84,6 +115,21 @@ export function calculateWateringForecast(log: readonly unknown[] | null | undef
     progress: Math.max(0, Math.min(100, result.elapsedDays! / intervalDays * 100)),
     state: daysUntilCheck < 0 ? 'overdue' : daysUntilCheck === 0 ? 'today' : daysUntilCheck === 1 ? 'soon' : 'waiting',
   };
+}
+
+/** One entry point for cards, filters and sorting; calendar logic stays shared. */
+export function getWateringForecast(log: readonly unknown[] | null | undefined, now: Date, settings?: unknown): WateringForecast {
+  const stored = readWateringSettings(settings);
+  const smart = calculateWateringForecast(log, now);
+  if (stored.mode === 'off') return {
+    ...smart, mode: 'off', state: 'off', intervalDays: null, nextCheck: null,
+    daysUntilCheck: null, progress: null, intervals: [], minDays: null, maxDays: null,
+  };
+  if (stored.mode === 'fixed') {
+    const base = { ...smart, mode: 'fixed' as const, intervals: [], minDays: null, maxDays: null };
+    return base.lastWatering ? applyInterval(base, stored.fixedIntervalDays!, now) : base;
+  }
+  return { ...smart, mode: 'smart' };
 }
 
 export function pluralizeDays(value: number): string {
@@ -96,7 +142,7 @@ export function pluralizeDays(value: number): string {
 export function wateringForecastLabel(forecast: WateringForecast): string {
   const days = forecast.daysUntilCheck ?? 0;
   switch (forecast.state) {
-    case 'empty': return '';
+    case 'empty': case 'off': return '';
     case 'learning': return `Изучаем интервалы · ${forecast.count}/4`;
     case 'waiting': return `Проверка грунта через ${days} ${pluralizeDays(days)}`;
     case 'soon': return 'Проверка грунта завтра';

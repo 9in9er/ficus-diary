@@ -48,6 +48,24 @@ final class Rules
         return (is_int($value) || is_float($value)) && is_finite((float) $value) && $value >= 0 && $value <= 1e12;
     }
 
+    public static function wateringSettings(mixed $value): array
+    {
+        if (!is_array($value) || array_is_list($value)
+            || !in_array($value['mode'] ?? null, ['smart', 'fixed', 'off'], true)
+            || array_diff(array_keys($value), ['mode', 'fixedIntervalDays'])) {
+            throw new ApiError(400, 'Некорректный режим полива.');
+        }
+        $hasInterval = array_key_exists('fixedIntervalDays', $value);
+        $days = $value['fixedIntervalDays'] ?? null;
+        // JSON 7.0 and Firestore integer 7 represent the same valid day count.
+        if (($hasInterval && (!(is_int($days) || is_float($days)) || !is_finite((float) $days)
+                || floor($days) !== (float) $days || $days < 1 || $days > 365))
+            || ($value['mode'] === 'fixed' && !$hasInterval)) {
+            throw new ApiError(400, 'Укажите целый интервал от 1 до 365 дней.');
+        }
+        return ['mode' => $value['mode']] + ($hasInterval ? ['fixedIntervalDays' => (int) $days] : []);
+    }
+
     public static function fields(mixed $input, bool $wishlist): array
     {
         if (!is_array($input) || !is_string($input['name'] ?? null) || self::trim($input['name']) === ''
@@ -67,6 +85,7 @@ final class Rules
         if (!is_string($input['acquiredAt'] ?? null) || ($input['acquiredAt'] !== ''
             && !preg_match('/\A\d{4}-\d{2}-\d{2}\z/D', $input['acquiredAt']))) throw new ApiError(400, 'Некорректная дата.');
         $fields['acquiredAt'] = $input['acquiredAt'];
+        if (array_key_exists('wateringSettings', $input)) $fields['wateringSettings'] = self::wateringSettings($input['wateringSettings']);
         if (array_key_exists('price', $input)) {
             if ($input['price'] !== null && !self::money($input['price'])) throw new ApiError(400, 'Некорректная цена.');
             $fields['price'] = $input['price'];

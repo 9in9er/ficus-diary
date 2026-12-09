@@ -5,6 +5,16 @@ const storage = require('./storage.cjs');
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const validId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id);
 
+function wateringSettings(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)
+    || !['smart', 'fixed', 'off'].includes(value.mode)
+    || Object.keys(value).some((key) => !['mode', 'fixedIntervalDays'].includes(key))) fail(400, 'Некорректный режим полива.');
+  const hasInterval = Object.hasOwn(value, 'fixedIntervalDays');
+  if ((hasInterval && (!Number.isInteger(value.fixedIntervalDays) || value.fixedIntervalDays < 1 || value.fixedIntervalDays > 365))
+    || (value.mode === 'fixed' && !hasInterval)) fail(400, 'Укажите целый интервал от 1 до 365 дней.');
+  return { mode: value.mode, ...(hasInterval ? { fixedIntervalDays: value.fixedIntervalDays } : {}) };
+}
+
 function owned(snapshot, uid, { writable = false } = {}) {
   if (!snapshot.exists) fail(404, 'Растение не найдено.');
   const plant = snapshot.data();
@@ -33,6 +43,7 @@ function plantFields(input, isWishlisted) {
       fail(400, 'Некорректная дата появления растения.');
     }
     fields.acquiredAt = input.acquiredAt;
+    if (Object.hasOwn(input, 'wateringSettings')) fields.wateringSettings = wateringSettings(input.wateringSettings);
     if (Object.hasOwn(input, 'price')) {
       if (input.price !== null && (!Number.isFinite(input.price) || input.price < 0 || input.price > 1e12)) fail(400, 'Некорректная цена покупки.');
       fields.price = input.price;

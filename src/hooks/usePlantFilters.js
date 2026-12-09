@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import useCalendarNow from './useCalendarNow';
-import { calculateWateringForecast, isActivePlant } from '../utils/smartWatering.ts';
+import { getWateringForecast, isActivePlant } from '../utils/smartWatering.ts';
 
 function comparePlants(a, b, sortMode, forecasts) {
   if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
@@ -25,7 +25,7 @@ function comparePlants(a, b, sortMode, forecasts) {
 
 export default function usePlantFilters(plants, sortStorageKey = 'plantsSortMode') {
   const now = useCalendarNow();
-  const forecasts = new Map(plants.filter(isActivePlant).map((plant) => [plant.id, calculateWateringForecast(plant.wateringLog, now)]));
+  const forecasts = new Map(plants.filter(isActivePlant).map((plant) => [plant.id, getWateringForecast(plant.wateringLog, now, plant.wateringSettings)]));
   const [showOnlyCheckDue, setShowOnlyCheckDue] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortMode, setSortMode] = useState(() => localStorage.getItem(sortStorageKey) || 'date');

@@ -372,3 +372,44 @@ test('real server photo service uses Admin transactions successfully under these
   assert.equal(restored.deletedAt, null);
   await assertSucceeds(updateDoc(plantRef(), { wateringLog: [DATE] }));
 });
+
+test('watering settings allow only supported nested fields, modes and integer ranges', async () => {
+  const valid = [{ mode: 'smart' }, { mode: 'off' }, { mode: 'fixed', fixedIntervalDays: 1 }, { mode: 'fixed', fixedIntervalDays: 365 }, { mode: 'off', fixedIntervalDays: 12 }];
+  for (const wateringSettings of valid) {
+    await assertSucceeds(setDoc(plantRef(), { ...base(), wateringSettings }));
+    await assertSucceeds(updateDoc(plantRef(), { wateringSettings: { mode: 'smart', fixedIntervalDays: 12 } }));
+    await assertSucceeds(updateDoc(plantRef(), { wateringSettings }));
+  }
+  for (const wateringSettings of [null, [], {}, 'smart', { mode: 'wrong' }, { mode: 1 }, { mode: 'fixed' },
+    ...[0, 366, 1.5, '7', null, true, [], {}].map(fixedIntervalDays => ({ mode: 'fixed', fixedIntervalDays })),
+    { mode: 'smart', extra: 7 }, { mode: 'off', fixedIntervalDays: 0 }]) {
+    await assertFails(setDoc(plantRef(), { ...base(), wateringSettings }));
+    await seed();
+    await assertFails(updateDoc(plantRef(), { wateringSettings }));
+  }
+  await seed();
+  for (const uid of [null, 'bob']) await assertFails(updateDoc(plantRef(client(uid)), { wateringSettings: valid[2] }));
+  await seed({ ...base(), _photoDeleting: true });
+  await assertFails(updateDoc(plantRef(), { wateringSettings: valid[2] }));
+});
+test('settings survive legacy operations, sales, trash, restore and optional field removal', async () => {
+  const wateringSettings = { mode: 'fixed', fixedIntervalDays: 12 };
+  await seed({ ...legacy(), wateringSettings });
+  for (const [, patch] of changes) {
+    await seed({ ...legacy(), wateringSettings, isWishlisted: true,
+      acquiredAt: '', createdAt: '2020-01-01',
+      pinned: !patch.pinned, hidden: !patch.hidden, replanted: !patch.replanted,
+      deletedAt: patch.deletedAt === null ? DATE : null });
+    await assertSucceeds(updateDoc(plantRef(), patch));
+    assert.deepEqual((await getDoc(plantRef())).data().wateringSettings, wateringSettings);
+  }
+  await assertSucceeds(updateDoc(plantRef(), { soldAt: '2026-11-26', salePrice: 0 }));
+  await assertSucceeds(updateDoc(plantRef(), { deletedAt: DATE }));
+  await assertSucceeds(updateDoc(plantRef(), { deletedAt: null }));
+  assert.deepEqual((await getDoc(plantRef())).data().wateringSettings, wateringSettings);
+  await assertSucceeds(updateDoc(plantRef(), { wateringSettings: deleteField() }));
+  assert.equal(Object.hasOwn((await getDoc(plantRef())).data(), 'wateringSettings'), false);
+  // Bad historical optional settings do not block unrelated legacy updates.
+  await seed({ ...legacy(), wateringSettings: { mode: 'unknown' } });
+  await assertSucceeds(updateDoc(plantRef(), { wateringLog: [DATE] }));
+});
