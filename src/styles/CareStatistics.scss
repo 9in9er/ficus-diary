@@ -1,0 +1,15 @@
+.careStatisticsDialog { width: min(940px, calc(100vw - 24px)); max-width: 940px; max-height: 90dvh; overflow-y: auto; box-sizing: border-box; }
+.careAnalytics { min-width: 0; overflow-wrap: anywhere; padding: 8px 0 24px;
+  select { max-width: 100%; padding: 8px; border: 1px solid #aeb9a5; border-radius: 6px; background: white; color: #23332a; }
+  h3 { margin-top: 24px; } table { width: 100%; text-align: left; } svg { display: block; width: 100%; height: auto; font-size: 13px; }
+}
+.careAnalyticsHeading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; h2 { margin-top: 0; overflow-wrap: anywhere; } }
+.careMetricGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px; margin: 20px 0;
+  div { padding: 14px; border: 1px solid #d5dece; border-radius: 10px; background: #f7f9f4; } dt { font-size: 14px; } dd { margin: 8px 0 0; font-size: 20px; font-weight: 600; }
+}
+.careHeatmap { display: grid; grid-template-columns: repeat(auto-fill, 19px); gap: 4px; button { width: 19px; height: 22px; border: 1px solid #a5b59f; border-radius: 3px; cursor: pointer; } button[aria-pressed=true] { outline: 2px solid #233d2c; } }
+.careCondition { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; span { flex: 1 1 150px; } meter { max-width: 45%; } }
+.careHistoryDay { border-bottom: 1px solid #d5dece; padding: 8px 0; ul { padding-left: 20px; } li { padding: 5px 0; } }
+.careHistoryNotice { font-size: 13px; color: #51604b; }
+.careTabs { display: flex; gap: 8px; margin: 12px 0 20px; }
+@media (max-width: 480px) { .careStatisticsDialog { padding: 14px; } .careAnalytics svg { font-size: 24px; } .careAnalyticsHeading { flex-wrap: wrap; } .careMetricGrid { gap: 6px; div { padding: 10px; } dd { font-size: 17px; } } }

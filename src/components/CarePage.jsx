@@ -14,6 +14,7 @@ import PlantPhoto from './PlantPhoto';
 import PlantCareHistory from './PlantCareHistory';
 import SoilCheckDialog from './SoilCheckDialog';
 import ModalDialog from './ModalDialog';
+import PlantCareStatistics, { CareStatistics } from './CareStatistics';
 import waterIcon from '../i/icons/droplet.svg';
 import checkIcon from '../i/icons/check.svg';
 import moreIcon from '../i/icons/dots-menu.svg';
@@ -26,7 +27,9 @@ const titles = { overdue: 'Просроченные проверки', today: '�
 
 function CareRow({ row, selected, onSelect, busy, run, actions, onDialog }) {
   const { plant, forecast } = row;
+  const [statisticsOpen, setStatisticsOpen] = useState(false);
   return <article className='careRow' role='listitem' aria-label={plant.name} aria-busy={busy}>
+    {statisticsOpen && <PlantCareStatistics plant={plant} onClose={() => setStatisticsOpen(false)} />}
     <input type='checkbox' aria-label={`Выбрать: ${plant.name}`} checked={selected} disabled={busy} onChange={onSelect} />
     <div className='carePhoto'>
       {plant.photoKey && plant.photoThumbKey ? <PlantPhoto plant={plant} className='careThumbnail' variant='thumbnail' zoomable={false} /> : <img src={sproutIcon} alt='' />}
@@ -38,6 +41,7 @@ function CareRow({ row, selected, onSelect, busy, run, actions, onDialog }) {
       onAction={() => run(plant, () => actions.handleWaterPlant(plant.id, undefined, true), 'Не удалось сохранить полив.')}
       onDelete={(id, log, entry) => run(plant, () => actions.deleteWateringEntry(id, log, entry, true), 'Не удалось удалить полив.')}
       onDeleteSoilCheck={forecast.mode !== 'off' ? checkedAt => run(plant, () => actions.deleteSoilCheck(plant.id, checkedAt, true), 'Не удалось удалить проверку.') : undefined} />
+    <button className='btn' disabled={busy} onClick={() => setStatisticsOpen(true)}>Статистика ухода</button>
     {forecast.mode !== 'off' && <><div className='careQuickActions'>
       <button className='btn' aria-label='Проверить грунт' title='Проверить грунт' disabled={busy} onClick={() => onDialog(plant, 'check')}><img src={checkIcon} alt='' /></button>
       <button className='btn' aria-label='Отложить проверку' title='Отложить проверку' disabled={busy} onClick={() => onDialog(plant, 'postpone')}><img src={moreIcon} alt='' /></button>
@@ -56,6 +60,7 @@ export default function CarePage() {
   const { plants, loadingPlants, plantsError, actions, care, now = new Date() } = usePlants(user);
   const model = care || buildCareModel(plants, now);
   const [mode, setMode] = useState('attention');
+  const [tab, setTab] = useState('tasks');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState(new Set());
   const [dialog, setDialog] = useState(null);
@@ -98,7 +103,7 @@ export default function CarePage() {
       const unsupported = result.skipped.filter(item => item.reason === 'unsupported').length;
       const changed = result.skipped.filter(item => ['changed', 'unavailable'].includes(item.reason)).length;
       const reasons = [later ? `более поздний срок сохранён: ${later}` : '', unsupported ? `без доступного прогноза: ${unsupported}` : '', changed ? `данные изменились или растение недоступно: ${changed}` : ''].filter(Boolean).join('; ');
-      setMessage({ error: result.failed.length > 0, text: `${request.kind === 'water' ? 'Полито' : 'Перенесено'}: ${result.succeeded.length}. Пропущено: ${result.skipped.length}${reasons ? ` (${reasons})` : ''}. Не сохранено: ${result.failed.length}.` });
+      setMessage({ error: result.failed.length > 0, text: result.versionMessage || `${request.kind === 'water' ? 'Полито' : 'Перенесено'}: ${result.succeeded.length}. Пропущено: ${result.skipped.length}${reasons ? ` (${reasons})` : ''}. Не сохранено: ${result.failed.length}.` });
     } catch {
       setRetry(request); setMessage({ error: true, text: 'Не удалось сохранить изменения. Выбор сохранён для повторной попытки.' });
     } finally { bulkLock.current = false; setBulkBusy(false); }
@@ -121,6 +126,8 @@ export default function CarePage() {
         <PlantsNavigation dueCount={!loadingPlants && !plantsError ? model.counts.attention : 0} />
       </section>
       <div className='careHeading'><h2>Уход</h2><time dateTime={now.toISOString()}>{now.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</time></div>
+      <div className='careTabs' role='group' aria-label='Раздел ухода'>{[['tasks', 'Задачи'], ['statistics', 'Статистика']].map(([value, label]) => <button key={value} className='btn' aria-pressed={tab === value} disabled={anyPending} onClick={() => setTab(value)}>{label}</button>)}</div>
+      {tab === 'statistics' ? (loadingPlants ? <p role='status'>Загрузка растений…</p> : plantsError ? <p role='alert'>{plantsError}</p> : <CareStatistics plants={plants} now={now} />) : <>
       {!loadingPlants && !plantsError && <dl className='careStats'>
         {[['Просрочено', model.counts.overdue], ['Сегодня', model.counts.today], ['В ближайшие 7 дней', model.counts.upcoming], ['Полито сегодня', model.counts.wateredToday]].map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}
       </dl>}
@@ -158,6 +165,7 @@ export default function CarePage() {
         {confirmation === 'postpone' && <label className='soilCheckDelay'>Перенести на<select value={days} onChange={event => setDays(Number(event.target.value))}>{CHECK_DELAYS.map(value => <option key={value} value={value}>{value} {pluralizeDays(value)}</option>)}</select></label>}
         <div className='modalButtons'><button className='btn btnCancel' onClick={() => setConfirmation(null)}>Отмена</button><button className='btn btnSubmit' disabled={!selectedIds.length || anyPending || (confirmation === 'postpone' && !postponeCount)} onClick={confirmBulk}>{confirmation === 'water' ? 'Подтвердить полив' : 'Подтвердить перенос'}</button></div>
       </ModalDialog>}
+      </>}
     </main>
     <Footer />
   </>;

@@ -11,8 +11,10 @@ function fixture(initial = {}) {
       const ref = { id, path: `${name}/${id}` };
       ref.get = async () => snapshot(ref);
       ref.set = async (value) => records.set(ref.path, structuredClone(value));
+      ref.collection = child => ({ path: `${ref.path}/${child}` });
       return ref;
     } }),
+    recursiveDelete: async ref => { for (const key of records.keys()) if (key.startsWith(ref.path + '/')) records.delete(key); },
     runTransaction: async (callback) => {
       const operations = [];
       const result = await callback({ get: async (ref) => snapshot(ref),
@@ -41,6 +43,21 @@ const legacy = { userId: 'owner', name: 'Ficus', photo: 'data:image/jpeg;base64,
 const upload = { action: 'upload', plantId: 'plant-1', size: 100 };
 const fields = { name: 'New name', acquiredAt: '2026-11-19' };
 
+test('permanent deletion removes care history and a cleanup failure retains a locked parent for retry', async () => {
+  const f = fixture({ 'plants/plant-1': { ...legacy, deletedAt: '2026-12-01' },
+    'plants/plant-1/careEvents/e': { type: 'watering' }, 'plants/other/careEvents/e': { type: 'watering' } });
+  const service = createPhotoService({ db: f.db, files: f.files, deletionEnabled: true });
+  const cleanup = f.db.recursiveDelete;
+  f.db.recursiveDelete = async () => { throw Error('offline'); };
+  await assert.rejects(service('owner', { action: 'delete', plantId: 'plant-1' }));
+  assert.equal(f.records.get('plants/plant-1')._photoDeleting, true);
+  assert.ok(f.records.has('plants/plant-1/careEvents/e'));
+  f.db.recursiveDelete = cleanup;
+  await service('owner', { action: 'delete', plantId: 'plant-1' });
+  assert.equal(f.records.has('plants/plant-1'), false); assert.equal(f.records.has('plants/plant-1/careEvents/e'), false);
+  assert.ok(f.records.has('plants/other/careEvents/e'));
+});
+
 test('photo link and upload preserve feedback, and reset overrides only when settings actually change', async () => {
   const check = { checkedAt: '2026-12-09T10:00:00.000Z', wateringAt: null, condition: 'wet' };
   const override = { until: '2026-12-11', wateringAt: null, reason: 'soilCheck', createdAt: check.checkedAt };
@@ -52,6 +69,9 @@ test('photo link and upload preserve feedback, and reset overrides only when set
   assert.equal(f.records.get('plants/plant-1').wateringCheckOverride, null);
   assert.deepEqual(f.records.get('plants/plant-1').soilCheckLog, [check]);
   await assert.rejects(f.service('owner', { action: 'link', plantId: 'plant-1', photo: 'https://example.com/image', fields: { ...fields, soilCheckLog: [{ ...check, condition: 'invalid' }] } }), { status: 400 });
+  for (const extra of [{ soilCheckLog: [check] }, { wateringCheckOverride: override }, { wateringCheckOverride: null }]) {
+    await assert.rejects(f.service('owner', { action: 'link', plantId: 'plant-1', photo: 'https://example.com/image', fields: { ...fields, ...extra } }), { status: 400 });
+  }
 });
 
 test('photo API keeps purchase and sale metadata through link and uploaded-photo edits', async () => {

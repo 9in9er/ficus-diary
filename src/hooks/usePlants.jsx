@@ -7,12 +7,11 @@ import { photoRequest, savePlantPhoto } from '../services/plantPhotos';
 import { getDraftPhotoUrl } from '../utils/photoUrl';
 import { parsePrice, saleFields } from '../utils/plantSales';
 import { validateWateringSettings, wateringSettingsChanged, isActivePlant } from '../utils/smartWatering.ts';
-import { soilActionPatch, removeSoilCheckPatch, validOverride, wateringPatch } from '../utils/soilChecks.ts';
 import useCalendarNow from './useCalendarNow';
 import { useAuth } from './useAuth';
 import { buildCareModel } from '../utils/careDashboard';
+import { mutateCare } from '../services/careHistory';
 
-const CARE_LOG_LIMIT = 8;
 
 const PlantsContext = createContext(null);
 
@@ -39,6 +38,14 @@ function usePlantStore(user) {
   const [plantsError, setPlantsError] = useState('');
   const userId = user?.uid;
   const newPhotoPlantIds = useRef(new WeakMap());
+  const careAttempts = useRef(new Map());
+  const careMutation = async (id, request, visibleOnly = false) => {
+    const key = JSON.stringify([id, request, visibleOnly]);
+    const attempt = careAttempts.current.get(key) || { ...request, at: new Date().toISOString() };
+    careAttempts.current.set(key, attempt);
+    await mutateCare(userId, id, attempt, visibleOnly);
+    careAttempts.current.delete(key);
+  };
   const now = useCalendarNow();
   const referenceTime = now.getTime();
   const care = useMemo(() => buildCareModel(plants, new Date(referenceTime)), [plants, referenceTime]);
@@ -135,16 +142,6 @@ function usePlantStore(user) {
       photo, fields, creating, isWishlisted });
   };
 
-  const appendCareEntry = (id, field, log) => {
-    const entries = Array.isArray(log) ? log : [];
-    return updatePlant(id, { [field]: [...entries, new Date().toISOString()].slice(-CARE_LOG_LIMIT) });
-  };
-
-  const deleteCareEntry = (id, field, log, entryToDelete) => {
-    const entries = Array.isArray(log) ? log : [];
-    return updatePlant(id, { [field]: entries.filter((entry) => entry !== entryToDelete) });
-  };
-
   const addNoteToPlant = async (id, notes, text) => {
     if (!text.trim()) return;
     await updatePlant(id, { notes: [...(notes || []), {
@@ -162,7 +159,6 @@ function usePlantStore(user) {
     acquireWish: (id) => updatePlant(id, {
       isWishlisted: false, acquiredAt: getLocalDate(),
       createdAt: new Date().toISOString(),
-      wateringLog: [], fertilizingLog: [], notes: [],
       pinned: false, hidden: false, replanted: false, deletedAt: null,
     }),
     handleDeletePlant: (id) => updatePlant(id, {
@@ -170,15 +166,12 @@ function usePlantStore(user) {
     }),
     restorePlant: (id) => updatePlant(id, { deletedAt: null }),
     permanentlyDeletePlant: (id) => photoRequest(user, { action: 'delete', plantId: id }),
-    handleWaterPlant: (id, log, visibleOnly = false) => transactPlant(id, current => wateringPatch(current, new Date()), true, visibleOnly),
-    handleFertilizePlant: (id, log) => appendCareEntry(id, 'fertilizingLog', log),
-    deleteWateringEntry: (id, log, entry, visibleOnly = false) => transactPlant(id, current => ({
-      wateringLog: (Array.isArray(current.wateringLog) ? current.wateringLog : []).filter(value => value !== entry),
-      ...(validOverride(current.wateringCheckOverride) && current.wateringCheckOverride.wateringAt === entry ? { wateringCheckOverride: null } : {}),
-    }), true, visibleOnly),
-    saveSoilCheck: (id, action, visibleOnly = false) => transactPlant(id, current => soilActionPatch(current, action, new Date()), true, visibleOnly),
-    deleteSoilCheck: (id, checkedAt, visibleOnly = false) => transactPlant(id, current => removeSoilCheckPatch(current, checkedAt), true, visibleOnly),
-    deleteFertilizingEntry: (id, log, entry) => deleteCareEntry(id, 'fertilizingLog', log, entry),
+    handleWaterPlant: (id, log, visibleOnly = false) => careMutation(id, { kind: 'water' }, visibleOnly),
+    handleFertilizePlant: (id) => careMutation(id, { kind: 'fertilize' }),
+    deleteWateringEntry: (id, log, entry, visibleOnly = false) => careMutation(id, { kind: 'delete', type: 'watering', entry }, visibleOnly),
+    saveSoilCheck: (id, action, visibleOnly = false) => careMutation(id, { kind: 'soil', action }, visibleOnly),
+    deleteSoilCheck: (id, entry, visibleOnly = false) => careMutation(id, { kind: 'delete', type: 'soilCheck', entry }, visibleOnly),
+    deleteFertilizingEntry: (id, log, entry) => careMutation(id, { kind: 'delete', type: 'fertilizing', entry }),
     addNoteToPlant,
     deleteNoteFromPlant: (id, notes, noteId) => updatePlant(id, {
       notes: (notes || []).filter((note) => note.id !== noteId),

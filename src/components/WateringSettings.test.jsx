@@ -6,7 +6,7 @@ import PlantsPage from './PlantsPage';
 jest.mock('../firebase', () => ({ db: {} }));
 jest.mock('../services/plantPhotos', () => ({ photoRequest: jest.fn(), savePlantPhoto: jest.fn() }));
 jest.mock('../hooks/useAuth', () => { const user = { uid: 'owner' }; return { useAuth: () => ({ user }) }; });
-jest.mock('firebase/firestore', () => ({ collection: jest.fn(), query: jest.fn(), where: jest.fn(), doc: jest.fn(), onSnapshot: jest.fn(), addDoc: jest.fn(), updateDoc: jest.fn(), runTransaction: jest.fn() }));
+jest.mock('firebase/firestore', () => ({ getDoc: jest.fn(), getDocs: jest.fn(), orderBy: jest.fn(), limit: jest.fn(), collection: jest.fn(), query: jest.fn(), where: jest.fn(), doc: jest.fn(), onSnapshot: jest.fn(), addDoc: jest.fn(), updateDoc: jest.fn(), runTransaction: jest.fn() }));
 jest.mock('../i/icons/grid-3-columns.svg', () => ({ ReactComponent: () => <svg /> }));
 jest.mock('../i/icons/grid-4-columns.svg', () => ({ ReactComponent: () => <svg /> }));
 jest.mock('../i/icons/grid-5-columns.svg', () => ({ ReactComponent: () => <svg /> }));

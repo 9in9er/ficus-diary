@@ -30,6 +30,7 @@ function plantFields(input, isWishlisted) {
   }
   const fields = { name: input.name.trim() };
   const feedback = feedbackFields(input);
+  if (Object.keys(feedback).length) fail(400, 'Сохраняйте уход отдельным действием.');
   if (isWishlisted && Object.keys(feedback).length) fail(400, 'Проверка недоступна для вишлиста.');
   Object.assign(fields, feedback);
   if (isWishlisted) {
@@ -196,17 +197,21 @@ function createPhotoService({ db, files = storage, now = () => Date.now(), delet
     if (action === 'delete') {
       if (!deletionEnabled) fail(409, 'Окончательное удаление пока отключено. Растение останется в корзине.');
       // Lock first so a restore or photo commit cannot race with file deletion.
-      await db.runTransaction(async (tx) => {
+      const exists = await db.runTransaction(async (tx) => {
         const snapshot = await tx.get(ref);
-        if (!snapshot.exists) return;
+        if (!snapshot.exists) return false;
         const plant = snapshot.data();
         if (plant.userId !== uid) fail(403, 'Нет доступа к растению.');
         if (!plant.deletedAt) fail(409, 'Сначала переместите растение в корзину.');
         if (plant.photoKey && !files.ownsPhotoKey(uid, plantId, plant.photoKey)) fail(409, 'Некорректный ключ фотографии.');
         if (plant.photoThumbKey && !files.ownsPhotoKey(uid, plantId, plant.photoThumbKey)) fail(409, 'Некорректный ключ миниатюры.');
         tx.update(ref, { _photoDeleting: true });
+        return true;
       });
+      if (!exists) return { deleted: true };
       await files.deletePlantFiles(uid, plantId);
+      // Locked parent survives any cleanup failure; retry finishes before deleting it.
+      await db.recursiveDelete(ref.collection('careEvents'));
       await db.runTransaction(async (tx) => {
         const snapshot = await tx.get(ref);
         if (!snapshot.exists) return;

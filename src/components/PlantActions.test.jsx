@@ -14,6 +14,7 @@ jest.mock('../hooks/useAuth', () => {
   return { useAuth: () => ({ user }) };
 });
 jest.mock('firebase/firestore', () => ({
+  getDoc: jest.fn(), getDocs: jest.fn(), orderBy: jest.fn(), limit: jest.fn(),
   collection: jest.fn(), query: jest.fn(), where: jest.fn(), doc: jest.fn(),
   onSnapshot: jest.fn(), addDoc: jest.fn(), updateDoc: jest.fn(), deleteDoc: jest.fn(), runTransaction: jest.fn(),
 }));

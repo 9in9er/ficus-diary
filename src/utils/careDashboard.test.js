@@ -34,7 +34,8 @@ test('bulk watering is a bounded partial patch, keeps unrelated data and is idem
   expect(plan.status).toBe('write'); expect(plan.patch.wateringLog).toEqual([...log, at]); expect(plan.patch.wateringCheckOverride).toBeNull();
   expect(Object.keys(plan.patch).sort()).toEqual(['wateringCheckOverride', 'wateringLog']);
   expect(planBulkCare({ ...plant, ...plan.patch }, request).status).toBe('succeeded');
-  expect(planBulkCare({ ...plant, wateringLog: Array(8).fill(log[3]) }, request).patch.wateringLog).toHaveLength(8);
+  const eightDates = Array.from({ length: 8 }, (_, i) => new Date(Date.parse(log[3]) - (7 - i) * 86400000).toISOString().slice(0, 10));
+  expect(planBulkCare({ ...plant, wateringLog: eightDates }, request).patch.wateringLog).toHaveLength(8);
 });
 
 test('bulk postponement only changes overrides and never shortens a later effective deadline', () => {

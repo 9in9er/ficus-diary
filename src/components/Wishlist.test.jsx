@@ -295,7 +295,7 @@ test('moves the same record into the collection with today’s date and shows a 
   expect(deleteDoc).not.toHaveBeenCalled();
   expect(updateDoc).toHaveBeenCalledTimes(1);
   expect(updateDoc).toHaveBeenCalledWith({ id: wish.id }, expect.objectContaining({
-    isWishlisted: false, acquiredAt: getLocalDate(), wateringLog: [], fertilizingLog: [], notes: [],
+    isWishlisted: false, acquiredAt: getLocalDate(),
   }));
   fireEvent.click(screen.getByRole('link', { name: 'Мои растения' }));
   const card = within(screen.getByRole('listitem', { name: wish.name }));

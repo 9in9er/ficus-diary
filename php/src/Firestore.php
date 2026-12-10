@@ -66,7 +66,7 @@ final class Firestore implements Database
 
     private function path(string $path): string
     {
-        if (!preg_match('/\A(plants|_photoUploads)\/[A-Za-z0-9_-]{1,128}\z/D', $path)) throw new \RuntimeException('Invalid document path');
+        if ($path !== '_careHistoryRollout/enforced' && !preg_match('/\A(plants|_photoUploads)\/[A-Za-z0-9_-]{1,128}\z/D', $path)) throw new \RuntimeException('Invalid document path');
         return $path;
     }
 
@@ -93,6 +93,24 @@ final class Firestore implements Database
     {
         if ($this->transactionId === null) throw new \RuntimeException('Deletion requires transaction');
         $this->writes[] = ['delete' => $this->base.'/'.$this->path($path)];
+    }
+
+    public function deleteCareEvents(string $plantId): void
+    {
+        if ($this->transactionId !== null) throw new \RuntimeException('Cleanup must run after locking');
+        $parent = $this->path('plants/'.$plantId);
+        do {
+            $page = $this->request('GET', '/'.$parent.'/careEvents', null, ['pageSize' => 100]);
+            $documents = $page['documents'] ?? [];
+            $writes = [];
+            foreach ($documents as $document) {
+                $name = $document['name'] ?? '';
+                $prefix = $this->base.'/'.$parent.'/careEvents/';
+                if (!str_starts_with($name, $prefix) || !preg_match('/\A[A-Za-z0-9_-]{1,128}\z/D', substr($name, strlen($prefix)))) throw new \RuntimeException('Invalid history path');
+                $writes[] = ['delete' => $name];
+            }
+            if ($writes !== []) $this->request('POST', ':commit', ['writes' => $writes]);
+        } while ($documents !== []);
     }
 
     public function transaction(callable $callback): mixed
