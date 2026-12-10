@@ -165,12 +165,13 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
               <PlantName name={plant.name} />
               <div className="aboutPlantWrap">
                 <div className='photoInfo'>
-                  <PlantPhoto plant={plant} className='plantPhoto' />
+                  <PlantPhoto plant={plant} className='plantPhoto' aspectRatio='4 / 6' />
 
                   {!sold && <><PlantCareHistory
                     plantId={plant.id}
                     log={wateringLog}
                     forecast={forecast}
+                    forecastVariant='card'
                     soilCheckLog={plant.soilCheckLog}
                     onCheck={forecast && forecast.mode !== 'off' ? () => setSoilDialog('check') : undefined}
                     onPostpone={() => setSoilDialog('postpone')}

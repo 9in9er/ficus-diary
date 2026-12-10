@@ -5,7 +5,7 @@ import ModalDialog from './ModalDialog';
 import closeIcon from '../i/icons/close.svg';
 import '../styles/PlantPhoto.scss';
 
-export default function PlantPhoto({ plant, className, alt = plant.name, lazy = true, variant = 'thumbnail', zoomable = lazy }) {
+export default function PlantPhoto({ plant, className, alt = plant.name, lazy = true, variant = 'thumbnail', zoomable = lazy, aspectRatio = '4 / 5' }) {
   const imageRef = useRef(null);
   const [nearViewport, setNearViewport] = useState(() => !lazy || typeof IntersectionObserver === 'undefined');
   const enabled = !lazy || nearViewport;
@@ -31,7 +31,7 @@ export default function PlantPhoto({ plant, className, alt = plant.name, lazy = 
     key={`${photoIdentity}-${revision}`} className={className}
     src={src || undefined} alt={src ? alt : ''} aria-hidden={!src || undefined}
     decoding='async' width={lazy ? 150 : undefined} height={lazy ? 188 : undefined}
-    style={{ visibility: src ? undefined : 'hidden', ...(lazy ? { aspectRatio: '4 / 5', height: 'auto' } : {}) }}
+    style={{ visibility: src ? undefined : 'hidden', ...(lazy ? { aspectRatio, height: 'auto' } : {}) }}
     onError={onError} />;
   return <>
     {image && (zoomable ? <button type='button' className='plantPhotoButton' disabled={!src || failed}
