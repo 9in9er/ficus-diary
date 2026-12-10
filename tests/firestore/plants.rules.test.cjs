@@ -38,6 +38,41 @@ const client = (uid = 'alice') => uid ? env.authenticatedContext(uid).firestore(
 const plantRef = (db = client(), id = 'plant') => doc(db, 'plants', id);
 const seed = (value = legacy(), id = 'plant') => admin.collection('plants').doc(id).set(value);
 
+test('bulk care uses real client transactions, preserves current fields and retries partial foreign-owner failures without duplicates', async () => {
+  const { loadClient } = require('../helpers/load-client.cjs');
+  const db = client();
+  const { executeBulkCare } = loadClient(resolve(__dirname, '../../src/services/bulkCare.js'), { [resolve(__dirname, '../../src/firebase.js')]: { db } });
+  const ids = Array.from({ length: 30 }, (_, i) => `bulk-${i}`);
+  await Promise.all(ids.map((id, i) => seed({ ...base(), userId: i === 27 ? 'bob' : 'alice', wateringLog: [DATE], notes: ['preserve'] }, id)));
+  const request = { ids, kind: 'water', at: '2026-12-09T12:00:00.000Z' };
+  const first = await executeBulkCare('alice', request);
+  assert.equal(first.succeeded.length, 25); assert.equal(first.failed.length, 5);
+  assert.deepEqual((await admin.collection('plants').doc(ids[26]).get()).data().wateringLog, [DATE]);
+  await admin.collection('plants').doc(ids[27]).update({ userId: 'alice' });
+  const retry = await executeBulkCare('alice', { ...request, ids: first.failed });
+  assert.equal(retry.succeeded.length, 5);
+  // Retrying the whole operation is also safe after an ambiguous acknowledgement.
+  await executeBulkCare('alice', request);
+  for (const id of ids) {
+    const saved = (await getDoc(plantRef(db, id))).data();
+    assert.deepEqual(saved.wateringLog, [DATE, request.at]); assert.equal(saved.wateringCheckOverride, null); assert.deepEqual(saved.notes, ['preserve']);
+  }
+});
+
+test('bulk postponement rechecks visibility and forecast eligibility without changing logs or shortening a later date', async () => {
+  const { loadClient } = require('../helpers/load-client.cjs');
+  const db = client();
+  const { executeBulkCare } = loadClient(resolve(__dirname, '../../src/services/bulkCare.js'), { [resolve(__dirname, '../../src/firebase.js')]: { db } });
+  const ids = ['eligible', 'off', 'hidden', 'later', 'unplanned', 'sold'];
+  const original = { ...base(), wateringLog: [DATE], wateringSettings: { mode: 'fixed', fixedIntervalDays: 3 }, soilCheckLog: [] };
+  for (const id of ids) await seed({ ...original, ...(id === 'off' ? { wateringSettings: { mode: 'off' } } : id === 'hidden' ? { hidden: true } : id === 'later' ? { wateringCheckOverride: { until: '2026-12-25', wateringAt: DATE, createdAt: '2026-12-08T10:00:00.000Z', reason: 'postponed' } } : id === 'unplanned' ? { wateringSettings: { mode: 'smart' } } : id === 'sold' ? { soldAt: '2026-12-01', salePrice: 0 } : {}) }, id);
+  const result = await executeBulkCare('alice', { ids, kind: 'postpone', at: '2026-12-09T12:00:00.000Z', days: 2 });
+  assert.deepEqual(result.succeeded, ['eligible']); assert.equal(result.skipped.length, 5);
+  assert.equal((await getDoc(plantRef(db, 'eligible'))).data().wateringCheckOverride.until, '2026-12-11');
+  assert.equal((await getDoc(plantRef(db, 'later'))).data().wateringCheckOverride.until, '2026-12-25');
+  for (const id of ids) { const saved = (await getDoc(plantRef(db, id))).data(); assert.deepEqual(saved.wateringLog, [DATE]); assert.deepEqual(saved.soilCheckLog, []); }
+});
+
 const soilCheck = { checkedAt: '2026-12-09T10:00:00.000Z', wateringAt: DATE, condition: 'wet' };
 const checkOverride = { until: '2026-12-11', wateringAt: DATE, reason: 'soilCheck', createdAt: soilCheck.checkedAt };
 test('soil feedback validates every nested entry, full 32-entry limit and calendar/event formats', async () => {

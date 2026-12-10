@@ -8,6 +8,8 @@ jest.mock('./components/YandexMetrika', () => () => null);
 jest.mock('./components/AuthScreen', () => () => <h1>Вход в аккаунт</h1>);
 jest.mock('./components/PlantsPage', () => ({ isWishlist }) => <h1>{isWishlist ? 'Вишлист' : 'Растения'}</h1>);
 jest.mock('./components/AccountPage', () => () => <h1>Личный кабинет</h1>);
+jest.mock('./components/CarePage', () => () => <h1>Уход</h1>);
+jest.mock('./hooks/usePlants', () => ({ PlantsProvider: ({ children }) => children }));
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/account');
@@ -46,4 +48,11 @@ test('protects the wishlist route for an unauthenticated visitor', () => {
   render(<App />);
   expect(screen.getByRole('heading', { name: 'Вход в аккаунт' })).toBeInTheDocument();
   expect(window.location.pathname).toBe('/login');
+});
+
+test.each([true, false])('care route is protected: authenticated=%s', authenticated => {
+  window.history.replaceState({}, '', '/care');
+  useAuth.mockReturnValue({ user: authenticated ? { uid: 'user-1' } : null, authLoading: false });
+  render(<App />);
+  expect(screen.getByRole('heading', { name: authenticated ? 'Уход' : 'Вход в аккаунт' })).toBeInTheDocument();
 });

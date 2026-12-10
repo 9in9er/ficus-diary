@@ -178,3 +178,12 @@ test('deleting a linked watering invalidates its override and keeps checks for e
   await result.current.actions.deleteWateringEntry('plant', [], entry);
   expect(updateDoc).toHaveBeenCalledWith({ id: 'plant' }, { wateringLog: [], wateringCheckOverride: null });
 });
+
+test('care-page actions recheck hidden state while ordinary collection actions keep their existing behavior', async () => {
+  mockTransaction(runTransaction, updateDoc, () => ({ userId: 'owner', hidden: true, wateringLog: [] }));
+  const { result } = renderHook(() => usePlants(user));
+  await expect(result.current.actions.handleWaterPlant('plant', undefined, true)).rejects.toThrow('недоступно');
+  expect(updateDoc).not.toHaveBeenCalled();
+  await result.current.actions.handleWaterPlant('plant', []);
+  expect(updateDoc).toHaveBeenCalledTimes(1);
+});

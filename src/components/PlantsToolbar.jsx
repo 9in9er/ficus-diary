@@ -1,4 +1,5 @@
-import { Link, NavLink } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import PlantsNavigation from './PlantsNavigation';
 import Header from './Header';
 import sproutIcon from '../i/icons/sprout.svg';
 import hiddenIcon from '../i/icons/eye-off.svg';
@@ -47,6 +48,7 @@ function GridControls({ mobile, value, onChange, compactColumns, regularColumns 
 
 export default function PlantsToolbar({
     isWishlist = false,
+    careDueCount = 0,
     count,
     trashCount,
     showArchive = false,
@@ -82,10 +84,7 @@ export default function PlantsToolbar({
                     <Link className='btn btnAccount' to='/account' aria-label='Личный кабинет' title='Личный кабинет'><ToolbarIcon name='account' /></Link>
                 </div>
             </div>
-            <nav className='plantsNavigation' aria-label='Разделы растений'>
-                <NavLink className='btn' to='/plants'>Мои растения</NavLink>
-                <NavLink className='btn' to='/wishlist'>Вишлист</NavLink>
-            </nav>
+            <PlantsNavigation dueCount={careDueCount} />
             <div className={`plantsToolbarControls ${isWishlist ? 'plantsToolbarControls--wishlist' : ''}`}>
                 <div className='searchGroup'>
                     <input className='searchInput' type='search' placeholder='Поиск по названию...' aria-label='Поиск растений по названию' value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { collection, addDoc, query, where, onSnapshot, doc, updateDoc, runTransaction } from 'firebase/firestore';
 import { db } from '../firebase';
 import { getLocalDate } from '../utils/plantDates';
@@ -7,16 +7,41 @@ import { photoRequest, savePlantPhoto } from '../services/plantPhotos';
 import { getDraftPhotoUrl } from '../utils/photoUrl';
 import { parsePrice, saleFields } from '../utils/plantSales';
 import { validateWateringSettings, wateringSettingsChanged, isActivePlant } from '../utils/smartWatering.ts';
-import { soilActionPatch, removeSoilCheckPatch, validOverride } from '../utils/soilChecks.ts';
+import { soilActionPatch, removeSoilCheckPatch, validOverride, wateringPatch } from '../utils/soilChecks.ts';
+import useCalendarNow from './useCalendarNow';
+import { useAuth } from './useAuth';
+import { buildCareModel } from '../utils/careDashboard';
 
 const CARE_LOG_LIMIT = 8;
 
+const PlantsContext = createContext(null);
+
+export function PlantsProvider({ children }) {
+  const { user } = useAuth();
+  return <PlantStoreProvider key={user?.uid || 'signed-out'} user={user}>{children}</PlantStoreProvider>;
+}
+
+function PlantStoreProvider({ user, children }) {
+  const state = usePlantStore(user);
+  return <PlantsContext.Provider value={state}>{children}</PlantsContext.Provider>;
+}
+
 export function usePlants(user) {
+  const shared = useContext(PlantsContext);
+  // Standalone consumers/tests keep their old API; a shared consumer never subscribes again.
+  const local = usePlantStore(shared ? null : user);
+  return shared || local;
+}
+
+function usePlantStore(user) {
   const [plants, setPlants] = useState([]);
   const [loadingPlants, setLoadingPlants] = useState(true);
   const [plantsError, setPlantsError] = useState('');
   const userId = user?.uid;
   const newPhotoPlantIds = useRef(new WeakMap());
+  const now = useCalendarNow();
+  const referenceTime = now.getTime();
+  const care = useMemo(() => buildCareModel(plants, new Date(referenceTime)), [plants, referenceTime]);
 
   useEffect(() => {
     setPlants([]);
@@ -37,12 +62,12 @@ export function usePlants(user) {
   }, [userId]);
 
   const updatePlant = (id, changes) => updateDoc(doc(db, 'plants', id), changes);
-  const transactPlant = (id, getPatch, activeOnly = false) => runTransaction(db, async (transaction) => {
+  const transactPlant = (id, getPatch, activeOnly = false, visibleOnly = false) => runTransaction(db, async (transaction) => {
     const ref = doc(db, 'plants', id);
     const snapshot = await transaction.get(ref);
     if (!snapshot.exists()) throw new Error('Растение не найдено.');
     const current = snapshot.data();
-    if (!userId || current.userId !== userId || current._photoDeleting || (activeOnly && !isActivePlant(current))) throw new Error('Действие недоступно для этого растения.');
+    if (!userId || current.userId !== userId || current._photoDeleting || (activeOnly && !isActivePlant(current)) || (visibleOnly && current.hidden)) throw new Error('Действие недоступно для этого растения.');
     transaction.update(ref, getPatch(current));
   });
 
@@ -145,17 +170,14 @@ export function usePlants(user) {
     }),
     restorePlant: (id) => updatePlant(id, { deletedAt: null }),
     permanentlyDeletePlant: (id) => photoRequest(user, { action: 'delete', plantId: id }),
-    handleWaterPlant: (id) => transactPlant(id, current => ({
-      wateringLog: [...(Array.isArray(current.wateringLog) ? current.wateringLog : []), new Date().toISOString()].slice(-CARE_LOG_LIMIT),
-      wateringCheckOverride: null,
-    }), true),
+    handleWaterPlant: (id, log, visibleOnly = false) => transactPlant(id, current => wateringPatch(current, new Date()), true, visibleOnly),
     handleFertilizePlant: (id, log) => appendCareEntry(id, 'fertilizingLog', log),
-    deleteWateringEntry: (id, log, entry) => transactPlant(id, current => ({
+    deleteWateringEntry: (id, log, entry, visibleOnly = false) => transactPlant(id, current => ({
       wateringLog: (Array.isArray(current.wateringLog) ? current.wateringLog : []).filter(value => value !== entry),
       ...(validOverride(current.wateringCheckOverride) && current.wateringCheckOverride.wateringAt === entry ? { wateringCheckOverride: null } : {}),
-    }), true),
-    saveSoilCheck: (id, action) => transactPlant(id, current => soilActionPatch(current, action, new Date()), true),
-    deleteSoilCheck: (id, checkedAt) => transactPlant(id, current => removeSoilCheckPatch(current, checkedAt), true),
+    }), true, visibleOnly),
+    saveSoilCheck: (id, action, visibleOnly = false) => transactPlant(id, current => soilActionPatch(current, action, new Date()), true, visibleOnly),
+    deleteSoilCheck: (id, checkedAt, visibleOnly = false) => transactPlant(id, current => removeSoilCheckPatch(current, checkedAt), true, visibleOnly),
     deleteFertilizingEntry: (id, log, entry) => deleteCareEntry(id, 'fertilizingLog', log, entry),
     addNoteToPlant,
     deleteNoteFromPlant: (id, notes, noteId) => updatePlant(id, {
@@ -167,5 +189,5 @@ export function usePlants(user) {
     toggleHidePlant: (id, hidden) => updatePlant(id, { hidden: !hidden }),
   };
 
-  return { plants, loadingPlants, plantsError, actions };
+  return { plants, loadingPlants, plantsError, actions, care, now };
 }

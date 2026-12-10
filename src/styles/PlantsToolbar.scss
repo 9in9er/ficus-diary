@@ -191,6 +191,9 @@
   :is(button, a, input, select):focus-visible { outline: 2px solid #009432; outline-offset: 3px; }
 }
 
+.careNavigationLink img { width: rem.convert(18px); height: rem.convert(18px); }
+.careNavigationCount { display: inline-flex; min-width: rem.convert(18px); height: rem.convert(18px); padding: rem.convert(0 4px); align-items: center; justify-content: center; border-radius: rem.convert(10px); background: #eaf6ee; color: #006b2c; font-size: rem.convert(11px); }
+
 @media (min-width: 481px) and (max-width: 700px) {
   .plantsToolbar .plantsToolbarControls { grid-template-columns: minmax(0, 1fr) auto; }
   .plantsToolbar .searchGroup { grid-column: 1 / -1; }
