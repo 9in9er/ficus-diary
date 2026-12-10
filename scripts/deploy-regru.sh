@@ -56,13 +56,17 @@ fi
 if [[ "$phase" != backend ]]; then
   rsync -rltz --safe-links --chmod=D755,F644 --exclude=/index.html -e "$rsync_shell" "$stage/public/" "$remote:$REGRU_BASE/public/"
   if [[ "$gate" == true ]]; then
+    # Frontend-only retries must use the corrected CLI without redeploying the backend.
+    if [[ "$phase" == frontend ]]; then
+      rsync -rltz --safe-links --chmod=F600 -e "$rsync_shell" "$stage/app/bin/enable-care-history.php" "$remote:$REGRU_BASE/private/app/bin/enable-care-history.php"
+    fi
     # Assets and backend are ready. Gate activation is forward-only and no rollback clears it.
     {
       cat php/bin/php84-cli.sh
       cat <<'GATE'
 set -euo pipefail
 ficus_select_php_cli
-"$ficus_php_cli" -d display_errors=0 -d log_errors=0 "$1/private/app/bin/enable-care-history.php" "$1/private/config.php" "$2"
+"$ficus_php_cli" -d display_errors=0 -d log_errors=0 "$1/private/app/bin/enable-care-history.php" "$1/private/config.php" "$2" "$1/public"
 GATE
     } | ssh "${ssh_options[@]}" "$remote" "bash -s -- '$REGRU_BASE' '$REGRU_FIREBASE_PROJECT_ID'"
   fi

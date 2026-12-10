@@ -57,6 +57,7 @@ jobs:
       - run: find php/src php/bin php/tests deploy/regru -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: php php/tests/run.php
       - run: php php/tests/cli-preflight.php
+      - run: php php/tests/gate-helper.php
       - run: npm run test:server
       - run: npm run typecheck
       - run: npm test -- --watchAll=false --runInBand
