@@ -9,7 +9,9 @@ test('history backup uses the parent snapshot time, exports every page and hashe
     const documents = Array.from({ length: 501 }, (_, i) => ({ name: `projects/${projectId}/databases/(default)/documents/plants/p/careEvents/e${String(i).padStart(4, '0')}`, fields: { type: { stringValue: 'watering' } } }));
     let reads = 0;
     const result = await exportHistory({ directory, projectId, readTime, read: async (kind, options) => {
-      assert.equal(kind, 'history'); assert.equal(options.readTime, readTime);
+      assert.equal(options.readTime, readTime);
+      if (kind === 'historyCount') return [{ result: { aggregateFields: { documentCount: { integerValue: '501' } } } }];
+      assert.equal(kind, 'history');
       const start = options.cursor ? documents.findIndex(d => d.name === options.cursor) + 1 : 0;
       reads++; return documents.slice(start, start + 500).map(document => ({ document }));
     } });

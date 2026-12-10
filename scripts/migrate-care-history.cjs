@@ -15,14 +15,19 @@ async function migratePlant(db, id, { dryRun = true } = {}) {
     const refs = events.map(e => ref.collection('careEvents').doc(e.id));
     const existing = await Promise.all(refs.map(r => tx.get(r)));
     const missing = existing.filter(s => !s.exists).length;
-    if (!dryRun) {
+    const mismatched = existing.filter((s, i) => s.exists && (typeof s.data().deleted !== 'boolean'
+      || Object.keys(events[i]).filter(key => key !== 'id' && key !== 'deleted').some(key => s.data()[key] !== events[i][key]))).length;
+    if (!dryRun && !mismatched && (missing || plant.careHistoryVersion !== 1)) {
       events.forEach((event, index) => {
         if (existing[index].exists) return; // Tombstones are never resurrected.
         const { id: ignored, ...data } = event; tx.create(refs[index], data);
       });
       tx.update(ref, { careHistoryVersion: 1, careHistoryRevision: (plant.careHistoryRevision || 0) + 1 });
     }
-    return { found: events.length, migrated: dryRun ? 0 : missing, planned: missing, skipped: events.length - missing, invalid: raw - events.length, locked: 0 };
+    return { found: events.length, migrated: dryRun || mismatched ? 0 : missing, planned: missing, skipped: events.length - missing,
+      existing: events.length - missing, tombstones: existing.filter(s => s.exists && s.data().deleted === true).length,
+      invalid: raw - events.length, locked: 0, mismatched,
+      initialized: plant.careHistoryVersion === 1 ? 1 : 0, uninitialized: plant.careHistoryVersion === 1 ? 0 : 1 };
   });
 }
 async function main(args) {
@@ -42,7 +47,7 @@ async function main(args) {
       const page = await q.get();
       for (const snapshot of page.docs) {
         const result = await migratePlant(db, snapshot.id, { dryRun: !args.includes('--apply') });
-        totals.plants++; for (const key of Object.keys(result)) totals[key] += result[key];
+        totals.plants++; for (const key of Object.keys(result)) totals[key] = (totals[key] || 0) + result[key];
       }
       if (page.size < 100) break; cursor = page.docs.at(-1);
     }

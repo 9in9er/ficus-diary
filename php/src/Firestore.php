@@ -66,7 +66,7 @@ final class Firestore implements Database
 
     private function path(string $path): string
     {
-        if (!preg_match('/\A(plants|_photoUploads)\/[A-Za-z0-9_-]{1,128}\z/D', $path)) throw new \RuntimeException('Invalid document path');
+        if ($path !== '_careHistoryRollout/enforced' && !preg_match('/\A(plants|_photoUploads)\/[A-Za-z0-9_-]{1,128}\z/D', $path)) throw new \RuntimeException('Invalid document path');
         return $path;
     }
 

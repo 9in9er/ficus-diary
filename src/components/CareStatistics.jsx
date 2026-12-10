@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { loadCareStatistics, loadHistoryPage } from '../services/careHistory';
+import { loadCareStatistics, loadHistoryPage, hasCareStatisticsCache } from '../services/careHistory';
 import { CARE_LABELS, careStatistics, periodBounds, eventDay } from '../utils/careHistory';
 import { isActivePlant, getWateringForecast } from '../utils/smartWatering.ts';
 import { parseCalendarDate, calendarDate } from '../utils/soilChecks.ts';
@@ -72,15 +72,19 @@ export function CareStatistics({ plant, plants = [], now = new Date() }) {
   const { user } = useAuth();
   const [period, setPeriod] = useState(plant ? 90 : 30), [retry, setRetry] = useState(0);
   const [state, setState] = useState({ loading: true });
+  const [approvedYear, setApprovedYear] = useState(null);
   const bounds = periodBounds(period, now);
   const options = { uid: user?.uid, ...(plant ? { plantId: plant.id } : {}), ...bounds };
-  const key = JSON.stringify(options);
-  const revision = plant ? JSON.stringify([plant.careHistoryRevision, plant.wateringLog, plant.soilCheckLog]) : JSON.stringify(plants.map(p => [p.id, p.careHistoryRevision]));
+  const revision = plant ? JSON.stringify([plant.careHistoryRevision, plant.wateringLog, plant.soilCheckLog]) : JSON.stringify(plants.map(p => [p.id, p.careHistoryRevision]).sort((a, b) => a[0].localeCompare(b[0])));
+  const requestKey = JSON.stringify({ ...options, revision });
+  const needsConfirmation = !plant && period === 365 && approvedYear !== requestKey && !hasCareStatisticsCache(JSON.parse(requestKey));
   useEffect(() => {
+    if (needsConfirmation) { setState({ waiting: true }); return undefined; }
     let active = true; setState({ loading: true });
-    loadCareStatistics({ ...JSON.parse(key), revision }).then(events => { if (active) setState({ events, loading: false }); }, error => { if (active) setState({ error: error.message || 'Не удалось загрузить статистику.', loading: false }); });
-    return () => { active = false; };
-  }, [key, revision, retry]);
+    const controller = new AbortController();
+    const timer = setTimeout(() => loadCareStatistics(JSON.parse(requestKey), { signal: controller.signal }).then(events => { if (active) setState({ events, loading: false }); }, error => { if (active && error.name !== 'AbortError') setState({ error: error.message || 'Не удалось загрузить статистику.', loading: false }); }), 150);
+    return () => { active = false; clearTimeout(timer); controller.abort(); };
+  }, [requestKey, needsConfirmation, retry]);
   const activeIds = useMemo(() => new Set(plants.filter(p => isActivePlant(p) && !p.hidden && !p._photoDeleting).map(p => p.id)), [plants]);
   const stats = careStatistics(state.events || [], { ...bounds, ...(!plant ? { activeIds } : {}) });
   const forecast = plant && getWateringForecast(plant.wateringLog, now, plant.wateringSettings, plant.soilCheckLog, plant.wateringCheckOverride);
@@ -90,7 +94,8 @@ export function CareStatistics({ plant, plants = [], now = new Date() }) {
     {plant && plant.careHistoryVersion !== 1 && <p>Долгосрочная история этого растения ещё не инициализирована. Статистика может быть неполной.</p>}
     {!plant && plants.some(p => activeIds.has(p.id) && p.careHistoryVersion !== 1) && <p>История части растений ещё не инициализирована. Итоги могут быть неполными.</p>}
     <label>Период <select value={period} onChange={e => setPeriod(Number(e.target.value))}>{(plant ? [30, 90, 365, 0] : [7, 30, 90, 365]).map(days => <option key={days} value={days}>{days === 0 ? 'Всё время' : days === 365 ? 'Год' : `${days} дней`}</option>)}</select></label>
-    {state.loading ? <p role='status'>Загрузка статистики…</p> : state.error ? <p role='alert'>{state.error} <button className='btn' onClick={() => setRetry(v => v + 1)}>Повторить</button></p> : <>
+    {!plant && period === 365 && <p>Расчёт за длительный период может занять больше времени.</p>}
+    {needsConfirmation || state.waiting ? <button className='btn' onClick={() => setApprovedYear(requestKey)}>Загрузить статистику за год</button> : state.loading ? <p role='status'>Загрузка статистики…</p> : state.error ? <p role='alert'>{state.error} <button className='btn' onClick={() => setRetry(v => v + 1)}>Повторить</button></p> : <>
       <dl className='careMetricGrid'>{Object.entries(CARE_LABELS).map(([type, label]) => <div key={type}><dt>{label}</dt><dd>{stats.counts[type]}</dd></div>)}
         {!plant && <div><dt>Растений с уходом</dt><dd>{stats.uniquePlants}</dd></div>}
       </dl>

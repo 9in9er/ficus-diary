@@ -98,11 +98,53 @@ service cloud.firestore {
             || (request.resource.data.careHistoryVersion == 1 && revision is int
               && revision == resource.data.get('careHistoryRevision', 0) + 1))
           && (!changed.hasAny(['wateringLog', 'fertilizingLog', 'soilCheckLog', 'wateringCheckOverride'])
-            || changed.hasAny(['careHistoryRevision'])
+            || (changed.hasAny(['careHistoryRevision']) && historyConsistent())
             // Settings changes may clear an override without registering a care event.
-            || (changed.hasAny(['wateringSettings']) && !changed.hasAny(['wateringLog', 'fertilizingLog', 'soilCheckLog']))
+            || (changed.hasAny(['wateringSettings']) && request.resource.data.get('wateringCheckOverride', null) == null
+              && !changed.hasAny(['wateringLog', 'fertilizingLog', 'soilCheckLog']))
             || (resource.data.get('careHistoryVersion', 0) != 1
               && !exists(/databases/$(database)/documents/_careHistoryRollout/enforced)));
+      }
+      function historyAt(type, entry) { return type == 'soilCheck' ? entry.checkedAt : entry; }
+      function archived(type, entry, deleted) {
+        let at = historyAt(type, entry);
+        let id = type + '_' + at.replace('[^0-9]', '');
+        let e = getAfter(/databases/$(database)/documents/plants/$(plantId)/careEvents/$(id)).data;
+        return e.userId == request.auth.uid && e.plantId == plantId && e.type == type && e.at == at && e.deleted == deleted
+          && (type != 'soilCheck' || (e.condition == entry.condition && e.wateringAt == entry.wateringAt));
+      }
+      function removedArchived(type, previous, next, added, removed, cap) {
+        return removed.size() == 0 || archived(type, removed[0], true)
+          || (next.size() == cap && added.size() == 1 && removed[0] == previous[0]
+            && historyAt(type, added[0]) > historyAt(type, removed[0]) && archived(type, removed[0], false));
+      }
+      function historyLog(field, type, cap) {
+        let previous = resource.data.get(field, []);
+        let next = request.resource.data.get(field, []);
+        let added = next is list ? next.removeAll(previous is list ? previous : []) : [];
+        let removed = previous is list ? previous.removeAll(next is list ? next : []) : [];
+        return next == previous || (next is list && next.size() <= cap && added.size() <= 1 && removed.size() <= 1
+          && (added.size() == 0 || archived(type, added[0], false))
+          && removedArchived(type, previous, next, added, removed, cap));
+      }
+      function historyOverride() {
+        let next = request.resource.data.get('wateringCheckOverride', null);
+        let previous = resource.data.get('wateringCheckOverride', null);
+        return next == previous
+          || (next == null && request.resource.data.diff(resource.data).affectedKeys().hasAny(['wateringLog', 'soilCheckLog', 'wateringSettings']))
+          || (next != null && overrideArchived(next));
+      }
+      function overrideArchived(value) {
+        let type = value.reason == 'postponed' ? 'checkPostponed' : 'soilCheck';
+        let id = type + '_' + value.createdAt.replace('[^0-9]', '');
+        let e = getAfter(/databases/$(database)/documents/plants/$(plantId)/careEvents/$(id)).data;
+        return e.userId == request.auth.uid && e.plantId == plantId && e.type == type
+          && e.at == value.createdAt && e.wateringAt == value.wateringAt && e.deleted == false
+          && (type != 'checkPostponed' || e.until == value.until);
+      }
+      function historyConsistent() {
+        return historyLog('wateringLog', 'watering', 8) && historyLog('fertilizingLog', 'fertilizing', 8)
+          && historyLog('soilCheckLog', 'soilCheck', 32) && historyOverride();
       }
       allow read: if isOwner();
       allow create: if request.auth != null
@@ -147,13 +189,24 @@ service cloud.firestore {
                 ? (e.keys().hasAll(['until', 'wateringAt']) && validFeedbackDay(e.until) && validFeedbackCycle(e.wateringAt) && !e.keys().hasAny(['condition']))
                 : !e.keys().hasAny(['condition', 'wateringAt', 'until']));
         }
+        function absentFromOperationalHistory() {
+          let e = request.resource.data;
+          let p = getAfter(/databases/$(database)/documents/plants/$(plantId)).data;
+          return e.type == 'watering' ? !p.get('wateringLog', []).hasAny([e.at])
+            : e.type == 'fertilizing' ? !p.get('fertilizingLog', []).hasAny([e.at])
+            : e.type == 'soilCheck' ? !p.get('soilCheckLog', []).hasAny([{'checkedAt': e.at, 'wateringAt': e.wateringAt, 'condition': e.condition}])
+            : p.get('wateringCheckOverride', null) == null || p.wateringCheckOverride.createdAt != e.at;
+        }
         allow create: if request.auth != null && parent().userId == request.auth.uid
           && parent().get('_photoDeleting', false) == false && eventValid()
+          && eventId == request.resource.data.type + '_' + request.resource.data.at.replace('[^0-9]', '')
+          && (request.resource.data.deleted == false || absentFromOperationalHistory())
           && getAfter(/databases/$(database)/documents/plants/$(plantId)).data.careHistoryRevision == parent().get('careHistoryRevision', 0) + 1;
         allow update: if request.auth != null && parent().userId == request.auth.uid
           && parent().get('_photoDeleting', false) == false
           && resource.data.userId == request.auth.uid && request.resource.data.deleted == true
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleted'])
+          && absentFromOperationalHistory()
           && getAfter(/databases/$(database)/documents/plants/$(plantId)).data.careHistoryRevision == parent().get('careHistoryRevision', 0) + 1;
         allow delete: if false;
       }

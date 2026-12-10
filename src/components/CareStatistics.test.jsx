@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CareStatistics } from './CareStatistics';
-import { loadCareStatistics, loadHistoryPage } from '../services/careHistory';
+import { loadCareStatistics, loadHistoryPage, hasCareStatisticsCache } from '../services/careHistory';
 jest.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user: { uid: 'owner' } }) }));
-jest.mock('../services/careHistory', () => ({ loadCareStatistics: jest.fn(), loadHistoryPage: jest.fn() }));
+jest.mock('../services/careHistory', () => ({ loadCareStatistics: jest.fn(), loadHistoryPage: jest.fn(), hasCareStatisticsCache: jest.fn(() => false) }));
 const plant = { id: 'p', name: 'Фикус', careHistoryVersion: 1, wateringLog: [] };
 beforeEach(() => { jest.clearAllMocks(); loadCareStatistics.mockResolvedValue([]); loadHistoryPage.mockResolvedValue({ events: [], more: false }); });
 test('plant statistics default to 90 days, show neutral intervals, filter and paginate history', async () => {
@@ -25,4 +25,17 @@ test('loading errors keep totals hidden and offer a retry', async () => {
   loadCareStatistics.mockRejectedValueOnce(new Error('Не удалось загрузить статистику.'));
   render(<CareStatistics plants={[]} />); await screen.findByRole('alert');
   fireEvent.click(screen.getByRole('button', { name: 'Повторить' })); await screen.findByText('Календарь активности');
+});
+test('annual collection statistics require confirmation only without a current cache and rerenders reuse the request', async () => {
+  const view = render(<CareStatistics plants={[]} now={new Date(2026, 11, 10)} />);
+  await screen.findByText('Календарь активности'); expect(loadCareStatistics).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByLabelText('Период'), { target: { value: '365' } });
+  const confirm = await screen.findByRole('button', { name: 'Загрузить статистику за год' });
+  expect(loadCareStatistics).toHaveBeenCalledTimes(1);
+  fireEvent.click(confirm); await screen.findByText('Календарь активности'); expect(loadCareStatistics).toHaveBeenCalledTimes(2);
+  view.rerender(<CareStatistics plants={[]} now={new Date(2026, 11, 10)} />); expect(loadCareStatistics).toHaveBeenCalledTimes(2);
+  hasCareStatisticsCache.mockReturnValue(true);
+  fireEvent.change(screen.getByLabelText('Период'), { target: { value: '30' } }); await screen.findByText('Календарь активности');
+  fireEvent.change(screen.getByLabelText('Период'), { target: { value: '365' } }); await screen.findByText('Календарь активности');
+  expect(screen.queryByRole('button', { name: 'Загрузить статистику за год' })).not.toBeInTheDocument();
 });

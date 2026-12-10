@@ -1,7 +1,7 @@
 import { doc, runTransaction } from 'firebase/firestore';
 import { db } from '../firebase';
 import { planBulkCare } from '../utils/careDashboard';
-import { prepareCareWrite, invalidateCareHistory } from './careHistory';
+import { prepareCareWrite, invalidateCareHistory, assertCareVersion } from './careHistory';
 import { eventId } from '../utils/careHistory';
 
 export const BULK_CARE_CHUNK_SIZE = 5;
@@ -22,6 +22,7 @@ export async function executeBulkCare(uid, request, onProgress = () => {}) {
           if (!snapshot.exists()) return { id: chunk[index], status: 'unavailable' };
           const plant = snapshot.data();
           if (plant.userId !== uid) throw new Error('Нет доступа к растению.');
+          assertCareVersion(plant);
           if (receipts[index].exists()) return { id: chunk[index], status: 'succeeded' };
           return { id: chunk[index], ...planBulkCare({ ...plant, id: chunk[index] }, request) };
         });
@@ -34,7 +35,8 @@ export async function executeBulkCare(uid, request, onProgress = () => {}) {
         if (['write', 'succeeded'].includes(outcome.status)) result.succeeded.push(outcome.id);
         else result.skipped.push({ id: outcome.id, reason: outcome.status });
       });
-    } catch {
+    } catch (error) {
+      if (error.code === 'care-history-version-mismatch') result.versionMessage = error.message;
       // Stop after a failed group. Retrying uses the same event time, including ambiguous commits.
       result.failed.push(...ids.slice(offset));
       onProgress({ ...result });

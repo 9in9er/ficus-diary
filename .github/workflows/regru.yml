@@ -9,6 +9,15 @@ on:
         description: Deploy the selected revision to the configured REG.RU target
         type: boolean
         default: false
+      phase:
+        description: Deployment phase (backend first for a staged release)
+        type: choice
+        options: [full, backend, frontend]
+        default: full
+      care_history_gate:
+        description: Enable the care history gate immediately before index.html publication
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -49,6 +58,7 @@ jobs:
       - run: php php/tests/run.php
       - run: php php/tests/cli-preflight.php
       - run: npm run test:server
+      - run: npm run typecheck
       - run: npm test -- --watchAll=false --runInBand
         env:
           CI: 'true'
@@ -110,6 +120,9 @@ jobs:
           REGRU_BASE: ${{ secrets.REGRU_BASE }}
           REGRU_SSH_PRIVATE_KEY: ${{ secrets.REGRU_SSH_PRIVATE_KEY }}
           REGRU_KNOWN_HOSTS: ${{ secrets.REGRU_KNOWN_HOSTS }}
+          REGRU_DEPLOY_PHASE: ${{ inputs.phase || 'full' }}
+          REGRU_CARE_HISTORY_GATE: ${{ inputs.care_history_gate || vars.CARE_HISTORY_GATE_REQUIRED == 'true' }}
+          REGRU_FIREBASE_PROJECT_ID: ${{ vars.REACT_APP_FIREBASE_PROJECT_ID }}
         run: |
           umask 077
           export REGRU_SSH_KEY_FILE="$RUNNER_TEMP/ficus-deploy-key"

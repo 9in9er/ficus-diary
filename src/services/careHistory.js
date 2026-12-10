@@ -8,6 +8,10 @@ export const HISTORY_PAGE_SIZE = 50;
 const cache = new Map();
 const pageCache = new Map();
 export function invalidateCareHistory() { cache.clear(); pageCache.clear(); }
+export function hasCareStatisticsCache(options) { return cache.get(JSON.stringify(options))?.state === 'ready'; }
+export function assertCareVersion(plant) {
+  if (Number.isInteger(plant.careHistoryVersion) && plant.careHistoryVersion > 1) throw Object.assign(new Error('Приложение обновилось. Обновите страницу, чтобы продолжить работу'), { code: 'care-history-version-mismatch' });
+}
 const historyRef = id => collection(db, 'plants', id, 'careEvents');
 const refFor = (id, event) => doc(db, 'plants', id, 'careEvents', event.id);
 const dataOf = e => { const { id, ...data } = e; return data; };
@@ -48,6 +52,7 @@ export async function mutateCare(uid, id, request, visibleOnly = false) {
         const plant = snapshot.data();
         attemptedVersion = version(plant);
         if (!uid || plant.userId !== uid || plant._photoDeleting || !isActivePlant(plant) || (visibleOnly && plant.hidden)) throw new Error('Действие недоступно для этого растения.');
+        assertCareVersion(plant);
         const knownSnapshots = new Map();
         if (!removing) {
           const type = request.kind === 'water' ? 'watering' : request.kind === 'fertilize' ? 'fertilizing' : request.action?.kind === 'postpone' ? 'checkPostponed' : 'soilCheck';
@@ -109,18 +114,26 @@ async function readHistoryPage({ uid, plantId, from, to, type = 'all', cursor, s
   return { events: snapshot.docs.map(s => ({ ...s.data(), id: s.id })).filter(e => !e.deleted && (includeBoundaryEvents || (eventDay(e.at) >= from && eventDay(e.at) < to))), cursor: snapshot.docs.at(-1), more: snapshot.size === Math.min(size, 500) };
 }
 
-export async function loadCareStatistics(options) {
+const cancelled = () => Object.assign(new Error('Statistics request cancelled'), { name: 'AbortError' });
+export function loadCareStatistics(options, { signal } = {}) {
   const key = JSON.stringify(options);
-  if (cache.has(key)) return cache.get(key);
-  const promise = (async () => {
+  if (signal?.aborted) return Promise.reject(cancelled());
+  let job = cache.get(key);
+  if (!job) {
+    job = { state: 'pending', users: 0, controller: new AbortController() };
+    const ensureActive = () => { if (job.controller.signal.aborted) throw cancelled(); };
+    job.promise = Promise.resolve().then(async () => {
     const events = []; let cursor;
     // Explicit read ceiling; never silently present truncated totals as complete.
     for (let page = 0; page < 100; page++) {
+      ensureActive();
       const result = await loadHistoryPage({ ...options, cursor, size: 500, includeBoundaryEvents: true });
+      ensureActive();
       events.push(...result.events);
       if (!result.more) {
         if (options.plantId && options.from !== '1000-01-01') {
           const preceding = await getDocs(query(historyRef(options.plantId), where('userId', '==', options.uid), where('type', '==', 'watering'), where('deleted', '==', false), where('at', '<', historyQueryBounds(options).from), orderBy('at', 'desc'), limit(1)));
+          ensureActive();
           events.push(...preceding.docs.map(s => ({ ...s.data(), id: s.id })));
         }
         return events;
@@ -128,8 +141,25 @@ export async function loadCareStatistics(options) {
       cursor = result.cursor;
     }
     throw new Error('Слишком много событий. Выберите более короткий период.');
-  })();
-  cache.set(key, promise);
-  if (cache.size > 12) cache.delete(cache.keys().next().value);
-  try { return await promise; } catch (error) { cache.delete(key); throw error; }
+    }).then(events => { job.state = 'ready'; return events; }, error => { if (cache.get(key) === job) cache.delete(key); throw error; });
+    cache.set(key, job);
+    if (cache.size > 12) cache.delete(cache.keys().next().value);
+  }
+  return new Promise((resolve, reject) => {
+    job.users++;
+    let finished = false;
+    const finish = (callback, value) => {
+      if (finished) return; finished = true; signal?.removeEventListener('abort', abort); job.users--;
+      callback(value);
+      // StrictMode can immediately subscribe again. Never cancel another consumer.
+      if (!job.users && job.state === 'pending') Promise.resolve().then(() => {
+        if (!job.users && job.state === 'pending') {
+          job.controller.abort(); if (cache.get(key) === job) cache.delete(key);
+        }
+      });
+    };
+    const abort = () => finish(reject, cancelled());
+    signal?.addEventListener('abort', abort, { once: true });
+    job.promise.then(value => finish(resolve, value), error => finish(reject, error));
+  });
 }

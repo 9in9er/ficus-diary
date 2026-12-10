@@ -51,7 +51,7 @@ function createReader({ credential, projectId, fetchImpl = fetch }) {
   return async (kind, { readTime, pageToken, cursor } = {}) => {
     // The only permitted endpoints are reads. No document bodies or credentials
     // are sent to any storage provider, deployment service or arbitrary URL.
-    if (!['list', 'count', 'history'].includes(kind)) throw new Error('Read operation required');
+    if (!['list', 'count', 'history', 'historyCount'].includes(kind)) throw new Error('Read operation required');
     const url = new URL(kind === 'list' ? `${root}/plants` : kind === 'history' ? `${root}:runQuery` : `${root}:runAggregationQuery`);
     if (kind === 'list') {
       url.searchParams.set('pageSize', '50');
@@ -62,10 +62,10 @@ function createReader({ credential, projectId, fetchImpl = fetch }) {
     const response = await fetchImpl(url, {
       method: kind === 'list' ? 'GET' : 'POST',
       headers: { Authorization: `Bearer ${token.access_token}`, 'Content-Type': 'application/json' },
-      ...(kind === 'count' ? { body: JSON.stringify({
+      ...(['count', 'historyCount'].includes(kind) ? { body: JSON.stringify({
         readTime,
         structuredAggregationQuery: {
-          structuredQuery: { from: [{ collectionId: 'plants' }] },
+          structuredQuery: { from: [{ collectionId: kind === 'count' ? 'plants' : 'careEvents', ...(kind === 'historyCount' ? { allDescendants: true } : {}) }] },
           aggregations: [{ alias: 'documentCount', count: {} }],
         },
       }) } : {}),
@@ -101,10 +101,13 @@ async function exportHistory({ directory, projectId, readTime, read }) {
       }
       if (documents.length < 500) break;
     }
+    const counts = await read('historyCount', { readTime });
+    const aggregate = Array.isArray(counts) ? counts.filter(row => row.result?.aggregateFields?.documentCount) : [];
+    if (aggregate.length !== 1 || aggregate[0].result.aggregateFields.documentCount.integerValue !== String(count)) throw Error('History source count mismatch');
     await write('],"documentCount":' + count + '}\n'); await handle.sync();
   } finally { await handle.close(); }
   await fs.link(partial, output); await fs.unlink(partial);
-  const integrity = { file: 'care-events.json', documentCount: count, readTime, sha256: hash.digest('hex') };
+  const integrity = { file: 'care-events.json', documentCount: count, sourceCount: count, readTime, sha256: hash.digest('hex') };
   await fs.writeFile(path.join(directory, 'care-events-integrity.json'), JSON.stringify(integrity, null, 2), { flag: 'wx', mode: 0o600 });
   return integrity;
 }

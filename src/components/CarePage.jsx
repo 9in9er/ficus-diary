@@ -103,7 +103,7 @@ export default function CarePage() {
       const unsupported = result.skipped.filter(item => item.reason === 'unsupported').length;
       const changed = result.skipped.filter(item => ['changed', 'unavailable'].includes(item.reason)).length;
       const reasons = [later ? `более поздний срок сохранён: ${later}` : '', unsupported ? `без доступного прогноза: ${unsupported}` : '', changed ? `данные изменились или растение недоступно: ${changed}` : ''].filter(Boolean).join('; ');
-      setMessage({ error: result.failed.length > 0, text: `${request.kind === 'water' ? 'Полито' : 'Перенесено'}: ${result.succeeded.length}. Пропущено: ${result.skipped.length}${reasons ? ` (${reasons})` : ''}. Не сохранено: ${result.failed.length}.` });
+      setMessage({ error: result.failed.length > 0, text: result.versionMessage || `${request.kind === 'water' ? 'Полито' : 'Перенесено'}: ${result.succeeded.length}. Пропущено: ${result.skipped.length}${reasons ? ` (${reasons})` : ''}. Не сохранено: ${result.failed.length}.` });
     } catch {
       setRetry(request); setMessage({ error: true, text: 'Не удалось сохранить изменения. Выбор сохранён для повторной попытки.' });
     } finally { bulkLock.current = false; setBulkBusy(false); }

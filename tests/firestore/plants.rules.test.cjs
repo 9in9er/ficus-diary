@@ -51,6 +51,24 @@ test('the private rollout gate blocks stale clients before migration without blo
   await historyService().mutateCare('alice', 'plant', { kind: 'water', at: DATE });
   assert.equal((await admin.collection('plants/plant/careEvents').get()).size, 1);
 });
+test('enforced history rejects revision-only journal changes and mismatched archive payloads', async () => {
+  await seed({ ...base(), wateringLog: [DATE] });
+  await admin.doc('_careHistoryRollout/enforced').set({ enabled: true });
+  for (const patch of [{ wateringLog: ['2026-12-10'] }, { fertilizingLog: [DATE] }, { wateringLog: [] },
+    { soilCheckLog: [{ checkedAt: DATE, wateringAt: DATE, condition: 'wet' }] },
+    { wateringCheckOverride: { until: '2026-12-12', wateringAt: DATE, reason: 'postponed', createdAt: DATE } }]) {
+    await assertFails(updateDoc(plantRef(), { ...patch, careHistoryRevision: 1, careHistoryVersion: 1 }));
+  }
+  const db = client();
+  await assertFails(runTransaction(db, async tx => {
+    await tx.get(plantRef(db));
+    tx.update(plantRef(db), { wateringLog: [DATE, '2026-12-10'], careHistoryRevision: 1, careHistoryVersion: 1 });
+    tx.set(doc(db, 'plants/plant/careEvents/watering_20261210'), { type: 'fertilizing', at: '2026-12-10', plantId: 'plant', userId: 'alice', deleted: false });
+  }));
+  assert.deepEqual((await getDoc(plantRef())).data().wateringLog, [DATE]);
+  await historyService().mutateCare('alice', 'plant', { kind: 'water', at: '2026-12-10T10:00:00.000Z' });
+  await assertFails(updateDoc(plantRef(), { wateringLog: [], careHistoryRevision: 2, careHistoryVersion: 1 }));
+});
 test('care history atomically registers all types, links ready watering, survives replay and conflicting devices', async () => {
   await seed({ ...base(), wateringLog: [DATE], wateringSettings: { mode: 'fixed', fixedIntervalDays: 7 } });
   const service = historyService();
@@ -122,11 +140,11 @@ test('history schema rejects foreign parents, arbitrary fields, invalid types, d
   const event = { type: 'watering', at: DATE, userId: 'alice', plantId: 'plant', deleted: false };
   const save = async (value, db = client()) => runTransaction(db, async tx => {
     await tx.get(plantRef(db)); tx.update(plantRef(db), { careHistoryRevision: 1, careHistoryVersion: 1 });
-    tx.set(doc(db, 'plants/plant/careEvents/event'), value);
+    tx.set(doc(db, 'plants/plant/careEvents/watering_20261120100000000'), value);
   });
   for (const value of [{ ...event, type: 'other' }, { ...event, at: '2026-02-30' }, { ...event, plantId: 'foreign' }, { ...event, userId: 'bob' }, { ...event, extra: true }, { ...event, type: 'soilCheck', condition: 'ready', wateringAt: {} }]) await assertFails(save(value));
   await assertFails(save(event, client('bob'))); await assertSucceeds(save(event));
-  await assertFails(updateDoc(doc(client(), 'plants/plant/careEvents/event'), { type: 'fertilizing' }));
+  await assertFails(updateDoc(doc(client(), 'plants/plant/careEvents/watering_20261120100000000'), { type: 'fertilizing' }));
   await assertFails(setDoc(doc(client(), 'plants/missing/careEvents/event'), event));
   await seed({ ...base(), _photoDeleting: true }); await assertFails(save(event));
 });
@@ -174,6 +192,20 @@ test('migration racing a new care event retains both histories and soil cycle li
   const events = await admin.collection('plants/plant/careEvents').get(); assert.equal(events.size, 3);
   assert.equal(events.docs.map(d => d.data()).find(e => e.type === 'soilCheck').wateringAt, DATE);
   assert.equal((await getDoc(plantRef())).data().wateringLog.length, 2);
+});
+test('production runner algorithm defaults to dry-run, survives partial progress and stops on mismatched archive data', async () => {
+  const { migrateCollection } = require('../../scripts/migrate-care-history-production.cjs');
+  const { FieldPath } = require('firebase-admin/firestore');
+  await seed({ ...base(), wateringLog: [DATE] }, 'a'); await seed({ ...base(), wateringLog: [DATE] }, 'b');
+  let summary;
+  const options = { FieldPath, onSummary: value => { summary = value; } };
+  await migrateCollection(admin, options); assert.equal(summary.planned, 2); assert.equal(summary.migrated, 0);
+  const { migratePlant } = require('../../scripts/migrate-care-history.cjs');
+  await migratePlant(admin, 'a', { dryRun: false });
+  await migrateCollection(admin, { ...options, dryRun: false }); assert.equal(summary.migrated, 1);
+  await migrateCollection(admin, options); assert.equal(summary.planned, 0); assert.equal(summary.initialized, 2);
+  await admin.doc('plants/b/careEvents/watering_20261120100000000').update({ at: '2026-11-21' });
+  await assert.rejects(migrateCollection(admin, { ...options, dryRun: false })); assert.equal(summary.complete, false); assert.equal(summary.mismatched, 1);
 });
 
 test('bulk postponement rechecks visibility and forecast eligibility without changing logs or shortening a later date', async () => {

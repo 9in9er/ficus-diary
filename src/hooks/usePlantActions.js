@@ -15,7 +15,7 @@ export default function usePlantActions() {
       await action();
       return true;
     } catch (error) {
-      setActionError(`${plant.name}: ${error.photoError ? error.message : errorMessage}`);
+      setActionError(`${plant.name}: ${error.photoError || error.code === 'care-history-version-mismatch' ? error.message : errorMessage}`);
       if (propagateError) throw error;
       return false;
     } finally {

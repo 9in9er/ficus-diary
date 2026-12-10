@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter } from 'react-router-dom';
 import CarePage from './CarePage';
 import { executeBulkCare } from '../services/bulkCare';
+import { loadCareStatistics } from '../services/careHistory';
 import { buildCareModel, planBulkCare } from '../utils/careDashboard';
 import { soilActionPatch, wateringPatch } from '../utils/soilChecks.ts';
 
@@ -148,4 +149,11 @@ test.each(['loading', 'error', 'empty', 'search', 'upcoming'])('empty state dist
   const messages = { loading: 'Загрузка растений…', error: 'Не удалось загрузить растения.', empty: 'В коллекции пока нет доступных растений.', search: 'По вашему запросу растения не найдены.', upcoming: 'Нет предстоящих проверок.' };
   expect(screen.getByText(messages[state])).toBeInTheDocument(); expect(screen.queryByText('Нет актуальных проверок на сегодня.')).not.toBeInTheDocument();
 });
-jest.mock('../services/careHistory', () => ({ loadCareStatistics: jest.fn(), loadHistoryPage: jest.fn() }));
+jest.mock('../services/careHistory', () => ({ loadCareStatistics: jest.fn(), loadHistoryPage: jest.fn(), hasCareStatisticsCache: jest.fn(() => false) }));
+
+test('tasks and bulk care do not load archive statistics before opening its tab', async () => {
+  loadCareStatistics.mockResolvedValue([]);
+  renderPage(); expect(loadCareStatistics).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Статистика', exact: true }));
+  await screen.findByText('Календарь активности'); expect(loadCareStatistics).toHaveBeenCalledTimes(1);
+});
