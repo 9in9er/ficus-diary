@@ -69,6 +69,9 @@ test('photo link and upload preserve feedback, and reset overrides only when set
   assert.equal(f.records.get('plants/plant-1').wateringCheckOverride, null);
   assert.deepEqual(f.records.get('plants/plant-1').soilCheckLog, [check]);
   await assert.rejects(f.service('owner', { action: 'link', plantId: 'plant-1', photo: 'https://example.com/image', fields: { ...fields, soilCheckLog: [{ ...check, condition: 'invalid' }] } }), { status: 400 });
+  for (const extra of [{ soilCheckLog: [check] }, { wateringCheckOverride: override }, { wateringCheckOverride: null }]) {
+    await assert.rejects(f.service('owner', { action: 'link', plantId: 'plant-1', photo: 'https://example.com/image', fields: { ...fields, ...extra } }), { status: 400 });
+  }
 });
 
 test('photo API keeps purchase and sale metadata through link and uploaded-photo edits', async () => {

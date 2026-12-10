@@ -372,6 +372,9 @@ $tests['photo paths retain soil history and reset overrides atomically on settin
     $ticket = upload($service, $links, webp());
     $service->run('owner', ['action' => 'commit', 'plantId' => 'p1', 'uploadId' => $ticket['uploadId'], 'fields' => $fields + ['wateringSettings' => ['mode' => 'fixed', 'fixedIntervalDays' => 12]]]);
     eq($db->records['plants/p1']['wateringCheckOverride'], null); eq($db->records['plants/p1']['soilCheckLog'], [$check]);
+    foreach ([['soilCheckLog' => [$check]], ['wateringCheckOverride' => $override], ['wateringCheckOverride' => null]] as $extra) {
+        rejects(fn() => $service->run('owner', ['action' => 'link', 'plantId' => 'p1', 'photo' => 'https://example.com/image.jpg', 'fields' => $fields + $extra]), 400);
+    }
 };
 
 $failed = 0;

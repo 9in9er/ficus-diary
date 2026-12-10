@@ -30,6 +30,7 @@ function plantFields(input, isWishlisted) {
   }
   const fields = { name: input.name.trim() };
   const feedback = feedbackFields(input);
+  if (Object.keys(feedback).length) fail(400, 'Сохраняйте уход отдельным действием.');
   if (isWishlisted && Object.keys(feedback).length) fail(400, 'Проверка недоступна для вишлиста.');
   Object.assign(fields, feedback);
   if (isWishlisted) {

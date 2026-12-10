@@ -72,6 +72,7 @@ final class Rules
             || self::length($input['name']) > 200) throw new ApiError(400, 'Введите название растения (до 200 символов).');
         $fields = ['name' => self::trim($input['name'])];
         $feedback = self::feedbackFields($input);
+        if ($feedback) throw new ApiError(400, 'Сохраняйте уход отдельным действием.');
         if ($wishlist && $feedback) throw new ApiError(400, 'Проверка недоступна для вишлиста.');
         $fields += $feedback;
         if ($wishlist) {
