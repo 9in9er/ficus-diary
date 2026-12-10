@@ -89,7 +89,7 @@ export function adaptedInterval(base: number, observations: { days: number; reli
 
 type FeedbackPlant = { wateringLog?: unknown; soilCheckLog?: unknown; wateringCheckOverride?: unknown; wateringSettings?: unknown; deletedAt?: unknown; soldAt?: unknown; isWishlisted?: unknown; _photoDeleting?: unknown };
 export function wateringPatch(plant: FeedbackPlant, at: Date): Record<string, unknown> {
-  return { wateringLog: [...(Array.isArray(plant.wateringLog) ? plant.wateringLog : []), at.toISOString()].slice(-8), wateringCheckOverride: null };
+  return { wateringLog: [...new Set([...(Array.isArray(plant.wateringLog) ? plant.wateringLog : []), at.toISOString()])].sort().slice(-8), wateringCheckOverride: null };
 }
 export type SoilAction = { kind: 'check' | 'postpone'; wateringAt: string | null; condition?: SoilCondition; days?: number; water?: boolean };
 export function soilActionPatch(plant: FeedbackPlant, action: SoilAction, now: Date): Record<string, unknown> {

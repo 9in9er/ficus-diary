@@ -91,6 +91,19 @@ service cloud.firestore {
           && (!changed.hasAny(['wateringCheckOverride']) || (validCheckOverride(data.get('wateringCheckOverride', null))
             && (data.get('wateringCheckOverride', null) == null || feedbackActive())));
       }
+      function validHistoryUpdate() {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        let revision = request.resource.data.get('careHistoryRevision', 0);
+        return (!changed.hasAny(['careHistoryVersion', 'careHistoryRevision'])
+            || (request.resource.data.careHistoryVersion == 1 && revision is int
+              && revision == resource.data.get('careHistoryRevision', 0) + 1))
+          && (!changed.hasAny(['wateringLog', 'fertilizingLog', 'soilCheckLog', 'wateringCheckOverride'])
+            || changed.hasAny(['careHistoryRevision'])
+            // Settings changes may clear an override without registering a care event.
+            || (changed.hasAny(['wateringSettings']) && !changed.hasAny(['wateringLog', 'fertilizingLog', 'soilCheckLog']))
+            || (resource.data.get('careHistoryVersion', 0) != 1
+              && !exists(/databases/$(database)/documents/_careHistoryRollout/enforced)));
+      }
       allow read: if isOwner();
       allow create: if request.auth != null
         && request.resource.data.userId == request.auth.uid
@@ -106,6 +119,7 @@ service cloud.firestore {
         && request.resource.data.userId == resource.data.userId
         && resource.data.get('_photoDeleting', false) == false
         && validFeedbackUpdate()
+        && validHistoryUpdate()
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['wateringSettings']) || validWateringSettings())
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['price']) || validPrice())
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['soldAt', 'salePrice', 'isWishlisted']) || validSale())
@@ -114,9 +128,40 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'name', 'acquiredAt', 'description', 'price', 'links', 'isWishlisted',
           'wateringLog', 'fertilizingLog', 'notes', 'createdAt',
-          'pinned', 'hidden', 'deletedAt', 'replanted', 'soldAt', 'salePrice', 'wateringSettings', 'soilCheckLog', 'wateringCheckOverride'
+          'pinned', 'hidden', 'deletedAt', 'replanted', 'soldAt', 'salePrice', 'wateringSettings', 'soilCheckLog', 'wateringCheckOverride', 'careHistoryVersion', 'careHistoryRevision'
         ]);
       allow delete: if false;
+      match /careEvents/{eventId} {
+        function parent() { return get(/databases/$(database)/documents/plants/$(plantId)).data; }
+        allow get: if request.auth != null && parent().userId == request.auth.uid;
+        function eventValid() {
+          let e = request.resource.data;
+          return e.keys().hasOnly(['type', 'at', 'userId', 'plantId', 'deleted', 'condition', 'wateringAt', 'until'])
+            && e.keys().hasAll(['type', 'at', 'userId', 'plantId', 'deleted'])
+            && e.userId == request.auth.uid && e.plantId == plantId && e.deleted is bool
+            && (validFeedbackEvent(e.at) || validFeedbackDay(e.at))
+            && e.type in ['watering', 'fertilizing', 'soilCheck', 'checkPostponed']
+            && (e.type == 'soilCheck'
+              ? (e.keys().hasAll(['condition', 'wateringAt']) && e.condition in ['ready', 'slightlyMoist', 'wet'] && validFeedbackCycle(e.wateringAt) && !e.keys().hasAny(['until']))
+              : e.type == 'checkPostponed'
+                ? (e.keys().hasAll(['until', 'wateringAt']) && validFeedbackDay(e.until) && validFeedbackCycle(e.wateringAt) && !e.keys().hasAny(['condition']))
+                : !e.keys().hasAny(['condition', 'wateringAt', 'until']));
+        }
+        allow create: if request.auth != null && parent().userId == request.auth.uid
+          && parent().get('_photoDeleting', false) == false && eventValid()
+          && getAfter(/databases/$(database)/documents/plants/$(plantId)).data.careHistoryRevision == parent().get('careHistoryRevision', 0) + 1;
+        allow update: if request.auth != null && parent().userId == request.auth.uid
+          && parent().get('_photoDeleting', false) == false
+          && resource.data.userId == request.auth.uid && request.resource.data.deleted == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleted'])
+          && getAfter(/databases/$(database)/documents/plants/$(plantId)).data.careHistoryRevision == parent().get('careHistoryRevision', 0) + 1;
+        allow delete: if false;
+      }
+    }
+    // Owner fields are immutable and can only be created beneath that owner's parent.
+    // This rule permits one owner-scoped collection-group query without per-row lookups.
+    match /{path=**}/careEvents/{eventId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
     }
     match /{document=**} {
       allow read, write: if false;

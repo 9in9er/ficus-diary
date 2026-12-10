@@ -1,7 +1,7 @@
 import { runTransaction } from 'firebase/firestore';
 import { executeBulkCare } from './bulkCare';
 jest.mock('../firebase', () => ({ db: {} }));
-jest.mock('firebase/firestore', () => ({ doc: (_db, _collection, id) => ({ id }), runTransaction: jest.fn() }));
+jest.mock('firebase/firestore', () => ({ doc: (_db, ...parts) => ({ id: parts.at(-1), ...(parts.length > 2 ? { careEvent: true } : {}) }), runTransaction: jest.fn() }));
 const at = '2026-12-09T12:00:00.000Z';
 let records;
 beforeEach(() => {
@@ -9,7 +9,8 @@ beforeEach(() => {
   runTransaction.mockReset();
   runTransaction.mockImplementation(async (_db, callback) => {
     const writes = [];
-    const result = await callback({ get: async ref => ({ exists: () => records.has(ref.id), data: () => records.get(ref.id) }),
+    const result = await callback({ get: async ref => ({ exists: () => !ref.careEvent && records.has(ref.id), data: () => records.get(ref.id) }),
+      set: () => {},
       update: (ref, patch) => writes.push(() => records.set(ref.id, { ...records.get(ref.id), ...patch })) });
     writes.forEach(write => write()); return result;
   });
@@ -27,9 +28,9 @@ test('partial failure retains the remaining group and retry cannot duplicate a c
   const transaction = runTransaction.getMockImplementation();
   runTransaction.mockImplementationOnce(transaction).mockImplementationOnce(async (...args) => { await transaction(...args); throw new Error('lost response'); });
   const req = request(); const result = await executeBulkCare('owner', req);
-  expect(result.succeeded).toHaveLength(25); expect(result.failed).toHaveLength(5);
+  expect(result.succeeded).toHaveLength(5); expect(result.failed).toHaveLength(25);
   const retry = await executeBulkCare('owner', { ...req, ids: result.failed });
-  expect(retry.succeeded).toHaveLength(5);
+  expect(retry.succeeded).toHaveLength(25);
   for (const plant of records.values()) expect(plant.wateringLog.filter(value => value === at)).toHaveLength(1);
 });
 

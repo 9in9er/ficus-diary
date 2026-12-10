@@ -148,3 +148,4 @@ test.each(['loading', 'error', 'empty', 'search', 'upcoming'])('empty state dist
   const messages = { loading: 'Загрузка растений…', error: 'Не удалось загрузить растения.', empty: 'В коллекции пока нет доступных растений.', search: 'По вашему запросу растения не найдены.', upcoming: 'Нет предстоящих проверок.' };
   expect(screen.getByText(messages[state])).toBeInTheDocument(); expect(screen.queryByText('Нет актуальных проверок на сегодня.')).not.toBeInTheDocument();
 });
+jest.mock('../services/careHistory', () => ({ loadCareStatistics: jest.fn(), loadHistoryPage: jest.fn() }));

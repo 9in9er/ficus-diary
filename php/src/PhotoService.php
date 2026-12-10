@@ -125,17 +125,21 @@ final class PhotoService
 
             case 'delete':
                 if (!$this->deletionEnabled) throw new ApiError(409, 'Окончательное удаление пока отключено.');
-                $this->db->transaction(function () use ($uid, $id, $path): void {
+                $exists = $this->db->transaction(function () use ($uid, $id, $path): bool {
                     $plant = $this->db->get($path);
-                    if ($plant === null) return;
+                    if ($plant === null) return false;
                     if (($plant['userId'] ?? null) !== $uid) throw new ApiError(403, 'Нет доступа к растению.');
                     if (!Rules::truthy($plant['deletedAt'] ?? null)) throw new ApiError(409, 'Сначала переместите растение в корзину.');
                     foreach (['photoKey', 'photoThumbKey'] as $field) {
                         if (!empty($plant[$field]) && !LocalFiles::owns($uid, $id, $plant[$field])) throw new ApiError(409, 'Некорректный ключ фотографии.');
                     }
                     $this->db->update($path, ['_photoDeleting' => true]);
+                    return true;
                 });
+                if (!$exists) return ['deleted' => true];
                 $this->files->deletePlant($uid, $id);
+                // The lock blocks all client history writes. Keep the parent on failure for safe retry.
+                $this->db->deleteCareEvents($id);
                 $this->db->transaction(function () use ($uid, $path): void {
                     $plant = $this->db->get($path);
                     if ($plant === null) return;

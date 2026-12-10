@@ -38,6 +38,99 @@ const client = (uid = 'alice') => uid ? env.authenticatedContext(uid).firestore(
 const plantRef = (db = client(), id = 'plant') => doc(db, 'plants', id);
 const seed = (value = legacy(), id = 'plant') => admin.collection('plants').doc(id).set(value);
 
+function historyService(db = client()) {
+  const { loadClient } = require('../helpers/load-client.cjs');
+  return loadClient(resolve(__dirname, '../../src/services/careHistory.js'), { [resolve(__dirname, '../../src/firebase.js')]: { db } });
+}
+test('the private rollout gate blocks stale clients before migration without blocking new transactional clients', async () => {
+  await seed();
+  await admin.doc('_careHistoryRollout/enforced').set({ enabled: true });
+  await assertFails(updateDoc(plantRef(), { wateringLog: [DATE] }));
+  await assertFails(setDoc(doc(client(), '_careHistoryRollout/enforced'), { enabled: false }));
+  await assertFails(getDoc(doc(client(), '_careHistoryRollout/enforced')));
+  await historyService().mutateCare('alice', 'plant', { kind: 'water', at: DATE });
+  assert.equal((await admin.collection('plants/plant/careEvents').get()).size, 1);
+});
+test('care history atomically registers all types, links ready watering, survives replay and conflicting devices', async () => {
+  await seed({ ...base(), wateringLog: [DATE], wateringSettings: { mode: 'fixed', fixedIntervalDays: 7 } });
+  const service = historyService();
+  const at = '2026-12-10T10:00:00.000Z';
+  const operation = { kind: 'soil', at, action: { kind: 'check', wateringAt: DATE, condition: 'ready', water: true } };
+  await service.mutateCare('alice', 'plant', operation).catch(error => { throw new Error('Ready + water: ' + error.code); });
+  await service.mutateCare('alice', 'plant', operation);
+  let saved = (await getDoc(plantRef())).data();
+  assert.deepEqual(saved.wateringLog, [DATE, at]); assert.equal(saved.soilCheckLog.length, 1);
+  await service.mutateCare('alice', 'plant', { kind: 'fertilize', at: '2026-12-10T11:00:00.000Z' }).catch(error => { throw new Error('Fertilize: ' + error.code); });
+  await service.mutateCare('alice', 'plant', { kind: 'soil', at: '2026-12-10T12:00:00.000Z', action: { kind: 'postpone', wateringAt: at, days: 2 } }).catch(error => { throw new Error('Postpone: ' + error.code); });
+  await Promise.all(['13', '14'].map(hour => service.mutateCare('alice', 'plant', { kind: 'water', at: `2026-12-10T${hour}:00:00.000Z` })));
+  saved = (await getDoc(plantRef())).data(); assert.equal(saved.wateringLog.length, 4);
+  const events = await admin.collection('plants/plant/careEvents').get();
+  assert.equal(events.size, 7);
+  const check = events.docs.map(d => d.data()).find(e => e.type === 'soilCheck');
+  assert.equal(check.at, at); assert.equal(check.wateringAt, DATE);
+  await assert.rejects(historyService(client('bob')).mutateCare('bob', 'plant', { kind: 'water', at }));
+});
+
+test('migration dry-run, duplicate/invalid handling and rerun preserve dates, tombstones and every plant section', async () => {
+  const { migratePlant } = require('../../scripts/migrate-care-history.cjs');
+  for (const [id, extra] of [['active', {}], ['trash', { deletedAt: DATE }], ['wish', { isWishlisted: true }], ['sold', { soldAt: '2026-12-01', salePrice: 1 }], ['hidden', { hidden: true }]]) {
+    await seed({ ...base(), wateringLog: [DATE, DATE, 'bad'], fertilizingLog: ['2026-11-01'], ...extra }, id);
+    const dry = await migratePlant(admin, id);
+    assert.equal(dry.planned, 2); assert.equal(dry.migrated, 0); assert.equal(dry.invalid, 2);
+    assert.equal((await admin.collection(`plants/${id}/careEvents`).get()).size, 0);
+    const applied = await migratePlant(admin, id, { dryRun: false }); assert.equal(applied.migrated, 2);
+    assert.equal((await migratePlant(admin, id, { dryRun: false })).skipped, 2);
+    assert.deepEqual((await admin.doc(`plants/${id}`).get()).data().wateringLog, [DATE, DATE, 'bad']);
+  }
+  await admin.doc('plants/active/careEvents/watering_20261120100000000').update({ deleted: true });
+  await migratePlant(admin, 'active', { dryRun: false });
+  assert.equal((await admin.doc('plants/active/careEvents/watering_20261120100000000').get()).data().deleted, true);
+});
+
+test('deletion refills the bounded history, invalidates a linked override and cannot resurrect after migration', async () => {
+  await seed({ ...base(), wateringLog: [], wateringSettings: { mode: 'fixed', fixedIntervalDays: 7 } });
+  const service = historyService();
+  for (let day = 1; day <= 10; day++) await service.mutateCare('alice', 'plant', { kind: 'water', at: `2026-12-${String(day).padStart(2, '0')}T10:00:00.000Z` });
+  const entry = '2026-12-10T10:00:00.000Z';
+  await service.mutateCare('alice', 'plant', { kind: 'soil', at: '2026-12-10T11:00:00.000Z', action: { kind: 'postpone', wateringAt: entry, days: 2 } });
+  await service.mutateCare('alice', 'plant', { kind: 'delete', type: 'watering', entry, at: '2026-12-10T12:00:00.000Z' });
+  const saved = (await getDoc(plantRef())).data();
+  assert.equal(saved.wateringLog.length, 8); assert.equal(saved.wateringLog[0], '2026-12-02T10:00:00.000Z'); assert.equal(saved.wateringLog.at(-1), '2026-12-09T10:00:00.000Z'); assert.equal(saved.wateringCheckOverride, null);
+  const { migratePlant } = require('../../scripts/migrate-care-history.cjs');
+  await migratePlant(admin, 'plant', { dryRun: false });
+  assert.equal((await admin.doc('plants/plant/careEvents/watering_20261210100000000').get()).data().deleted, true);
+});
+
+test('history queries paginate by stable document cursor, restrict owners and preserve events through lifecycle changes', async () => {
+  await seed({ ...base(), wateringLog: [DATE] });
+  const service = historyService();
+  await service.mutateCare('alice', 'plant', { kind: 'water', at: '2026-12-01T10:00:00.000Z' });
+  await seed({ ...base(), userId: 'bob' }, 'foreign');
+  await historyService(client('bob')).mutateCare('bob', 'foreign', { kind: 'water', at: '2026-12-01T10:00:00.000Z' });
+  const options = { uid: 'alice', from: '2026-01-01', to: '2027-01-01', size: 1 };
+  const one = await service.loadHistoryPage(options), two = await service.loadHistoryPage({ ...options, cursor: one.cursor });
+  assert.equal(one.events.length, 1); assert.equal(two.events.length, 1); assert.notEqual(one.events[0].id, two.events[0].id);
+  await assert.rejects(service.loadHistoryPage({ ...options, uid: 'bob' }));
+  for (const patch of [{ deletedAt: DATE }, { deletedAt: null }, { isWishlisted: true }, { isWishlisted: false }, { soldAt: '2026-12-01', salePrice: 1 }, { soldAt: null, salePrice: null }]) await updateDoc(plantRef(), patch);
+  assert.equal((await service.loadHistoryPage({ ...options, plantId: 'plant', size: 50 })).events.length, 2);
+  // Old clients fail safely once the parent is enrolled; no silent archive gaps.
+  await assertFails(updateDoc(plantRef(), { wateringLog: ['2026-12-02'] }));
+});
+
+test('history schema rejects foreign parents, arbitrary fields, invalid types, dates, cycle links and unlocks', async () => {
+  await seed();
+  const event = { type: 'watering', at: DATE, userId: 'alice', plantId: 'plant', deleted: false };
+  const save = async (value, db = client()) => runTransaction(db, async tx => {
+    await tx.get(plantRef(db)); tx.update(plantRef(db), { careHistoryRevision: 1, careHistoryVersion: 1 });
+    tx.set(doc(db, 'plants/plant/careEvents/event'), value);
+  });
+  for (const value of [{ ...event, type: 'other' }, { ...event, at: '2026-02-30' }, { ...event, plantId: 'foreign' }, { ...event, userId: 'bob' }, { ...event, extra: true }, { ...event, type: 'soilCheck', condition: 'ready', wateringAt: {} }]) await assertFails(save(value));
+  await assertFails(save(event, client('bob'))); await assertSucceeds(save(event));
+  await assertFails(updateDoc(doc(client(), 'plants/plant/careEvents/event'), { type: 'fertilizing' }));
+  await assertFails(setDoc(doc(client(), 'plants/missing/careEvents/event'), event));
+  await seed({ ...base(), _photoDeleting: true }); await assertFails(save(event));
+});
+
 test('bulk care uses real client transactions, preserves current fields and retries partial foreign-owner failures without duplicates', async () => {
   const { loadClient } = require('../helpers/load-client.cjs');
   const db = client();
@@ -56,7 +149,31 @@ test('bulk care uses real client transactions, preserves current fields and retr
   for (const id of ids) {
     const saved = (await getDoc(plantRef(db, id))).data();
     assert.deepEqual(saved.wateringLog, [DATE, request.at]); assert.equal(saved.wateringCheckOverride, null); assert.deepEqual(saved.notes, ['preserve']);
+    assert.equal((await admin.collection(`plants/${id}/careEvents`).get()).size, 2);
   }
+});
+
+test('a full five-plant group archives 8/8/32 legacy entries within atomic write and Rules limits', async () => {
+  const { loadClient } = require('../helpers/load-client.cjs');
+  const db = client();
+  const { executeBulkCare } = loadClient(resolve(__dirname, '../../src/services/bulkCare.js'), { [resolve(__dirname, '../../src/firebase.js')]: { db } });
+  const wateringLog = Array.from({ length: 8 }, (_, i) => `2026-11-${String(i + 1).padStart(2, '0')}`);
+  const soilCheckLog = Array.from({ length: 32 }, (_, i) => ({ checkedAt: `2026-11-09T10:00:${String(i).padStart(2, '0')}.000Z`, wateringAt: wateringLog.at(-1), condition: 'wet' }));
+  const ids = ['full0', 'full1', 'full2', 'full3', 'full4'];
+  for (const id of ids) await seed({ ...base(), wateringLog, fertilizingLog: wateringLog, soilCheckLog }, id);
+  const result = await executeBulkCare('alice', { kind: 'water', at: '2026-12-10T10:00:00.000Z', ids });
+  assert.equal(result.succeeded.length, 5);
+  for (const id of ids) assert.equal((await admin.collection(`plants/${id}/careEvents`).get()).size, 49);
+});
+
+test('migration racing a new care event retains both histories and soil cycle links', async () => {
+  const { migratePlant } = require('../../scripts/migrate-care-history.cjs');
+  const check = { checkedAt: '2026-11-21T10:00:00.000Z', condition: 'wet', wateringAt: DATE };
+  await seed({ ...base(), wateringLog: [DATE], soilCheckLog: [check] });
+  await Promise.all([migratePlant(admin, 'plant', { dryRun: false }), historyService().mutateCare('alice', 'plant', { kind: 'water', at: '2026-12-10T10:00:00.000Z' })]);
+  const events = await admin.collection('plants/plant/careEvents').get(); assert.equal(events.size, 3);
+  assert.equal(events.docs.map(d => d.data()).find(e => e.type === 'soilCheck').wateringAt, DATE);
+  assert.equal((await getDoc(plantRef())).data().wateringLog.length, 2);
 });
 
 test('bulk postponement rechecks visibility and forecast eligibility without changing logs or shortening a later date', async () => {

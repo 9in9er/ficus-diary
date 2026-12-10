@@ -7,6 +7,7 @@ import { photoRequest, savePlantPhoto } from '../services/plantPhotos';
 jest.mock('../firebase', () => ({ db: {} }));
 jest.mock('../services/plantPhotos', () => ({ photoRequest: jest.fn(), savePlantPhoto: jest.fn() }));
 jest.mock('firebase/firestore', () => ({
+  getDoc: jest.fn(), getDocs: jest.fn(), orderBy: jest.fn(), limit: jest.fn(),
   collection: jest.fn(), query: jest.fn(), where: jest.fn(), doc: jest.fn(),
   onSnapshot: jest.fn(), addDoc: jest.fn(), updateDoc: jest.fn(), deleteDoc: jest.fn(), runTransaction: jest.fn(),
 }));
@@ -176,7 +177,7 @@ test('deleting a linked watering invalidates its override and keeps checks for e
     wateringCheckOverride: { until: '2026-11-11', wateringAt: entry, reason: 'postponed', createdAt: '2026-11-09T10:00:00.000Z' } }));
   const { result } = renderHook(() => usePlants(user));
   await result.current.actions.deleteWateringEntry('plant', [], entry);
-  expect(updateDoc).toHaveBeenCalledWith({ id: 'plant' }, { wateringLog: [], wateringCheckOverride: null });
+  expect(updateDoc).toHaveBeenCalledWith({ id: 'plant' }, expect.objectContaining({ wateringLog: [], wateringCheckOverride: null }));
 });
 
 test('care-page actions recheck hidden state while ordinary collection actions keep their existing behavior', async () => {

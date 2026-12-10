@@ -28,6 +28,9 @@ final class MemoryDatabase implements Database
         $this->records[$path] = $data + $this->records[$path];
     }
     public function delete(string $path): void { unset($this->records[$path]); }
+    public function deleteCareEvents(string $plantId): void {
+        foreach (array_keys($this->records) as $path) if (str_starts_with($path, 'plants/'.$plantId.'/careEvents/')) unset($this->records[$path]);
+    }
     public function transaction(callable $callback): mixed {
         if ($this->beforeTransaction) { $hook = $this->beforeTransaction; $this->beforeTransaction = null; $hook($this); }
         $backup = $this->records;
@@ -98,7 +101,11 @@ $tests['all five operations, immutable keys, dimensions, protected fields, legac
     rejects(fn() => $service->run('owner', $body), 409);
     rejects(fn() => $service->run('owner', ['action' => 'delete', 'plantId' => 'p1']), 409);
     $db->records['plants/p1']['deletedAt'] = '2026-12-01';
+    $db->records['plants/p1/careEvents/watering_20261201'] = ['type' => 'watering'];
+    $db->records['plants/other/careEvents/watering_20261201'] = ['type' => 'watering'];
     eq($service->run('owner', ['action' => 'delete', 'plantId' => 'p1']), ['deleted' => true]);
+    ok(!isset($db->records['plants/p1/careEvents/watering_20261201']));
+    ok(isset($db->records['plants/other/careEvents/watering_20261201']));
     ok(!isset($db->records['plants/p1'])); ok(!file_exists($files->path($keys['photoKey'])));
     eq($service->run('owner', ['action' => 'delete', 'plantId' => 'p1']), ['deleted' => true]);
 };

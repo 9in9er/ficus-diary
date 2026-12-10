@@ -1,8 +1,10 @@
 import { doc, runTransaction } from 'firebase/firestore';
 import { db } from '../firebase';
 import { planBulkCare } from '../utils/careDashboard';
+import { prepareCareWrite, invalidateCareHistory } from './careHistory';
+import { eventId } from '../utils/careHistory';
 
-export const BULK_CARE_CHUNK_SIZE = 25;
+export const BULK_CARE_CHUNK_SIZE = 5;
 
 export async function executeBulkCare(uid, request, onProgress = () => {}) {
   if (!uid || !Array.isArray(request.ids) || request.ids.some(id => typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id))) throw new Error('Недоступная операция ухода.');
@@ -15,13 +17,17 @@ export async function executeBulkCare(uid, request, onProgress = () => {}) {
         const refs = chunk.map(id => doc(db, 'plants', id));
         // All reads precede all writes. Retries rebuild patches from the current server state.
         const snapshots = await Promise.all(refs.map(ref => transaction.get(ref)));
+        const receipts = await Promise.all(chunk.map(id => transaction.get(doc(db, 'plants', id, 'careEvents', eventId(request.kind === 'water' ? 'watering' : 'checkPostponed', request.at)))));
         const plans = snapshots.map((snapshot, index) => {
           if (!snapshot.exists()) return { id: chunk[index], status: 'unavailable' };
           const plant = snapshot.data();
           if (plant.userId !== uid) throw new Error('Нет доступа к растению.');
+          if (receipts[index].exists()) return { id: chunk[index], status: 'succeeded' };
           return { id: chunk[index], ...planBulkCare({ ...plant, id: chunk[index] }, request) };
         });
-        plans.forEach((plan, index) => { if (plan.status === 'write') transaction.update(refs[index], plan.patch); });
+        const writes = await Promise.all(plans.map((plan, index) => plan.status === 'write'
+          ? prepareCareWrite(transaction, refs[index], snapshots[index].data(), plan.patch, { knownSnapshots: new Map([[eventId(request.kind === 'water' ? 'watering' : 'checkPostponed', request.at), receipts[index]]]) }) : null));
+        writes.forEach(write => write?.());
         return plans;
       });
       outcomes.forEach(outcome => {
@@ -36,5 +42,6 @@ export async function executeBulkCare(uid, request, onProgress = () => {}) {
     }
     onProgress({ ...result });
   }
+  invalidateCareHistory();
   return result;
 }

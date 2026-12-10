@@ -24,6 +24,7 @@ import CardSavingOverlay from './CardSavingOverlay';
 import PlantName from './PlantName';
 import ModalDialog from './ModalDialog';
 import SoilCheckDialog from './SoilCheckDialog';
+import PlantCareStatistics from './CareStatistics';
 import saleIcon from '../i/icons/circle-dollar-sign.svg';
 import { isSold, purchasePriceText, formatMoney, priceDifference, formatDifference, parsePrice, saleFields } from '../utils/plantSales';
 
@@ -38,6 +39,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
   const [editError, setEditError] = useState('');
   const [confirmCancelSale, setConfirmCancelSale] = useState(false);
   const [soilDialog, setSoilDialog] = useState(null);
+  const [statisticsOpen, setStatisticsOpen] = useState(false);
   const sold = isSold(plant);
   const difference = priceDifference(plant);
   const isEditing = editingId === plant.id;
@@ -136,6 +138,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
           }}>Вернуть в коллекцию</button>
         </div>
       </ModalDialog>}
+      {statisticsOpen && <PlantCareStatistics plant={plant} onClose={() => setStatisticsOpen(false)} />}
       <div className='plantInfo'>
         {isEditing ? (
           <PlantForm
@@ -300,6 +303,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                 <div className='btnsWrap cardBtns'>
                   {isDotsMenuOpen && (
                     <>
+                      <button className='btn' disabled={isPending} onClick={() => { setIsDotsMenuOpen(false); setStatisticsOpen(true); }}>Статистика ухода</button>
                       <button
                         className='btn btnEdit'
                         aria-label={sold ? 'Редактировать' : undefined}

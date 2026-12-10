@@ -9,4 +9,5 @@ interface Database
     public function transaction(callable $callback): mixed;
     public function update(string $path, array $data): void;
     public function delete(string $path): void;
+    public function deleteCareEvents(string $plantId): void;
 }

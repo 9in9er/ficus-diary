@@ -2,6 +2,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { createHash } = require('node:crypto');
 const { getFirebase } = require('../server/firebase.cjs');
 const { FORMAT, ARRAY_START, stringify, documentId, inspectBackup } = require('./firestore-backup-format.cjs');
 
@@ -10,8 +11,9 @@ const HELP = `Local read-only Firestore backup (Node.js 24).
   npm.cmd run backup:firestore -- --project PROJECT_ID
 Requires the existing FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL and
 FIREBASE_PRIVATE_KEY configuration. No default Project ID; no cloud writes.
-Output: backups/<unique-run>/plants.json and integrity.json.
-All fields of all top-level plants documents are included; no user/trash filters.`;
+Output: backups/<unique-run>/plants.json, integrity.json,
+care-events.json and care-events-integrity.json at the same server readTime.
+All plant fields and care events are included; no user/trash filters.`;
 
 function parseArgs(args) {
   if (args.length === 1 && args[0] === '--help') return { help: true };
@@ -46,11 +48,11 @@ function readTimestamp(timestamp) {
 
 function createReader({ credential, projectId, fetchImpl = fetch }) {
   const root = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents`;
-  return async (kind, { readTime, pageToken } = {}) => {
+  return async (kind, { readTime, pageToken, cursor } = {}) => {
     // The only permitted endpoints are reads. No document bodies or credentials
     // are sent to any storage provider, deployment service or arbitrary URL.
-    if (!['list', 'count'].includes(kind)) throw new Error('Read operation required');
-    const url = new URL(kind === 'list' ? `${root}/plants` : `${root}:runAggregationQuery`);
+    if (!['list', 'count', 'history'].includes(kind)) throw new Error('Read operation required');
+    const url = new URL(kind === 'list' ? `${root}/plants` : kind === 'history' ? `${root}:runQuery` : `${root}:runAggregationQuery`);
     if (kind === 'list') {
       url.searchParams.set('pageSize', '50');
       url.searchParams.set('readTime', readTime);
@@ -67,12 +69,44 @@ function createReader({ credential, projectId, fetchImpl = fetch }) {
           aggregations: [{ alias: 'documentCount', count: {} }],
         },
       }) } : {}),
+      ...(kind === 'history' ? { body: JSON.stringify({ readTime, structuredQuery: {
+        from: [{ collectionId: 'careEvents', allDescendants: true }],
+        orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }], limit: 500,
+        ...(cursor ? { startAt: { values: [{ referenceValue: cursor }], before: false } } : {}),
+      } }) } : {}),
       redirect: 'error',
       signal: AbortSignal.timeout(120_000),
     });
     if (!response.ok) throw new Error('Firestore read failed');
     return response.json();
   };
+}
+
+async function exportHistory({ directory, projectId, readTime, read }) {
+  const partial = path.join(directory, 'care-events.json.partial');
+  const output = path.join(directory, 'care-events.json');
+  const handle = await fs.open(partial, 'wx', 0o600), hash = createHash('sha256');
+  const write = async text => { hash.update(text); await handle.writeFile(text); };
+  let count = 0, cursor;
+  try {
+    await write(JSON.stringify({ projectId, readTime, collectionGroup: 'careEvents' }).slice(0, -1) + ',"documents":[\n');
+    for (;;) {
+      const page = await read('history', { readTime, cursor });
+      if (!Array.isArray(page)) throw Error('Invalid history response');
+      const documents = page.filter(row => row.document).map(row => row.document);
+      for (const document of documents) {
+        const prefix = `projects/${projectId}/databases/(default)/documents/plants/`;
+        if (!document.name?.startsWith(prefix) || !/^[A-Za-z0-9_-]{1,128}\/careEvents\/[A-Za-z0-9_-]{1,128}$/.test(document.name.slice(prefix.length)) || (cursor && document.name <= cursor)) throw Error('Invalid history document');
+        await write((count ? ',' : '') + JSON.stringify(document) + '\n'); count++; cursor = document.name;
+      }
+      if (documents.length < 500) break;
+    }
+    await write('],"documentCount":' + count + '}\n'); await handle.sync();
+  } finally { await handle.close(); }
+  await fs.link(partial, output); await fs.unlink(partial);
+  const integrity = { file: 'care-events.json', documentCount: count, readTime, sha256: hash.digest('hex') };
+  await fs.writeFile(path.join(directory, 'care-events-integrity.json'), JSON.stringify(integrity, null, 2), { flag: 'wx', mode: 0o600 });
+  return integrity;
 }
 
 async function exportPlants({ projectId, readTime, read, backupRoot = BACKUPS }) {
@@ -158,8 +192,9 @@ async function main(args) {
     const readTime = readTimestamp(snapshot.readTime);
     const read = createReader({ projectId: options.projectId, credential: auth.app.options.credential });
     const result = await exportPlants({ projectId: options.projectId, readTime, read });
+    const history = await exportHistory({ directory: result.directory, projectId: options.projectId, readTime, read });
     // Only a local path and integrity statistics; never raw fields or SDK errors.
-    console.log(JSON.stringify(result, null, 2));
+    console.log(JSON.stringify({ ...result, history }, null, 2));
   } finally {
     await db.terminate();
   }
@@ -172,4 +207,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseArgs, assertLocalProject, readTimestamp, createReader, exportPlants };
+module.exports = { parseArgs, assertLocalProject, readTimestamp, createReader, exportPlants, exportHistory };
