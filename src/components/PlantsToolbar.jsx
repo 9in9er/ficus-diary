@@ -1,6 +1,4 @@
-import { Link } from 'react-router-dom';
-import PlantsNavigation from './PlantsNavigation';
-import Header from './Header';
+import PlantsPageHeader from './PlantsPageHeader';
 import sproutIcon from '../i/icons/sprout.svg';
 import hiddenIcon from '../i/icons/eye-off.svg';
 import shovelIcon from '../i/icons/shovel.svg';
@@ -16,7 +14,6 @@ import '../styles/PlantsToolbar.scss';
 function ToolbarIcon({ name }) {
     const paths = {
         plus: <path d='M12 5v14M5 12h14' />,
-        account: <><circle cx='12' cy='7' r='3.5' /><path d='M4.5 21v-2a7.5 7.5 0 0 1 15 0v2' /></>,
         chevron: <path d='m6 9 6 6 6-6' />,
     };
     return <svg viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='1.7' strokeLinecap='round' strokeLinejoin='round' aria-hidden='true' focusable='false'>{paths[name]}</svg>;
@@ -77,14 +74,9 @@ export default function PlantsToolbar({
     const showAll = !showOnlyCheckDue && !showOnlyHidden && !showOnlyNeedReplant && !showTrash && !showArchive;
     return (
         <section className='plantsToolbar' aria-label={isWishlist ? 'Управление вишлистом' : 'Управление растениями'}>
-            <div className='plantsToolbarHeader'>
-                <Header showCount count={count} compact />
-                <div className='plantsToolbarActions'>
-                    <button className='btn btnAddPlant' type='button' onClick={onAdd} aria-label={isWishlist ? 'Добавить в вишлист' : 'Добавить растение'}><ToolbarIcon name='plus' />Добавить</button>
-                    <Link className='btn btnAccount' to='/account' aria-label='Личный кабинет' title='Личный кабинет'><ToolbarIcon name='account' /></Link>
-                </div>
-            </div>
-            <PlantsNavigation dueCount={careDueCount} />
+            <PlantsPageHeader count={count} careDueCount={careDueCount}>
+                <button className='btn btnAddPlant' type='button' onClick={onAdd} aria-label={isWishlist ? 'Добавить в вишлист' : 'Добавить растение'}><ToolbarIcon name='plus' />Добавить</button>
+            </PlantsPageHeader>
             <div className={`plantsToolbarControls ${isWishlist ? 'plantsToolbarControls--wishlist' : ''}`}>
                 <div className='searchGroup'>
                     <input className='searchInput' type='search' placeholder='Поиск по названию...' aria-label='Поиск растений по названию' value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />

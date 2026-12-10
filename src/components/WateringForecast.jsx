@@ -1,19 +1,35 @@
 import { wateringForecastLabel, pluralizeDays } from '../utils/smartWatering.ts';
 import checkIcon from '../i/icons/check.svg';
-import postponeIcon from '../i/icons/dots-menu.svg';
+import postponeIcon from '../i/icons/clock.svg';
 
-export default function WateringForecast({ forecast, onCheck, onPostpone, isPending }) {
+function cardDeadline(forecast) {
+  if (forecast.state === 'empty') return 'Ещё не поливали';
+  if (forecast.state === 'learning') return `Изучаем интервалы · ${forecast.count}/4`;
+  const days = forecast.daysUntilCheck;
+  if (days < 0) return `Просрочена на ${-days} д.`;
+  if (days === 0) return 'Сегодня';
+  if (days === 1) return 'Завтра';
+  return `Через ${days} ${pluralizeDays(days)}`;
+}
+
+export default function WateringForecast({ forecast, onCheck, onPostpone, isPending, variant }) {
   if (!forecast || forecast.state === 'off') return null;
   const label = wateringForecastLabel(forecast);
-  return <div className={`wateringForecast wateringForecast--${forecast.state}`}>
-    <span>{label}</span>
+  const card = variant === 'card';
+  const title = forecast.overrideReason ? 'Повторная проверка' : 'Проверка грунта';
+  const deadline = card ? cardDeadline(forecast) : label;
+  return <div className={`wateringForecast wateringForecast--${forecast.state}${card ? ' wateringForecast--card' : ''}`}>
+    {card ? <>
+      <span className='wateringForecastTitle'>{title}</span>
+      <strong className='wateringForecastDeadline' title={label || undefined}>{deadline}</strong>
+    </> : <span>{label}</span>}
     {onCheck && <div className='soilCheckActions'>
       <button type='button' aria-label='Проверить грунт' title='Проверить грунт' disabled={isPending} onClick={onCheck}><img src={checkIcon} alt='' /></button>
       <button type='button' aria-label='Отложить проверку' title='Отложить проверку' disabled={isPending} onClick={onPostpone}><img src={postponeIcon} alt='' /></button>
     </div>}
     {forecast.progress !== null && <div className='wateringForecastTrack' role='progressbar'
       aria-label='До расчётной проверки грунта' aria-valuemin={0} aria-valuemax={100}
-      aria-valuenow={Math.round(forecast.progress)} aria-valuetext={label}>
+      aria-valuenow={Math.round(forecast.progress)} aria-valuetext={card ? `${title}: ${deadline}` : label}>
       <span style={{ width: `${forecast.progress}%` }} />
     </div>}
   </div>;

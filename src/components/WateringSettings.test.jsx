@@ -53,9 +53,11 @@ test('soil check can be cancelled without writing, and wet results persist after
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить проверку', exact: true }));
   await waitFor(() => expect(records[0].soilCheckLog).toHaveLength(1));
   expect(records[0].wateringLog).toEqual(plant.wateringLog);
-  expect(screen.getByText('Повторная проверка через 3 дня')).toBeInTheDocument();
+  expect(screen.getByText('Повторная проверка')).toBeInTheDocument();
+  expect(screen.getByText('Через 3 дня')).toBeInTheDocument();
   view.unmount(); renderPage();
-  expect(screen.getByText('Повторная проверка через 3 дня')).toBeInTheDocument();
+  expect(screen.getByText('Повторная проверка')).toBeInTheDocument();
+  expect(screen.getByText('Через 3 дня')).toBeInTheDocument();
   fireEvent.click(screen.getByText('Полив'));
   fireEvent.click(screen.getByText('Проверки грунта (1)'));
   fireEvent.click(screen.getByRole('button', { name: /^Удалить проверку грунта:/ }));

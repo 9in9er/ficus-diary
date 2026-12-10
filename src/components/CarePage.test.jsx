@@ -14,8 +14,8 @@ let mockStore, refresh;
 const fixed = (id, name, interval) => ({ id, name, wateringLog: ['2026-12-01'], wateringSettings: { mode: 'fixed', fixedIntervalDays: interval } });
 function update(id, patch) { mockStore.plants = mockStore.plants.map(plant => plant.id === id ? { ...plant, ...patch } : plant); refresh(); }
 function renderPage() {
-  const view = render(<MemoryRouter><CarePage /></MemoryRouter>);
-  refresh = () => { mockStore.now = new Date(); mockStore.care = buildCareModel(mockStore.plants, mockStore.now); view.rerender(<MemoryRouter><CarePage /></MemoryRouter>); };
+  const view = render(<MemoryRouter initialEntries={['/care']}><CarePage /></MemoryRouter>);
+  refresh = () => { mockStore.now = new Date(); mockStore.care = buildCareModel(mockStore.plants, mockStore.now); view.rerender(<MemoryRouter initialEntries={['/care']}><CarePage /></MemoryRouter>); };
   return view;
 }
 const choose = name => fireEvent.click(screen.getByRole('checkbox', { name: `Выбрать: ${name}` }));
@@ -53,6 +53,32 @@ test('default groups and navigation counter use shared forecasts; all mode inclu
   expect(within(off).getByRole('button', { name: 'Полить' })).toBeEnabled();
   expect(within(off).getByText('Прогнозирование отключено')).toBeInTheDocument();
   expect(within(off).queryByText('Отложить проверку')).not.toBeInTheDocument();
+  expect(within(off).queryByRole('button', { name: 'Отложить', exact: true })).not.toBeInTheDocument();
+  expect(within(off).queryByRole('button', { name: 'Проверить грунт', exact: true })).not.toBeInTheDocument();
+});
+
+test('cards expose one labelled action per operation and preserve the history trigger', () => {
+  renderPage();
+  const row = within(screen.getByRole('listitem', { name: 'Алоказия' }));
+  expect(row.getByRole('button', { name: 'Полить', exact: true })).toHaveTextContent('Полить');
+  expect(row.getByRole('button', { name: 'Проверить грунт', exact: true })).toHaveTextContent('Проверить грунт');
+  expect(row.getByRole('button', { name: 'Отложить', exact: true })).toHaveTextContent('Отложить');
+  expect(row.getByRole('button', { name: 'Статистика ухода', exact: true })).toHaveAttribute('title', 'Статистика ухода');
+  expect(row.queryByLabelText('Действия проверки: Алоказия')).not.toBeInTheDocument();
+  fireEvent.click(row.getByRole('button', { name: /Полив/ }));
+  expect(screen.getByRole('dialog', { name: 'История полива' })).toBeInTheDocument();
+});
+
+test('shared header keeps account navigation and active care section without adding plant actions', () => {
+  const { container } = renderPage();
+  const header = within(container.querySelector('.plantsToolbar'));
+  const account = header.getByRole('link', { name: 'Личный кабинет' });
+  expect(account).toHaveClass('btnAccount');
+  expect(account).toHaveAttribute('href', '/account');
+  expect(account.querySelector('svg')).toBeInTheDocument();
+  expect(header.getByLabelText('Требуют проверки: 2')).toBeInTheDocument();
+  expect(header.getByRole('link', { name: /Уход/ })).toHaveAttribute('aria-current', 'page');
+  expect(header.queryByRole('button', { name: 'Добавить растение' })).not.toBeInTheDocument();
 });
 
 test('select all is limited to visible search results, has an intermediate state and resets on view changes', () => {
@@ -63,6 +89,46 @@ test('select all is limited to visible search results, has an intermediate state
   all(); expect(screen.getByRole('button', { name: 'Полить выбранные (1)' })).toBeEnabled();
   fireEvent.click(screen.getByRole('button', { name: 'Все растения', exact: true }));
   expect(screen.queryByRole('region', { name: 'Массовые действия' })).not.toBeInTheDocument();
+});
+
+test('summary filters share the main mode, intersect search, and reset selection', () => {
+  renderPage(); choose('Алоказия');
+  const filters = within(screen.getByRole('group', { name: 'Быстрые фильтры' }));
+  const today = filters.getByRole('button', { name: 'Сегодня 1' });
+  fireEvent.click(today);
+  expect(today).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Требуют внимания', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  expect(screen.getByRole('listitem', { name: 'Бегония' })).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Массовые действия' })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ало' } });
+  expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+  fireEvent.click(today);
+  expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  fireEvent.click(filters.getByRole('button', { name: 'Просрочено 1' }));
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Все растения', exact: true }));
+  expect(filters.getByRole('button', { name: 'Просрочено 1' })).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.getAllByRole('listitem')).toHaveLength(5);
+});
+
+test('seven-day and watered-today summaries match their counts without changing forecasts', () => {
+  mockStore.plants.push(fixed('later', 'Поздняя проверка', 20),
+    { ...fixed('watered', 'Политое растение', 5), wateringLog: ['2026-12-09'] });
+  mockStore.care = buildCareModel(mockStore.plants, mockStore.now);
+  const original = mockStore.care;
+  renderPage();
+  const filters = within(screen.getByRole('group', { name: 'Быстрые фильтры' }));
+  fireEvent.click(filters.getByRole('button', { name: 'В ближайшие 7 дней 2' }));
+  expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  expect(screen.queryByRole('listitem', { name: 'Поздняя проверка' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Предстоящие', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(filters.getByRole('button', { name: 'Полито сегодня 1' }));
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  expect(screen.getByRole('listitem', { name: 'Политое растение' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Все растения', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(mockStore.care).toBe(original);
 });
 
 test('a newly hidden selected plant is removed from selection', () => {
@@ -80,8 +146,7 @@ test('individual watering updates the row, counters and due membership immediate
 
 test.each(['check', 'postpone'])('reuses the existing %s dialog and applies its result', async kind => {
   renderPage(); const row = screen.getByRole('listitem', { name: 'Алоказия' });
-  fireEvent.click(within(row).getByLabelText('Действия проверки: Алоказия'));
-  fireEvent.click(within(row).getAllByRole('button', { name: kind === 'check' ? 'Проверить грунт' : 'Отложить проверку', exact: true })[0]);
+  fireEvent.click(within(row).getByRole('button', { name: kind === 'check' ? 'Проверить грунт' : 'Отложить', exact: true }));
   const dialog = screen.getByRole('dialog');
   if (kind === 'check') fireEvent.click(within(dialog).getByLabelText('Влажный, поливать рано'));
   fireEvent.click(within(dialog).getByRole('button', { name: kind === 'check' ? 'Сохранить проверку' : 'Отложить проверку', exact: true }));

@@ -55,8 +55,8 @@ function pluralizeDays(value) {
 
 export default function PlantCareHistory({
   plantId, log, title, historyTitle, emptyMessage, icon, iconAlt,
-  actionClassName, listClassName, isTrash, isPending, onAction, onDelete, forecast,
-  soilCheckLog, onDeleteSoilCheck, onCheck, onPostpone,
+  actionClassName, actionLabel, listClassName, isTrash, isPending, onAction, onDelete, forecast,
+  soilCheckLog, onDeleteSoilCheck, onCheck, onPostpone, forecastVariant,
 }) {
   const popupId = useId();
   const anchorRef = useRef(null);
@@ -187,8 +187,9 @@ export default function PlantCareHistory({
   return (
     <div className={`plantCareRow${forecast ? ' plantCareRow--forecast' : ''}`}>
       {!isTrash && (
-        <button className={`btn plantCareAction ${actionClassName}`} type='button' disabled={isPending} aria-label={iconAlt} onClick={onAction}>
+        <button className={`btn plantCareAction ${actionClassName}`} type='button' disabled={isPending} aria-label={iconAlt} title={iconAlt} onClick={onAction}>
           <img src={icon} alt='' />
+          {actionLabel && <span>{actionLabel}</span>}
         </button>
       )}
       <div className='plantCareContent'>
@@ -212,7 +213,7 @@ export default function PlantCareHistory({
           </div>
         )}
       </div>
-      <WateringForecast forecast={forecast} onCheck={onCheck} onPostpone={onPostpone} isPending={isPending} />
+      <WateringForecast forecast={forecast} onCheck={onCheck} onPostpone={onPostpone} isPending={isPending} variant={forecastVariant} />
       {popup}
     </div>
   );
