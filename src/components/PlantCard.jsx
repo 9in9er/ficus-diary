@@ -17,6 +17,7 @@ import iconEmojiShovel from '../i/icons/shovel.svg';
 
 import dotsMenuIcon from '../i/icons/dots-menu.svg';
 import closeIcon from '../i/icons/close.svg';
+import statisticsIcon from '../i/icons/chart-column.svg';
 
 import PlantForm from './PlantForm';
 import PlantPhoto from './PlantPhoto';
@@ -304,7 +305,9 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                 <div className='btnsWrap cardBtns'>
                   {isDotsMenuOpen && (
                     <>
-                      <button className='btn' disabled={isPending} onClick={() => { setIsDotsMenuOpen(false); setStatisticsOpen(true); }}>Статистика ухода</button>
+                      <button className='btn' aria-label='Статистика ухода' title='Статистика ухода' disabled={isPending} onClick={() => { setIsDotsMenuOpen(false); setStatisticsOpen(true); }}>
+                        <span><img src={statisticsIcon} alt='' /></span>
+                      </button>
                       <button
                         className='btn btnEdit'
                         aria-label={sold ? 'Редактировать' : undefined}
