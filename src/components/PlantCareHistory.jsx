@@ -185,6 +185,8 @@ export default function PlantCareHistory({
   );
 
   return (
+    <>
+      {forecastVariant === 'card' && <WateringForecast forecast={forecast} onCheck={onCheck} onPostpone={onPostpone} isPending={isPending} variant={forecastVariant} />}
     <div className={`plantCareRow${forecast ? ' plantCareRow--forecast' : ''}`}>
       {!isTrash && (
         <button className={`btn plantCareAction ${actionClassName}`} type='button' disabled={isPending} aria-label={iconAlt} title={iconAlt} onClick={onAction}>
@@ -213,8 +215,9 @@ export default function PlantCareHistory({
           </div>
         )}
       </div>
-      <WateringForecast forecast={forecast} onCheck={onCheck} onPostpone={onPostpone} isPending={isPending} variant={forecastVariant} />
+      {forecastVariant !== 'card' && <WateringForecast forecast={forecast} onCheck={onCheck} onPostpone={onPostpone} isPending={isPending} variant={forecastVariant} />}
       {popup}
     </div>
+    </>
   );
 }
