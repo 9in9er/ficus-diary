@@ -1,0 +1,40 @@
+name: Isolated MySQL foundation
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0.46
+        env:
+          MYSQL_ROOT_PASSWORD: disposable-ci-only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, curl, fileinfo, gd, mbstring, openssl
+          coverage: none
+          tools: composer:v2
+      - run: composer install --working-dir=php --no-interaction --prefer-dist --no-dev
+      - run: find php/src/Next php/dev -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: php php/tests/sql-integration.php
+        env:
+          FICUS_SQL_TESTS: isolated
+          FICUS_TEST_HOST: 127.0.0.1
+          FICUS_TEST_PORT: '3306'
+          FICUS_TEST_USER: root
+          FICUS_TEST_PASSWORD: disposable-ci-only
