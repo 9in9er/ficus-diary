@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-const METRIKA_ID = process.env.REACT_APP_YANDEX_METRIKA_ID;
+const METRIKA_ID = 108280238;
 
 export default function YandexMetrika() {  
   useEffect(() => {
@@ -21,12 +21,14 @@ export default function YandexMetrika() {
       k.async = 1;
       k.src = r;
       a.parentNode.insertBefore(k, a);
-    })(window, document, "script", "https://mc.yandex.ru/metrika/tag.js", "ym");
+    })(window, document, "script", `https://mc.yandex.ru/metrika/tag.js?id=${METRIKA_ID}`, "ym");
     
 
     window.ym(Number(METRIKA_ID), "init", {
-      webvisor: true,
+      ssr: true,
       clickmap: true,
+      referrer: document.referrer,
+      url: window.location.href,
       accurateTrackBounce: true,
       trackLinks: true,
     });
