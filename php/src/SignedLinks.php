@@ -16,7 +16,9 @@ final class SignedLinks
     {
         $payload = self::b64(json_encode(['purpose' => $purpose, 'exp' => ($this->clock)() + $seconds] + $claims, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
         $signature = self::b64(hash_hmac('sha256', $payload, $this->key, true));
-        return $this->origin.'/api/files?token='.$payload.'.'.$signature;
+        // Keep capabilities on the requesting origin, including the www alias.
+        // The signature binds the operation and object; no Host header is trusted.
+        return '/api/files?token='.$payload.'.'.$signature;
     }
 
     public function verify(mixed $token, string $purpose): array

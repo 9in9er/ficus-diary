@@ -187,6 +187,12 @@ $tests['signed capabilities bind method, key and size and expire'] = function ()
     $key = LocalFiles::prefix('owner', 'p1').'photos/'.LocalFiles::uuid().'.webp';
     $url = $links->issue('read', ['uid' => 'owner', 'plantId' => 'p1', 'key' => $key], 600);
     eq(claims($links, $url, 'read')['key'], $key);
+    eq(parse_url($url, PHP_URL_PATH), '/api/files');
+    eq(parse_url($url, PHP_URL_HOST), null);
+    $uploadKey = LocalFiles::prefix('owner', 'p1').'uploads/'.LocalFiles::uuid().'.webp';
+    $uploadUrl = $links->issue('upload', ['uid' => 'owner', 'plantId' => 'p1', 'key' => $uploadKey, 'size' => 100], 300);
+    eq(parse_url($uploadUrl, PHP_URL_HOST), null);
+    eq(claims($links, $uploadUrl, 'upload')['size'], 100);
     rejects(fn() => claims($links, $url, 'upload'), 403);
     parse_str(parse_url($url, PHP_URL_QUERY), $q);
     rejects(fn() => $links->verify('A'.$q['token'], 'read'), 403);
