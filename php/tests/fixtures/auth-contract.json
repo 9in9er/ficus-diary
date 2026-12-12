@@ -1,0 +1,11 @@
+{
+  "description": "Synthetic HTTP fixtures only; session and one-time values are placeholders supplied by each isolated test.",
+  "bootstrap": {"method": "GET", "path": "/api/v1/auth/session", "dataFields": ["user", "csrfToken", "expiresAt"]},
+  "login": {"method": "POST", "path": "/api/v1/auth/login", "body": {"email": "member@example.invalid", "password": "synthetic long passphrase"}, "dataFields": ["user", "csrfToken"]},
+  "register": {"method": "POST", "path": "/api/v1/auth/register", "body": {"invitationToken": "REPLACE_WITH_TEST_INVITATION", "email": "member@example.invalid", "password": "synthetic long passphrase"}, "status": 202, "data": {"accepted": true}},
+  "forgot": {"method": "POST", "path": "/api/v1/auth/password/forgot", "body": {"email": "member@example.invalid"}, "status": 202, "data": {"accepted": true}},
+  "verify": {"method": "POST", "path": "/api/v1/auth/email/verify", "body": {"token": "REPLACE_WITH_TEST_VERIFICATION"}},
+  "reauth": {"method": "POST", "path": "/api/v1/auth/reauth", "body": {"password": "synthetic long passphrase"}, "dataFields": ["reauthenticated", "csrfToken", "validUntil"]},
+  "activation": {"method": "POST", "path": "/api/v1/auth/activation/finish", "body": {"grant": "REPLACE_WITH_TEST_CLI_GRANT", "emailToken": "REPLACE_WITH_TEST_EMAIL_PROOF", "newPassword": "synthetic new passphrase"}},
+  "error": {"error": {"code": "invalid_credentials", "message": "Request could not be completed"}, "requestId": "REPLACE_WITH_REQUEST_ID"}
+}

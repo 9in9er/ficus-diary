@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Ficus Diary — проверка авторизации</title>
+<h1>Ficus Diary</h1>
+<p>Изолированный тестовый клиент. Используйте только синтетические данные.</p>
+<form id="action-form">
+  <p><label>Email <input id="email" type="email" autocomplete="email"></label></p>
+  <p><label>Новый пароль <input id="password" type="password" minlength="12" autocomplete="new-password"></label></p>
+  <p><label>Разрешение CLI для активации <input id="grant" type="password" autocomplete="off"></label></p>
+  <button type="submit">Продолжить</button>
+</form>
+<p id="status" role="status"></p>
+<script src="/dev/auth-action.js"></script>
+</html>
