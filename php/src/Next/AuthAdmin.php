@@ -72,4 +72,9 @@ final class AuthAdmin
         ] as $table=>$condition)$counts[$table]=$this->db->execute("DELETE FROM $table WHERE $condition LIMIT 1000")->rowCount();
         return $counts;
     }
+    public function plantLimit(string $id,?int $limit):void
+    {
+        if($limit!==null&&($limit<1||$limit>1000000))throw new \InvalidArgumentException('Invalid individual plant limit');
+        Connection::transaction($this->db->pdo,function()use($id,$limit):void{if(!$this->db->user($id,true))throw new HttpError(404,'not_found');$this->db->execute('UPDATE users SET plant_limit_override=? WHERE id=?',[$limit,$id]);});
+    }
 }

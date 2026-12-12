@@ -9,7 +9,7 @@ try {
     foreach(array_slice($argv,2)as $arg){if(!preg_match('/^--([a-z-]+)(?:=(.*))?$/D',$arg,$match))throw new RuntimeException('Invalid option');$options[$match[1]]=$match[2]??true;}
     $required=static function(string $name)use($options):string{if(!isset($options[$name])||!is_string($options[$name])||$options[$name]==='')throw new RuntimeException('Missing option');return $options[$name];};
     $allowed=match($command){'first-admin'=>['email','identity-confirmed'],'invite'=>['email'],'revoke-invite'=>['handle'],
-        'registration'=>['state','limit'],'block','unblock','revoke-sessions'=>['uid'],'activation'=>['uid','email','identity-confirmed','output'],
+        'registration'=>['state','limit'],'plant-quota'=>['uid','limit'],'block','unblock','revoke-sessions'=>['uid'],'activation'=>['uid','email','identity-confirmed','output'],
         'cleanup','mail-work'=>[],default=>throw new RuntimeException('Unknown command')};
     if(array_diff(array_keys($options),$allowed))throw new RuntimeException('Unknown option');
     $config=Config::environment();$security=AuthConfig::environment();$pdo=Connection::open($config);
@@ -27,6 +27,7 @@ try {
             if(isset($options['limit'])&&(!is_string($options['limit'])||!ctype_digit($options['limit'])))throw new RuntimeException('Invalid limit');
             $admin->registration($state==='open',isset($options['limit'])?(int)$options['limit']:null);break;
         case 'block':case 'unblock':$admin->block($required('uid'),$command==='block');break;
+        case 'plant-quota':$limit=$required('limit');if($limit!=='default'&&!ctype_digit($limit))throw new RuntimeException('Invalid quota');$admin->plantLimit($required('uid'),$limit==='default'?null:(int)$limit);break;
         case 'revoke-sessions':$admin->revokeSessions($required('uid'));break;
         case 'activation':
             $directory=realpath(getenv('FICUS_CLI_PRIVATE_DIR')?:'');$public=realpath(getenv('FICUS_PUBLIC_ROOT')?:'');

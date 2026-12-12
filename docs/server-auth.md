@@ -1,5 +1,7 @@
 # SQL server authentication — isolated implementation
 
+The subsequent plant-domain extension uses schema4 and adds domain routes/quotas described in [plant-domain.md](plant-domain.md). The authentication mechanisms and boundaries below remain in force; schema3 refers to the auth migration itself.
+
 The production React frontend, Firebase Auth/Firestore and deployed photo API are unchanged. This API is loaded only by php/next-bootstrap.php through the dedicated loopback development router. No production configuration, data, Rules, deployment routing or DNS was changed. Do not copy php/dev into a public production directory. No Firebase Auth hashes or real accounts are imported.
 
 ## Runtime and configuration

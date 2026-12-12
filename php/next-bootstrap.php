@@ -2,6 +2,7 @@
 declare(strict_types=1);
 use Ficus\Next\{Api,AuthMiddleware,Config,Connection,Migrations,PlantRepository,PlantService,RateLimiter,SessionRepository};
 use Ficus\Next\{AuthApi,AuthConfig,AuthRepository,AuthService,MailQueue,Passwords};
+use Ficus\Next\{CollectionService,DomainApi,DomainConfig,DomainMutations,NoteService,PlantDomainService,SettingsService};
 require __DIR__.'/vendor/autoload.php';
 return static function(Config $config): Api {
     $pdo=Connection::open($config);
@@ -9,6 +10,8 @@ return static function(Config $config): Api {
     (new Migrations($pdo,__DIR__.'/migrations'))->assertCompatible();
     $security=AuthConfig::environment();$sessions=new SessionRepository($pdo,$config,$security);$rates=new RateLimiter($pdo);$db=new AuthRepository($pdo);
     $auth=new AuthService($db,$sessions,new Passwords(),new MailQueue($db,$config,$security),$rates,$config,$security);
+    $policy=DomainConfig::environment();$mutations=new DomainMutations($db,$sessions);$plants=new PlantRepository($pdo);$domain=new PlantDomainService($db,$plants,$mutations,$config,$policy);
+    $domainApi=new DomainApi(new AuthMiddleware($sessions,$config->origin),$sessions,$rates,$security,$domain,new CollectionService($db,$plants,$domain),new NoteService($db,$domain,$mutations,$policy),new SettingsService($db,$mutations),$policy);
     return new Api(new AuthMiddleware($sessions,$config->origin),new PlantService(new PlantRepository($pdo)),$rates,
-        static function(array $entry): void { error_log(json_encode($entry,JSON_THROW_ON_ERROR)); },new AuthApi($auth,$config,$security));
+        static function(array $entry): void { error_log(json_encode($entry,JSON_THROW_ON_ERROR)); },new AuthApi($auth,$config,$security),$domainApi);
 };

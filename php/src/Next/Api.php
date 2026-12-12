@@ -3,7 +3,7 @@ declare(strict_types=1);
 namespace Ficus\Next;
 final class Api
 {
-    public function __construct(private AuthMiddleware $auth,private PlantService $plants,private RateLimiter $rates,private \Closure $logger,private ?AuthApi $authApi=null) {}
+    public function __construct(private AuthMiddleware $auth,private PlantService $plants,private RateLimiter $rates,private \Closure $logger,private ?AuthApi $authApi=null,private ?DomainApi $domainApi=null) {}
     /** Pure HTTP adapter; no superglobal access and no production routing registration. */
     public function handle(string $method,string $path,array $headers,array $cookies,array $query=[],string $body='',string $peer='127.0.0.1'): array
     {
@@ -11,7 +11,10 @@ final class Api
         $responseHeaders=['Content-Type'=>'application/json; charset=utf-8','Cache-Control'=>'no-store','Referrer-Policy'=>'no-referrer','X-Content-Type-Options'=>'nosniff','X-Request-ID'=>$requestId];
         try {
             if (strlen($body)>262144 || strlen($path)>2048) throw new HttpError(413,'request_too_large');
-            if($this->authApi?->handles($path)){
+            if($this->domainApi?->handles($path)){
+                $route='/api/v1/plant-domain';$reply=$this->domainApi->dispatch($method,$path,array_change_key_case($headers,CASE_LOWER),$cookies,$query,$body);
+                $status=$reply['status']??200;$payload=['data'=>$reply['data'],'meta'=>['requestId'=>$requestId]];
+            } elseif($this->authApi?->handles($path)){
                 $route='/api/v1/auth-account';
                 $reply=$this->authApi->dispatch($method,$path,array_change_key_case($headers,CASE_LOWER),$cookies,$body,$peer);
                 if(isset($reply['cookie']))$responseHeaders['Set-Cookie']=$reply['cookie'];
@@ -29,7 +32,7 @@ final class Api
             }
         } catch (HttpError $e) {
             $status=$e->status;$payload=['error'=>['code'=>$e->errorCode,'message'=>'Request could not be completed'],'requestId'=>$requestId];
-            if ($status===429) $responseHeaders['Retry-After']=(string)($e->retryAfter??60);
+            if ($status===429&&$e->retryAfter!==null) $responseHeaders['Retry-After']=(string)$e->retryAfter;
             if ($status===405) $responseHeaders['Allow']='GET';
         } catch (\Throwable) {
             $status=503;$payload=['error'=>['code'=>'service_unavailable','message'=>'Service temporarily unavailable'],'requestId'=>$requestId];

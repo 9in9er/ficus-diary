@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace Ficus\Next;
 final class PlantRepository
 {
+    public const COLUMNS='id,name,description,links,price,price_raw,sale_price,acquired_at,sold_at,deleted_at,created_at,is_wishlisted,hidden,pinned,replanted,watering_settings,watering_check_override,care_state,care_history_version,care_history_revision,photo_key,photo_thumb_key,external_photo_url,revision';
     public function __construct(private \PDO $pdo) {}
     public function create(string $owner, string $id, string $name, ?string $price = null, ?string $acquired = null, array $source = []): void
     {
@@ -40,11 +41,15 @@ final class PlantRepository
         $columns='id,name,description,links,price,price_raw,sale_price,acquired_at,sold_at,deleted_at,created_at,is_wishlisted,hidden,pinned,replanted,watering_settings,watering_check_override,care_state,care_history_version,care_history_revision,photo_key,photo_thumb_key,external_photo_url,revision';
         $q=$this->pdo->prepare('SELECT '.$columns.' FROM plants WHERE user_id=? AND '.$scopes[$state]." AND name LIKE ? ESCAPE '!' ORDER BY ".$sorts[$sort].' LIMIT ? OFFSET ?');
         $q->bindValue(1,$owner);$q->bindValue(2,'%'.str_replace(['!','%','_'],['!!','!%','!_'],$search).'%');$q->bindValue(3,$limit,\PDO::PARAM_INT);$q->bindValue(4,$offset,\PDO::PARAM_INT);$q->execute();$rows=$q->fetchAll();
-        if (!$rows) return [];
+        return $this->hydrate($owner,$rows);
+    }
+    public function hydrate(string $owner,array $rows):array
+    {
+        if(!$rows)return [];
         $ids=array_column($rows,'id');$marks=implode(',',array_fill(0,count($ids),'?'));
-        $notes=$this->pdo->prepare("SELECT * FROM (SELECT plant_id,id,body,created_at,ordinal,COUNT(*) OVER(PARTITION BY plant_id) AS note_count,ROW_NUMBER() OVER(PARTITION BY plant_id ORDER BY created_at DESC,ordinal DESC,id DESC) AS position FROM notes WHERE user_id=? AND plant_id IN ($marks)) ranked WHERE position<=3 ORDER BY created_at DESC,ordinal DESC,id DESC");
+        $notes=$this->pdo->prepare("SELECT * FROM (SELECT plant_id,id,body,created_at,ordinal,revision,COUNT(*) OVER(PARTITION BY plant_id) AS note_count,ROW_NUMBER() OVER(PARTITION BY plant_id ORDER BY created_at DESC,ordinal DESC,id DESC) AS position FROM notes WHERE user_id=? AND plant_id IN ($marks)) ranked WHERE position<=3 ORDER BY created_at DESC,ordinal DESC,id DESC");
         $notes->execute([$owner,...$ids]);$group=[];$counts=[];foreach ($notes->fetchAll() as $n) {
-            $group[$n['plant_id']][]=['id'=>$n['id'],'text'=>$n['body'],'createdAt'=>self::iso($n['created_at'])];
+            $group[$n['plant_id']][]=['id'=>$n['id'],'text'=>$n['body'],'createdAt'=>self::iso($n['created_at']),'revision'=>(int)$n['revision']];
             $counts[$n['plant_id']]=(int)$n['note_count'];
         }
         return array_map(static function(array $p) use($group,$counts): array {
