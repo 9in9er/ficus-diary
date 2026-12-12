@@ -29,12 +29,17 @@ export async function savePlantPhoto(user, { plantId, blob, fields, creating = f
     sessions.set(sessionId, ticket);
   }
   if (!ticket.uploaded) {
-    const response = await fetch(ticket.url, {
-      method: 'PUT', headers: { 'Content-Type': 'image/webp' }, body: blob, credentials: 'omit',
-    });
+    let response;
+    try {
+      response = await fetch(ticket.url, {
+        method: 'PUT', headers: { 'Content-Type': 'image/webp' }, body: blob, credentials: 'omit',
+      });
+    } catch {
+      throw Object.assign(new Error('Не удалось загрузить фото. Проверьте подключение и попробуйте ещё раз.'), { photoError: true });
+    }
     if (!response.ok) {
       sessions.delete(sessionId);
-      throw new Error('Не удалось загрузить фото. Проверьте подключение и попробуйте ещё раз.');
+      throw Object.assign(new Error('Не удалось загрузить фото. Проверьте подключение и попробуйте ещё раз.'), { photoError: true });
     }
     ticket.uploaded = true;
   }

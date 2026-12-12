@@ -54,3 +54,16 @@ test('refuses base64/non-WebP and surfaces safe API errors', async () => {
   fetch.mockResolvedValueOnce(reply({ error: 'Нет доступа к растению.' }, false));
   await expect(photoRequest(user, { action: 'read', plantId: 'other' })).rejects.toMatchObject({ photoError: true, message: 'Нет доступа к растению.' });
 });
+
+test('same-origin PHP capability uploads on either domain and preserves retry after network failure', async () => {
+  const blob = new Blob(['webp'], { type: 'image/webp' });
+  const options = { plantId: 'plant', blob, fields: { name: 'Ficus' }, creating: true };
+  fetch.mockResolvedValueOnce(reply({ uploadId: 'ticket', url: '/api/files?token=example' }))
+    .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  await expect(savePlantPhoto(user, options)).rejects.toMatchObject({ photoError: true, message: expect.stringContaining('Не удалось загрузить фото') });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  fetch.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce(reply({ photoKey: 'key', photoThumbKey: 'thumb' }));
+  await expect(savePlantPhoto(user, options)).resolves.toEqual({ photoKey: 'key', photoThumbKey: 'thumb' });
+  expect(fetch.mock.calls[2][0]).toBe('/api/files?token=example');
+  expect(fetch.mock.calls[2][1].headers).toEqual({ 'Content-Type': 'image/webp' });
+});
