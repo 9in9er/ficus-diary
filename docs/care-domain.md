@@ -1,7 +1,7 @@
-# SQL care operations and dashboard
+# SQL care operations, history, dashboard and statistics
 
 This implementation is isolated and does not switch React or production routing.
-It completes the operations/bulk/dashboard substage, not the entire care migration
+It completes operations/bulk/dashboard and history/statistics substages, not the entire care migration
 or readiness for photo migration.
 Schema remains version 4; migrations 001–004 are unchanged.
 
@@ -39,18 +39,22 @@ Exact same-key retries return the original minimal receipt.
 
 ## History
 
-`GET /api/v1/care/history`: optional plantId/type/from/to, limit 1–100
+`GET /api/v1/care/history`: optional plantId/type/state/period/from/to, limit 1–100
 (default 50), cursor. From inclusive, to exclusive. Default is all history.
-Owner comes exclusively from the session. Deleted events are excluded;
+Owner comes exclusively from the session. Deleted and invalid legacy dates are excluded;
 sold/trash plant history remains readable by its owner. Response contains
 items and nullable cursor. No source envelopes are exposed.
 
-Order is event_day DESC, plant_id DESC, id DESC. Cursor contains that tuple,
-is untrusted and validated, and confers no authority. Keep filters fixed
+Order is event_day DESC, date/instant time key DESC, plant_id DESC, id DESC.
+Date-only entries precede instants in ascending chronological order on a day;
+timestamps on that day sort by UTC occurred_at. Cursor v2 contains that tuple
+and a normalized owner/filter hash, authenticated with a domain-separated HMAC.
+Old unsigned cursors are rejected. Cursor is untrusted and confers no authority. Keep filters fixed
 between requests. On unchanged data pagination has no omissions or duplicates.
 Concurrent inserts ahead of the cursor appear only on refresh; inserts behind
 it can appear on later pages, deleted rows disappear. No frozen snapshot is
-promised. State filtering is not implemented yet.
+promised. Changing owner, filters or effective period invalidates the cursor (422).
+Page size may change. Prefer fixed explicit from/to across a midnight rollover.
 
 ## Mapping and outstanding work
 
@@ -63,12 +67,12 @@ promised. State filtering is not implemented yet.
 | history first/next page | bounded keyset read |
 | buildCareModel / visibleCareGroups | GET /api/v1/care, global counts then mode/search/quick filter and page |
 | executeBulkCare / planBulkCare | POST /api/v1/care/bulk, owner-scoped durable groups of five |
-| careStatistics / financial period summaries | pending |
+| careStatistics / financial period summaries | GET /care/statistics, /plants/{id}/statistics and period-aware /plants/sales-summary |
 | projection audit/rebuild CLI | pending |
 | care write parity fixture generator | generate-care-fixtures.cjs, drift test in test:server |
 
-Statistics, CLI repair and full performance capacity measurements remain separate
-substages. Receipts have no TTL; growth still needs measurement.
+CLI repair and full performance/retention measurements remain separate substages.
+Receipts have no TTL; growth still needs measurement.
 
 ## Bulk care contract
 
@@ -168,3 +172,107 @@ suite compares state and full forecast after every operation, and dashboard
 counts/group ordering. The Node drift test regenerates and compares fixtures.
 Real HTTP and parallel PHP/MySQL scenarios exercise shared security, revision
 fences, same-key replay, group faults, partial resume and projection invariants.
+
+## History and statistics filters
+
+GET `/api/v1/care/statistics` (collection or optional plantId) and
+`/api/v1/plants/{id}/statistics` accept period/from/to/state/type. The alias
+does not accept an additional plantId. GET history accepts the same filters and
+limit/cursor. Query values must be strings; unsupported keys, including owner,
+sort/grouping expressions, are rejected. Type is all (default) or one of the four
+CARE_TYPES. States are all, active (including hidden), visible, hidden (active
+hidden only), sold, wishlist, trash. All state predicates use current plant state,
+not an invented historical state as of the event.
+
+History defaults to all current states and unbounded dates. Plant statistics
+default to all states and 90 days, preserving the existing plant dialog. Collection
+statistics default to visible active plants and 30 days, preserving CareStatistics.
+Explicit state overrides remain owner-scoped. Hidden/sold/trash/wishlist archive
+is retained and available for owned plants; missing and foreign plant IDs both
+return 404. No admin bypass exists.
+
+period=7|30|90|365|all uses saved IANA timezone and ends tomorrow at local calendar
+day (exclusive), as periodBounds. Explicit from/to are inclusive/exclusive date-only
+bounds; one omitted bound uses 1000-01-01 or 9999-12-31. Do not mix period with
+explicit dates. Invalid/reversed/empty periods return 422. All-time is supported
+for both collection and plant; no 365-day cutoff or client confirmation requirement
+is imposed by this server contract. Default history without period includes future
+legacy records; period=all, like the UI period selector, ends at tomorrow.
+
+Statistics returns counts for all four CARE_TYPES, conditions (ready/slightlyMoist/wet),
+uniquePlants, days (sparse day→type counters when daily), intervals ({at,days}),
+average/median/min/max, months ({month,average}), intervalChart ({label,value}),
+intervalsComplete, intervalChartGrouping, activity, activityGrouping, activityFrom,
+from/to/state/timezone/calendar. Intervals are in calendar days; metrics are
+nonmonetary numbers. Empty counts are zero, empty collections are empty arrays/maps,
+and insufficient interval metrics are null, never fabricated zero intervals.
+historyIncomplete counts eligible parents whose care_history_version is not 1;
+historyCoverageComplete is false when this existing UI warning applies. Aggregates
+cover all available archive rows, not unknowable events lost before initialization.
+
+SQL LAG partitions by plant and excludes tombstones and invalid canonical source
+dates before ordering. The prior valid watering before from participates in the
+first in-period interval. Same-day waterings remain counted events but contribute
+no zero-length interval; the last same-day event still becomes the predecessor.
+Counts and activity are period-filtered. Means use total interval days / count;
+median is selected from all individual ordered interval values using window row
+numbers. Monthly averages never stand in for the overall mean or median.
+Forecast algorithms remain separate and continue using bounded operative logs.
+For a plant response, forecast contains ReadOnlyForecast's full derived DTO from
+that parent's bounded state in the same snapshot. Its baseIntervalDays/intervalDays
+and informativeCycles support the existing smart/adapted interval cards. Collection
+forecast is null. Archive statistics never substitute for the forecast algorithm.
+
+The saved event_day is authoritative for history membership, grouping and interval
+calendar differences. It is not rewritten or recomputed after a timezone change.
+Source at strings and stored UTC instants are returned unchanged. This intentionally
+preserves the agreed SQL calendar contract: Firebase eventDay(at) previously
+reinterpreted timestamps in the current viewer zone. TS parity is checked in each
+event's creation zone; timezone-change tests verify the SQL persisted-day contract
+separately. Date-only values never shift. MySQL timezone tables are not required.
+
+Statistics queries share one REPEATABLE READ, READ ONLY consistent snapshot.
+Concurrent care writes do not acquire any statistics write locks. The next request
+sees newly committed data; separate requests/pages do not share a frozen snapshot.
+History pages also use a read-only snapshot for their parent/filter check and read.
+
+## Response and execution budgets
+
+FICUS_STATISTICS_BUDGET_MS defaults to 5000 (1–60000); it limits total read processing
+and the remaining time is passed to each SELECT via MySQL MAX_EXECUTION_TIME.
+MySQL interruption and overall deadline expiry return 503 statistics_budget_exceeded.
+FICUS_STATISTICS_POINTS defaults to 2000 (1–5000). A dense interval series uses
+monthly averages in intervalChart with intervalsComplete=false and intervals=[];
+all aggregate metrics still cover every individual interval. Otherwise the event
+series is complete. months is always the exact monthly interval average.
+
+Activity uses daily/monthly/yearly buckets according to the chart window and point
+budget. For all-time, activityFrom starts at the first event rather than year 1000.
+Missing buckets mean zero events and can be filled from activityFrom/to by the
+adapter. Missing interval months mean no interval data, not zero. Each series is
+bounded; a series still exceeding its budget returns 503 statistics_response_budget,
+never truncated totals. Both errors advise a smaller period. There are no permanent
+aggregates, queues or caches. History page limit is 1–100 and payload is restricted
+to bounded condition/wateringAt/until fields, with nullable wateringAt preserved.
+
+## Statistics mapping and validation
+
+| Existing source | SQL/API rule | Validation |
+|---|---|---|
+| CareStatistics activeIds | visible active default; plant dialog all states | TS state matrix |
+| careStatistics counts/conditions/uniquePlants | SQL SUM/COUNT/DISTINCT over complete selected set | TS fixtures, HTTP |
+| careStatistics intervals | LAG per plant, prior boundary event, positive calendar differences | TS same-day/boundary/DST cases |
+| average/min/max/median | full SQL population, exact sum/count finishing | TS fixtures and chart compression checks |
+| interval and monthly charts | complete bounded events or explicit monthly series | TS month means and full-metric equality |
+| Activity heatmap | sparse complete calendar bucket counts, zero fill by adapter | TS days and long-range grouping |
+| loadHistoryPage/History | authenticated keyset, state/type/calendar filters | TS ordered pages, signed cursor HTTP |
+| salesSummary/readPrice | shared FinancialStatistics, decimal strings, period predicates | TS finance fixtures and exact cents |
+
+generate-statistics-fixtures.cjs loads unchanged careHistory/soilChecks/plantSales
+references through the existing fixture loader. Drift tests cover 3 zones, 99
+statistics cases, 84 history cases, finance, leap dates, DST, midnight/month/year
+boundaries, missing/zero/legacy prices, invalid source dates and tombstones.
+Concurrent second-connection insertion verifies counts and charts use one snapshot.
+Basic 14,600-event SQL measurements and actual EXPLAIN ANALYZE queries are included
+in the isolated integration suite. Full 100/500/1000 × 1/3/5-year matrix and
+projection audit/rebuild CLI remain stage 5Г.

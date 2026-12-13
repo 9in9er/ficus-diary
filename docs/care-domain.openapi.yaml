@@ -1,8 +1,50 @@
 openapi: 3.1.0
 info:
-  title: Isolated SQL care operations and dashboard
-  version: 0.2.0
+  title: Isolated SQL care operations, history and statistics
+  version: 0.3.0
 paths:
+  /api/v1/care/statistics:
+    get:
+      security: [{session: []}]
+      parameters:
+        - {in: query, name: plantId, schema: {type: string}}
+        - {$ref: '#/components/parameters/State'}
+        - {$ref: '#/components/parameters/Type'}
+        - {$ref: '#/components/parameters/Period'}
+        - {$ref: '#/components/parameters/From'}
+        - {$ref: '#/components/parameters/To'}
+      responses:
+        '200':
+          description: Snapshot-consistent complete SQL aggregates, bounded chart series; collection defaults visible/30 days, owned plant defaults all states/90 days
+          content:
+            application/json:
+              schema: {type: object, properties: {data: {$ref: '#/components/schemas/Statistics'}, meta: {type: object}}}
+        '401': {description: Missing, expired or blocked session}
+        '404': {description: Plant missing or unavailable to owner}
+        '422': {description: Invalid filters or dates}
+        '429': {description: Read rate limit}
+        '503': {description: statistics_budget_exceeded or statistics_response_budget; no partial totals returned}
+  /api/v1/plants/{id}/statistics:
+    get:
+      security: [{session: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/State'}
+        - {$ref: '#/components/parameters/Type'}
+        - {$ref: '#/components/parameters/Period'}
+        - {$ref: '#/components/parameters/From'}
+        - {$ref: '#/components/parameters/To'}
+      responses:
+        '200':
+          description: Owned plant statistics including all retained states; no additional plantId query accepted
+          content:
+            application/json:
+              schema: {type: object, properties: {data: {$ref: '#/components/schemas/Statistics'}, meta: {type: object}}}
+        '401': {description: Session unavailable}
+        '404': {description: Missing or foreign plant}
+        '422': {description: Invalid parameters}
+        '429': {description: Read rate limit}
+        '503': {description: Explicit execution or response budget exceeded}
   /api/v1/care:
     get:
       security: [{session: []}]
@@ -132,18 +174,56 @@ paths:
       security: [{session: []}]
       parameters:
         - {in: query, name: plantId, schema: {type: string}}
-        - {in: query, name: type, schema: {enum: [watering, fertilizing, soilCheck, checkPostponed]}}
+        - {$ref: '#/components/parameters/State'}
+        - {$ref: '#/components/parameters/Type'}
+        - {$ref: '#/components/parameters/Period'}
         - {in: query, name: from, schema: {type: string, format: date}}
         - {in: query, name: to, schema: {type: string, format: date}}
         - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
-        - {in: query, name: cursor, schema: {type: string}}
+        - {in: query, name: cursor, schema: {type: string, maxLength: 2048}, description: Signed opaque v2 cursor bound to owner and normalized filters; page size may change}
       responses:
-        '200': {description: Owner-scoped nondeleted items and nullable keyset cursor in data envelope}
+        '200': {description: Owner-scoped valid nondeleted items and nullable signed keyset cursor; saved event_day is authoritative, no frozen snapshot between pages}
         '401': {description: Missing or expired session}
         '422': {description: Invalid filters or cursor}
         '429': {description: Rate limit}
+        '404': {description: Missing or foreign plant}
+        '503': {description: Read execution budget exceeded}
 components:
+  parameters:
+    State: {in: query, name: state, schema: {enum: [all, active, visible, hidden, sold, wishlist, trash]}, description: Current parent state; default all for history/plant statistics, visible for collection statistics}
+    Type: {in: query, name: type, schema: {enum: [all, watering, fertilizing, soilCheck, checkPostponed], default: all}}
+    Period: {in: query, name: period, schema: {enum: ['7', '30', '90', '365', all]}, description: Incompatible with from/to. All-time ends tomorrow; no one-year cutoff}
+    From: {in: query, name: from, schema: {type: string, format: date}, description: Inclusive persisted calendar day}
+    To: {in: query, name: to, schema: {type: string, format: date}, description: Exclusive persisted calendar day}
   schemas:
+    Statistics:
+      type: object
+      required: [counts, days, conditions, uniquePlants, average, median, min, max, intervals, months, intervalChart, activity, from, to, historyCoverageComplete]
+      properties:
+        counts: {type: object, additionalProperties: {type: integer, minimum: 0}}
+        days: {type: object, additionalProperties: {type: object}, description: Sparse complete daily activity when activityGrouping is day; otherwise use activity}
+        conditions: {type: object, properties: {ready: {type: integer}, slightlyMoist: {type: integer}, wet: {type: integer}}}
+        uniquePlants: {type: integer}
+        average: {type: [number, 'null'], description: Sum of all positive calendar intervals divided by interval count}
+        median: {type: [number, 'null'], description: Median of all individual positive intervals}
+        min: {type: [number, 'null']}
+        max: {type: [number, 'null']}
+        intervals: {type: array, items: {type: object, properties: {at: {type: string}, days: {type: integer}}}}
+        intervalsComplete: {type: boolean, description: False means use aggregated intervalChart; scalar aggregates remain complete}
+        intervalChart: {type: array, items: {type: object, properties: {label: {type: string}, value: {type: number}}}}
+        intervalChartGrouping: {enum: [event, month]}
+        months: {type: array, items: {type: object, properties: {month: {type: string}, average: {type: number}}}}
+        activity: {type: array, items: {type: object}, description: Bucket and all four event-type counts; missing buckets are zero}
+        activityGrouping: {enum: [day, month, year]}
+        activityFrom: {type: string, format: date}
+        historyIncomplete: {type: integer, minimum: 0, description: Eligible parents whose care archive is not initialized to version 1}
+        historyCoverageComplete: {type: boolean, description: Does not promise recovery of historical events lost before archive initialization}
+        forecast: {type: [object, 'null'], description: Same-snapshot full ReadOnlyForecast for a single plant, including smart/adapted interval metadata; null for collection}
+        from: {type: string, format: date}
+        to: {type: string, format: date}
+        state: {type: string}
+        timezone: {type: string}
+        calendar: {const: persisted-event-day}
     BulkSkip:
       type: object
       required: [id, reason]

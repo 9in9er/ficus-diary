@@ -34,12 +34,12 @@ $before=$repo->get('domain_owner','care_probe');
 try{rejects(fn()=>$send(['kind'=>'fertilize','at'=>'2026-03-04']),'receipt fault rolls transaction back');}finally{$db->execute('DROP TRIGGER care_receipt_failure');}
 check($repo->get('domain_owner','care_probe')===$before,'receipt failure preserves parent projection and revision');
 check(!$db->execute('SELECT id FROM care_events WHERE plant_id=? AND source_at=?',['care_probe','2026-03-04'])->fetchColumn(),'receipt failure rolls archive back');
-$history=new \Ficus\Next\CareHistory($db);$seen=[];$cursor=null;
+$history=new \Ficus\Next\CareHistory($db,$security);$seen=[];$cursor=null;
 do{
     $query=['plantId'=>'care_probe','limit'=>'3'];if($cursor!==null)$query['cursor']=$cursor;
     $page=$history->page('domain_owner',$query);foreach($page['items']as $event){check(!isset($seen[$event['id']]),'history keyset has no duplicates');$seen[$event['id']]=true;}
     $cursor=$page['cursor'];
 }while($cursor!==null);
 check(count($seen)===(int)$db->execute('SELECT COUNT(*) FROM care_events WHERE plant_id=? AND deleted=0',['care_probe'])->fetchColumn(),'history keyset covers entire nondeleted archive');
-check($history->page('domain_other',['plantId'=>'care_probe'])['items']===[],'history scoped to session owner');
+rejects(fn()=>$history->page('domain_other',['plantId'=>'care_probe']),'history scoped to session owner',404);
 rejects(fn()=>$history->page('domain_owner',['cursor'=>'invalid']),'malformed history cursor rejected',422);

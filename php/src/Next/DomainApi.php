@@ -3,19 +3,21 @@ declare(strict_types=1);
 namespace Ficus\Next;
 final class DomainApi
 {
-    public function __construct(private AuthMiddleware $auth,private SessionRepository $sessions,private RateLimiter $rates,private AuthConfig $security,private PlantDomainService $plants,private CollectionService $collection,private NoteService $notes,private SettingsService $settings,private ?DomainConfig $policy=null,private ?CareService $care=null,private ?CareHistory $history=null,private ?BulkCare $bulk=null,private ?CareDashboard $dashboard=null) {}
-    public function handles(string $path):bool{return in_array($path,['/api/v1/care','/api/v1/care/bulk','/api/v1/care/history'],true)||$path==='/api/v1/settings'||str_starts_with($path,'/api/v1/plants');}
+    public function __construct(private AuthMiddleware $auth,private SessionRepository $sessions,private RateLimiter $rates,private AuthConfig $security,private PlantDomainService $plants,private CollectionService $collection,private NoteService $notes,private SettingsService $settings,private ?DomainConfig $policy=null,private ?CareService $care=null,private ?CareHistory $history=null,private ?BulkCare $bulk=null,private ?CareDashboard $dashboard=null,private ?CareStatistics $statistics=null,private ?FinancialStatistics $financial=null) {}
+    public function handles(string $path):bool{return in_array($path,['/api/v1/care','/api/v1/care/bulk','/api/v1/care/history','/api/v1/care/statistics'],true)||$path==='/api/v1/settings'||str_starts_with($path,'/api/v1/plants');}
     public function dispatch(string $method,string $path,array $headers,array $cookies,array $query,string $body):array
     {
         $user=$this->auth->authorize($method,$headers,$cookies);$owner=$user['id'];$sid=$cookies[SessionRepository::COOKIE];
         $read=$method==='GET';$this->rates->consume($this->security->bucket(($read?'domain-read:':'domain-write:').$owner),$read?($this->policy?->readPerMinute??120):($this->policy?->writePerMinute??60),60);
         if($read){
             if($body!=='')throw new HttpError(400,'unexpected_body');
+            if($path==='/api/v1/care/statistics'&&$this->statistics)return ['data'=>$this->statistics->get($owner,$query)];
+            if($this->statistics&&preg_match('~^/api/v1/plants/([A-Za-z0-9_-]{1,128})/statistics$~D',$path,$m)){if(isset($query['plantId']))throw new HttpError(422,'invalid_query');return ['data'=>$this->statistics->get($owner,[...$query,'plantId'=>$m[1]])];}
             if($path==='/api/v1/care'&&$this->dashboard)return ['data'=>$this->dashboard->get($owner,$query)];
             if($path==='/api/v1/care/history'&&$this->history)return ['data'=>$this->history->page($owner,$query)];
             if($path==='/api/v1/plants')return ['data'=>$this->collection->list($owner,$query)];
             if($path==='/api/v1/plants/quota'){PlantFields::keys($query,[]);return ['data'=>$this->plants->usage($owner)];}
-            if($path==='/api/v1/plants/sales-summary'){PlantFields::keys($query,[]);return ['data'=>$this->plants->sales($owner)];}
+            if($path==='/api/v1/plants/sales-summary'){if($this->financial)return ['data'=>$this->financial->get($owner,$query)];PlantFields::keys($query,[]);return ['data'=>$this->plants->sales($owner)];}
             if($path==='/api/v1/settings'){PlantFields::keys($query,[]);$data=$this->settings->get($owner);$data['preferences']=(object)$data['preferences'];return ['data'=>$data];}
             if(preg_match('~^/api/v1/plants/([A-Za-z0-9_-]{1,128})(/notes)?$~D',$path,$m)){
                 if(empty($m[2])){PlantFields::keys($query,[]);return ['data'=>$this->plants->get($owner,$m[1])];}

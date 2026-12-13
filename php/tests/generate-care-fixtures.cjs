@@ -2,7 +2,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=r
 const cache=new Map();
 function load(name){
   name=name.replace('./','').replace(/\.ts$/,'');
-  if(!['smartWatering','soilChecks','careDashboard','careHistory'].includes(name))throw Error('Unexpected module');
+  if(!['smartWatering','soilChecks','careDashboard','careHistory','plantSales'].includes(name))throw Error('Unexpected module');
   if(cache.has(name))return cache.get(name);
   const file=path.join(__dirname,'../../src/utils',name+(['smartWatering','soilChecks'].includes(name)?'.ts':'.js'));
   const module={exports:{}};vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{module,exports:module.exports,require:load,Date,Map,Set,Number,Math});cache.set(name,module.exports);return module.exports;
@@ -47,7 +47,7 @@ function generate(){
  }
  if(old===undefined)delete process.env.TZ;else process.env.TZ=old;return JSON.parse(JSON.stringify(fixtures));
 }
-module.exports={generate};
+module.exports={generate,load};
 if(require.main===module){
  const encoded=generate().map(({zone,settings,steps,dashboard})=>`{"zone":${JSON.stringify(zone)},"settings":${JSON.stringify(settings)},"steps":[\n${steps.map(s=>JSON.stringify(s)).join(',\n')}\n],"dashboard":${JSON.stringify(dashboard)}}`);
  fs.writeFileSync(path.join(__dirname,'fixtures/care-write.json'),'[\n'+encoded.join(',\n')+'\n]\n');

@@ -28,5 +28,6 @@ try{
     $db->execute("UPDATE users SET status='active' WHERE id='domain_owner'");check(httpAuth($port,'GET',$httpPath,[],Tokens::generate())['status']===401,'HTTP nonexistent session rejected');
     $settings=httpAuth($port,'GET','/api/v1/settings',[],$sid);check($settings['status']===200&&$settings['body']['data']['timezone']==='Europe/Moscow','HTTP settings are account scoped');
     require __DIR__.'/care-http.php';
+    require __DIR__.'/statistics-http.php';
     $logs=file_get_contents($log);check(!str_contains($logs,$sid)&&!str_contains($logs,$csrf)&&!str_contains($logs,'never execute'),'domain HTTP logs omit cookie CSRF and note content');
 }finally{$db->execute("UPDATE users SET status='active' WHERE id='domain_owner'");proc_terminate($child);proc_close($child);unlink($log);}

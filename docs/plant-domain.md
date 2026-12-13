@@ -73,4 +73,45 @@ Domain rate limits default120 reads/min and60 writes/min per user, configured wi
 
 Run php php/tests/sql-integration.php on the same isolated loopback MySQL setup. It includes all previous auth/foundation checks, API/HTTP plant tests, real child-process quota/create/note/sale races, real SQL retry faults, migration replay/dirty state, note legacy preservation and100/500/1000-row collection measurements. The latter prints only synthetic sizes/query counts/timings; these are not REG.RU capacity claims. Existing frontend/Node/PHP/Rules/build/audit/Gitleaks checks remain required.
 
-Remaining stages: complete care writes with archive/projection atomicity, statistics over all history, file upload/replace/lifecycle and account deletion, then isolated React integration and migration rehearsals. Actual REG.RU DB/collations/extensions/limits and backup/restore remain release gates. No current work authorizes production changes, real migration/freeze/copy, sending real mail, push, merge or deployment.
+Remaining stages: care projection audit/rebuild CLI and full load/retention validation (5Г), file upload/replace/lifecycle and account deletion, then isolated React integration and migration rehearsals. Actual REG.RU DB/collations/extensions/limits and backup/restore remain release gates. No current work authorizes production changes, real migration/freeze/copy, sending real mail, push, merge or deployment.
+
+## Period-aware financial summary
+
+GET `/api/v1/plants/sales-summary` reuses FinancialStatistics and the existing SQL
+DECIMAL(15,2) price projections. PlantDomainService.sales returns the original
+five-field projection from that same reader; there is one financial implementation.
+No money is converted to floating point. Legacy display price_raw is preserved
+and never reparsed differently by summary queries; the existing validated numeric
+projection is used. Wishlist prices are excluded, even when a numeric projection
+exists. Zero is known, null is unknown.
+
+Parameters: period=7|30|90|365|all, or from/to inclusive/exclusive calendar dates.
+Do not combine period with explicit dates. No parameters retains the existing
+unbounded all-sales behavior. period=all ends tomorrow in the saved IANA zone,
+matching periodBounds. Explicit ranges filter sales by sold_at and acquisitions
+by acquired_at, independently. Date-only acquisition/sale dates never shift with
+timezone. Hidden plants are included; wishlist and trash are excluded. Cancelled
+sales are excluded from sales while their acquisitions remain.
+
+Original fields remain: count, revenue, purchase, difference, incomplete (number
+of sold plants lacking purchase price, equivalent to TS incomplete boolean >0).
+revenue includes known sale prices, purchase sums known purchase prices of those
+sold plants, difference sums sale minus purchase only for known purchase prices.
+For legacy missing sale prices the TS salesSummary convention contributes zero
+to that arithmetic; missingSalePrice and incompleteData explicitly flag the gap.
+This corrects the former SQL NULL subtraction mismatch for such legacy records.
+Difference is not net profit and does not include other expenses.
+
+Additional fields: acquiredCount, acquisitionCost, missingAcquisitionPrice,
+missingAcquisitionDate, missingSalePrice, incompleteData, from/to. Acquisition
+totals use all eligible acquired plants, including those subsequently sold.
+Undated acquisitions are included for no-query/all-time; explicit periods cannot
+assign them to a date. missingAcquisitionDate always reports that unallocated
+eligible population so period results can disclose incomplete date coverage.
+An empty acquisition set costs '0.00'; a nonempty set with no known prices has
+null acquisitionCost. A partly known sum includes only known values and is flagged
+incomplete. Monetary sums remain decimal strings, including negative difference.
+
+All queries in one response share a nonlocking read-only consistent snapshot and
+the statistics execution budget documented in care-domain.md. No finance caches,
+aggregate tables, extra financial KPIs or frontend integration are introduced.

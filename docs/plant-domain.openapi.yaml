@@ -85,7 +85,15 @@ paths:
   /plants/quota:
     get: {responses: {'200': {description: 'Envelope data: used (all states), active, effective limit'}}}
   /plants/sales-summary:
-    get: {responses: {'200': {description: 'Envelope data: count, DECIMAL string revenue/purchase/difference, incomplete'}}}
+    get:
+      parameters:
+        - {in: query, name: period, schema: {enum: ['7', '30', '90', '365', all]}}
+        - {in: query, name: from, schema: {type: string, format: date}}
+        - {in: query, name: to, schema: {type: string, format: date}}
+      responses:
+        '200': {description: 'Snapshot envelope data: count, exact DECIMAL strings revenue/purchase/difference, incomplete count, missingSalePrice, acquiredCount, nullable acquisitionCost, missingAcquisitionPrice, missingAcquisitionDate, incompleteData, from/to. No period means all retained sales; see plant-domain.md.'}
+        '422': {description: Invalid or incompatible period parameters}
+        '503': {description: Statistics execution budget exceeded; no partial totals}
   /settings:
     get: {responses: {'200': {description: 'Envelope data: timezone, preferences object, revision'}}}
     patch:

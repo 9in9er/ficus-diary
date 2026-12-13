@@ -32,6 +32,7 @@ final class Api
             }
         } catch (HttpError $e) {
             $status=$e->status;$payload=['error'=>['code'=>$e->errorCode,'message'=>'Request could not be completed'],'requestId'=>$requestId];
+            if(in_array($e->errorCode,['statistics_budget_exceeded','statistics_response_budget'],true))$payload['error']['message']='Statistics limit reached. Select a smaller period and retry.';
             if ($status===429&&$e->retryAfter!==null) $responseHeaders['Retry-After']=(string)$e->retryAfter;
             if ($status===405) $responseHeaders['Allow']='GET';
         } catch (\Throwable) {

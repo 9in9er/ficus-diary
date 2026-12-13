@@ -82,7 +82,7 @@ final class PlantDomainService
     }
     public function sales(string $owner):array
     {
-        $r=$this->db->execute('SELECT COUNT(*) AS count,COALESCE(SUM(sale_price),0.00) AS revenue,COALESCE(SUM(price),0.00) AS purchase,COALESCE(SUM(IF(price IS NOT NULL,sale_price-price,0.00)),0.00) AS difference,COALESCE(SUM(price IS NULL),0) AS incomplete FROM plants WHERE user_id=? AND sold_at IS NOT NULL AND deleted_at IS NULL AND is_wishlisted=0',[$owner])->fetch();
-        return ['count'=>(int)$r['count'],'revenue'=>$r['revenue'],'purchase'=>$r['purchase'],'difference'=>$r['difference'],'incomplete'=>(int)$r['incomplete']];
+        $result=(new FinancialStatistics($this->db,StatisticsRead::environment($this->db)))->get($owner,[]);
+        return array_intersect_key($result,array_flip(['count','revenue','purchase','difference','incomplete']));
     }
 }
