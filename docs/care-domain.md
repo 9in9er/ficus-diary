@@ -1,7 +1,8 @@
-# SQL care foundation (incomplete stage)
+# SQL care operations and dashboard
 
 This implementation is isolated and does not switch React or production routing.
-It is a subset of the requested care migration, not readiness for photo migration.
+It completes the operations/bulk/dashboard substage, not the entire care migration
+or readiness for photo migration.
 Schema remains version 4; migrations 001–004 are unchanged.
 
 ## Commands
@@ -58,15 +59,112 @@ promised. State filtering is not implemented yet.
 | mutateCare water/fertilize | care command + durable receipt |
 | soilActionPatch check/postpone | cycle fence, local calendar delay, atomic ready+water |
 | delete watering/fertilizer/soil | tombstone + bounded archive replenishment |
-| smartWatering/soil forecast | existing unchanged ReadOnlyForecast, 96 fixtures |
+| smartWatering/soil forecast | shared ReadOnlyForecast, 96 deadline fixtures; opt-in full DTO metadata |
 | history first/next page | bounded keyset read |
-| buildCareModel / visibleCareGroups | pending |
-| executeBulkCare / planBulkCare | pending |
+| buildCareModel / visibleCareGroups | GET /api/v1/care, global counts then mode/search/quick filter and page |
+| executeBulkCare / planBulkCare | POST /api/v1/care/bulk, owner-scoped durable groups of five |
 | careStatistics / financial period summaries | pending |
 | projection audit/rebuild CLI | pending |
-| care write parity fixture generator | pending |
+| care write parity fixture generator | generate-care-fixtures.cjs, drift test in test:server |
 
-No statistics, bulk group transactions, CLI repair, performance capacity claim,
-or complete-stage approval is implied. Receipts have no TTL; growth still needs
-measurement. Full HTTP care tests, concurrency tests and performance scenarios
-remain required before treating the requested stage as complete.
+Statistics, CLI repair and full performance capacity measurements remain separate
+substages. Receipts have no TTL; growth still needs measurement.
+
+## Bulk care contract
+
+`POST /api/v1/care/bulk` uses the same session/CSRF/Origin/rate-limit adapter.
+The body operationId is the durable idempotency key (16–128 ASCII letters,
+digits, dot, colon, underscore, hyphen). It is required even if an HTTP
+Idempotency-Key header is sent. No client owner ID or status is accepted.
+
+Body: operationId, ids (1–1000 entries before deduplication), kind
+(`water` or `postpone`), at (canonical UTC milliseconds), optional days
+(1/2/3/5, required for postpone), cycles (map of ID to nullable watering date),
+maxGroups (execution budget 1–200, default 200). Keep at and cycles from the
+original confirmation when retrying. Do not generate a new operationId on retry.
+The maxGroups transport budget may change; all other original parameters are
+hashed by DomainMutations and immutable under that operationId. Keep the
+original request locally to resume; the server stores hashes and minimal results,
+not plant names, full request bodies or histories.
+
+IDs are deduplicated preserving caller order, then partitioned into groups of
+five. Locks within each group use sorted IDs. Each group has one transaction
+and receipt, using the existing owner/session lock and bounded deadlock retries.
+Internal CareService.apply participates in that transaction; it never begins a
+nested transaction. Each group resolves the current session again. Successfully
+committed and skipped results persist even if the response is lost.
+
+Response data: succeeded (IDs), skipped (objects with id/reason), failed (IDs
+from the failed group onward), groups (index and durable succeeded/skipped),
+complete (boolean), optional pending (remaining IDs after maxGroups budget),
+optional error (safe code for interrupted groups). This is cumulative progress
+for the supplied operation. Use maxGroups=1 and repeat the same request to
+update progress after each commit. Stop on error; retry transient failures with
+the original parameters after resolving the cause. Successful prior groups are
+replayed, then processing resumes. Group errors return partial progress in the
+normal data envelope; failures before operation admission use standard errors.
+
+Skip reasons mirror planBulkCare: unavailable (hidden/sold/trash/wishlist,
+missing or foreign), changed (newer care/override or changed supplied cycle),
+unsupported (off/unplanned forecast on postpone), later (already scheduled
+later than the proposed delay). Missing and foreign IDs are indistinguishable.
+Existing type/time archive records, including tombstones, are treated as already
+processed, without revival. Future request times are rejected. No frequency
+limit is added. A future care schema causes group rollback and stops further
+groups. State and settings are read freshly in every group.
+
+Admission allows at most 16 unfinished operations created in the last seven
+days per owner. The first receipt fixes a seven-day continuation deadline.
+After expiration, already committed group receipts remain replayable but new
+groups return bulk_expired. Expired operations release admission capacity and
+are terminal for new writes. Completed operations remain replayable indefinitely.
+Manifest hashes, completion and group receipts are retained; no TTL or automatic
+deletion weakens replay guarantees. There are no background queues or workers.
+The 1000-ID limit bounds one operation, not a user's total collection: larger
+collections can be processed using multiple distinct operations.
+
+## Dashboard contract
+
+`GET /api/v1/care` query: mode=attention|all|upcoming (default attention),
+filter=overdue|today|upcoming|wateredToday (optional), search, limit=1..100
+(default 50), offset=0..100000. All dates use the saved IANA timezone; response
+includes timezone and server asOf. Client-provided forecasts/asOf/owner are not
+accepted. UTC timestamps remain timestamps; date-only entries remain local dates.
+
+Counts are always global over active plants: overdue, today, upcoming (1–7 days),
+wateredToday, attention, total. Hidden plants contribute to wateredToday, as in
+buildCareModel, but not task groups. Sold/trash/wishlist are excluded. Search and
+quick filters do not change these counters. groups contains filtered counts by
+selected group; total is filtered global result count before paging. Upcoming
+mode includes all future tasks; upcoming quick filter limits them to seven days.
+
+Items follow overdue/today/upcoming/unplanned group order as selected by mode.
+Within a group they sort by daysUntilCheck (null last), Russian name and stable
+ID tie-break. Global search is trimmed Unicode case-insensitive substring search.
+Pagination applies after grouping/filtering/sorting. Concurrent writes require
+refresh; offset pages are not a frozen collection snapshot.
+
+Each item contains group, id, name, photoThumbKey/photoKey/photo, bounded
+watering/fertilizing/soil journals, wateringAt (cycle), settings, override,
+plant/care revisions, full derived forecast, nextCheck calendar day, wateredToday,
+and action flags water/fertilize/check/bulkPostpone. Full forecast supplies the
+existing state/count/lastWatering/elapsedDays/intervals/min/max/intervalDays,
+nextCheck UTC instant at local midnight, daysUntilCheck/progress/mode and optional
+soil adaptation/override metadata. An adapter may reconstruct Date objects for
+existing render functions; strings are JSON data. Logs preserve original event
+date strings. Statistics and full history are fetched through separate contracts.
+
+There are exactly two dashboard SELECTs independent of page size (timezone,
+compact active collection). No archive, notes or source envelopes are read.
+Collection forecast evaluation remains O(collection) in PHP and is not persisted.
+
+## Verification
+
+generate-care-fixtures.cjs loads the unchanged pure TS/JS functions. It covers
+UTC/Moscow/Los_Angeles, DST boundary dates, smart/fixed/off, multiple waterings
+on one day, 8/32 projection caps, soil conditions, ready with/without water,
+1/2/3/5 postponement, deletion/backfill and override clearing. The SQL integration
+suite compares state and full forecast after every operation, and dashboard
+counts/group ordering. The Node drift test regenerates and compares fixtures.
+Real HTTP and parallel PHP/MySQL scenarios exercise shared security, revision
+fences, same-key replay, group faults, partial resume and projection invariants.

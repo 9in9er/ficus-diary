@@ -5,19 +5,27 @@ namespace Ficus\Next;
 /** Archive mutations share the existing owner lock, session fence and durable receipts. */
 final class CareService
 {
-    public function __construct(private AuthRepository $db, private PlantRepository $plants, private DomainMutations $mutations) {}
+    public function __construct(private AuthRepository $db, private PlantRepository $plants, private DomainMutations $mutations, private ?\Closure $clock=null) {}
 
     public function mutate(string $sid,string $route,string $key,string $plant,array $input,?int $revision):array
     {
         PlantFields::keys($input,['kind','at','wateringAt','condition','days','water','eventId','eventRevision']);
         return $this->mutations->run($sid,$route,$key,$input,$revision,function(string $owner)use($plant,$input,$revision):array{
+            return $this->apply($owner,$plant,$input,$revision);
+        });
+    }
+
+    /** Internal transaction participant, also used by atomic five-plant groups. */
+    public function apply(string $owner,string $plant,array $input,?int $revision):array
+    {
+            if(!$this->db->pdo->inTransaction())throw new \LogicException('Care write requires transaction');
             $p=$this->plants->get($owner,Validation::id($plant),true);
             if(!$p)throw new HttpError(404,'not_found');
             if($revision===null||(int)$p['revision']!==$revision)throw new HttpError(409,'revision_conflict');
             if($p['deleted_at']!==null||$p['sold_at']!==null||$p['is_wishlisted'])throw new HttpError(409,'care_unavailable');
             if((int)$p['care_history_version']>1)throw new HttpError(409,'care_history_version_mismatch');
             $zone=new \DateTimeZone($this->db->execute('SELECT timezone FROM user_settings WHERE user_id=?',[$owner])->fetchColumn()?:'UTC');
-            $now=new \DateTimeImmutable('now',$zone);
+            $now=$this->clock?($this->clock)()->setTimezone($zone):new \DateTimeImmutable('now',$zone);
             $state=json_decode($p['care_state'],true,512,JSON_THROW_ON_ERROR);
             $override=$p['watering_check_override']===null?null:json_decode($p['watering_check_override'],true,512,JSON_THROW_ON_ERROR);
             // Unimported operative history must never silently disappear during a write.
@@ -44,7 +52,7 @@ final class CareService
                 $payload=[];
                 if(in_array($kind,['check','postpone'],true)){
                     if(strlen($at)===10||ReadOnlyForecast::settings(json_decode($p['watering_settings']??'null',true))['mode']==='off')throw new HttpError(409,'care_unavailable');
-                    $log=array_filter($state['wateringLog']??[],static fn($v)=>new \DateTimeImmutable($v,$zone)<=$now);sort($log,SORT_STRING);$cycle=$log?end($log):null;
+                    $cycle=ReadOnlyForecast::cycle($state['wateringLog']??[],$now);
                     if(!array_key_exists('wateringAt',$input)||$input['wateringAt']!==$cycle)throw new HttpError(409,'watering_cycle_conflict');
                     $condition=$input['condition']??null;$water=$input['water']??false;
                     if(!is_bool($water)||($kind==='check'&&!in_array($condition,['ready','slightlyMoist','wet'],true))||($water&&($kind!=='check'||$condition!=='ready')))throw new HttpError(422,'invalid_soil_action');
@@ -62,7 +70,6 @@ final class CareService
             $projection=$this->projection($owner,$plant);
             $this->db->execute('UPDATE plants SET care_state=?,watering_check_override=?,care_history_version=1,care_history_revision=care_history_revision+1,revision=revision+1 WHERE user_id=? AND id=?',[Validation::json($projection),$override===null?null:Validation::json($override),$owner,$plant]);
             return ['status'=>200,'data'=>['id'=>$plant,'revision'=>$revision+1,'careHistoryRevision'=>(int)$p['care_history_revision']+1,'eventIds'=>$eventIds]];
-        });
     }
 
     private function append(EventRepository $events,string $owner,string $plant,string $type,string $at,array $payload,\DateTimeZone $zone):string

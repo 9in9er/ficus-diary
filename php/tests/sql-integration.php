@@ -112,7 +112,9 @@ try {
     require __DIR__.'/plant-domain-scenarios.php';
     require __DIR__.'/care-scenarios.php';
     require __DIR__.'/plant-domain-concurrency.php';
+    require __DIR__.'/care-extended.php';
     require __DIR__.'/plant-domain-performance.php';
+    require __DIR__.'/care-dashboard-scale.php';
     require __DIR__.'/plant-domain-http.php';
     // Exercise a genuinely interrupted DDL sequence in an isolated migration directory.
     $partial=sys_get_temp_dir().DIRECTORY_SEPARATOR.'ficus-migrations-'.bin2hex(random_bytes(6));mkdir($partial,0700);

@@ -1,8 +1,98 @@
 openapi: 3.1.0
 info:
-  title: Isolated SQL care foundation (partial stage)
-  version: 0.1.0
+  title: Isolated SQL care operations and dashboard
+  version: 0.2.0
 paths:
+  /api/v1/care:
+    get:
+      security: [{session: []}]
+      parameters:
+        - {in: query, name: mode, schema: {enum: [attention, all, upcoming], default: attention}}
+        - {in: query, name: filter, schema: {enum: [overdue, today, upcoming, wateredToday]}}
+        - {in: query, name: search, schema: {type: string, maxLength: 255}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {in: query, name: offset, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
+      responses:
+        '200':
+          description: Global counters and filtered, ordered, paged compact tasks; see care-domain.md for calendar and sorting rules
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [counts, groups, total, items, timezone, asOf]
+                    properties:
+                      counts:
+                        type: object
+                        required: [overdue, today, upcoming, wateredToday, attention, total]
+                        additionalProperties: {type: integer, minimum: 0}
+                      groups: {type: object, additionalProperties: {type: integer, minimum: 0}}
+                      total: {type: integer, minimum: 0}
+                      timezone: {type: string}
+                      asOf: {type: string, format: date-time}
+                      items: {type: array, items: {$ref: '#/components/schemas/CareTask'}}
+                  meta: {type: object, properties: {requestId: {type: string}}}
+        '401': {description: Session missing, blocked or expired}
+        '422': {description: Invalid query}
+        '429': {description: Read rate limit}
+  /api/v1/care/bulk:
+    post:
+      security: [{session: []}]
+      parameters:
+        - {in: header, name: X-CSRF-Token, required: true, schema: {type: string}}
+        - {in: header, name: Origin, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [operationId, ids, kind, at]
+              properties:
+                operationId: {type: string, minLength: 16, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$'}
+                ids: {type: array, minItems: 1, maxItems: 1000, items: {type: string, pattern: '^[A-Za-z0-9_-]{1,128}$'}}
+                kind: {enum: [water, postpone]}
+                at: {type: string, format: date-time, description: Canonical UTC timestamp with exactly three fractional digits; fixed across retries}
+                days: {enum: [1, 2, 3, 5], description: Required for postpone}
+                cycles: {type: object, additionalProperties: {type: [string, 'null']}}
+                maxGroups: {type: integer, minimum: 1, maximum: 200, default: 200, description: Use 1 for progress after each fresh committed group; may change across retries}
+      responses:
+        '200':
+          description: Cumulative progress; partial group failure has safe error and failed IDs, budget exhaustion has pending IDs. Repeat original operation to continue.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [succeeded, skipped, failed, groups, complete]
+                    properties:
+                      succeeded: {type: array, items: {type: string}}
+                      skipped: {type: array, items: {$ref: '#/components/schemas/BulkSkip'}}
+                      failed: {type: array, items: {type: string}}
+                      pending: {type: array, items: {type: string}}
+                      complete: {type: boolean}
+                      error: {type: string}
+                      groups:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            index: {type: integer}
+                            succeeded: {type: array, items: {type: string}}
+                            skipped: {type: array, items: {$ref: '#/components/schemas/BulkSkip'}}
+                  meta: {type: object, properties: {requestId: {type: string}}}
+        '401': {description: Session unavailable before admission or final completion}
+        '403': {description: CSRF or Origin rejected}
+        '409': {description: Original operation parameters changed}
+        '422': {description: Invalid body, date, delay or budget}
+        '429': {description: Rate limit or sixteen unfinished operation admission budget}
   /api/v1/plants/{id}/care:
     post:
       security: [{session: []}]
@@ -53,5 +143,44 @@ paths:
         '422': {description: Invalid filters or cursor}
         '429': {description: Rate limit}
 components:
+  schemas:
+    BulkSkip:
+      type: object
+      required: [id, reason]
+      properties:
+        id: {type: string}
+        reason: {enum: [unavailable, changed, unsupported, later]}
+    CareTask:
+      type: object
+      additionalProperties: false
+      required: [id, name, group, revision, careHistoryRevision, wateringAt, forecast, actions]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        group: {enum: [overdue, today, upcoming, unplanned]}
+        photoKey: {type: [string, 'null']}
+        photoThumbKey: {type: [string, 'null']}
+        photo: {type: [string, 'null']}
+        wateringLog: {type: array, items: {type: string}}
+        fertilizingLog: {type: array, items: {type: string}}
+        soilCheckLog: {type: array, items: {type: object}}
+        wateringAt: {type: [string, 'null']}
+        wateringSettings: {type: [object, 'null']}
+        wateringCheckOverride: {type: [object, 'null']}
+        revision: {type: integer}
+        careHistoryRevision: {type: integer}
+        wateredToday: {type: boolean}
+        nextCheck: {type: [string, 'null'], format: date}
+        forecast:
+          type: object
+          description: Full derived WateringForecast; Date values serialized as UTC timestamps, optional soil adaptation and override metadata
+          required: [state, count, lastWatering, elapsedDays, intervalDays, intervals, minDays, maxDays, nextCheck, daysUntilCheck, progress, mode]
+        actions:
+          type: object
+          properties:
+            water: {type: boolean}
+            fertilize: {type: boolean}
+            check: {type: boolean}
+            bulkPostpone: {type: boolean}
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-ficus_session}
