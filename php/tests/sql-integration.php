@@ -110,6 +110,7 @@ try {
     require __DIR__.'/auth-scenarios.php';
     require __DIR__.'/auth-http.php';
     require __DIR__.'/plant-domain-scenarios.php';
+    require __DIR__.'/care-scenarios.php';
     require __DIR__.'/plant-domain-concurrency.php';
     require __DIR__.'/plant-domain-performance.php';
     require __DIR__.'/plant-domain-http.php';

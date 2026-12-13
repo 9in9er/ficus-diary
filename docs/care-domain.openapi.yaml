@@ -1,0 +1,57 @@
+openapi: 3.1.0
+info:
+  title: Isolated SQL care foundation (partial stage)
+  version: 0.1.0
+paths:
+  /api/v1/plants/{id}/care:
+    post:
+      security: [{session: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string}}
+        - {in: header, name: If-Match, required: true, schema: {type: string}}
+        - {in: header, name: Idempotency-Key, required: true, schema: {type: string, minLength: 16, maxLength: 128}}
+        - {in: header, name: X-CSRF-Token, required: true, schema: {type: string}}
+        - {in: header, name: Origin, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind]
+              properties:
+                kind: {enum: [water, fertilize, check, postpone, delete]}
+                at: {type: string}
+                wateringAt: {type: [string, 'null']}
+                condition: {enum: [ready, slightlyMoist, wet]}
+                days: {enum: [1, 2, 3, 5]}
+                water: {type: boolean}
+                eventId: {type: string}
+                eventRevision: {type: integer, minimum: 1}
+      responses:
+        '200': {description: Minimal ID and revision receipt in existing data envelope}
+        '401': {description: Missing or expired session}
+        '403': {description: CSRF or Origin rejected}
+        '404': {description: Resource unavailable to owner}
+        '409': {description: Revision, cycle, event or idempotency conflict; unavailable state}
+        '422': {description: Invalid command fields}
+        '429': {description: Rate limit}
+  /api/v1/care/history:
+    get:
+      security: [{session: []}]
+      parameters:
+        - {in: query, name: plantId, schema: {type: string}}
+        - {in: query, name: type, schema: {enum: [watering, fertilizing, soilCheck, checkPostponed]}}
+        - {in: query, name: from, schema: {type: string, format: date}}
+        - {in: query, name: to, schema: {type: string, format: date}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {in: query, name: cursor, schema: {type: string}}
+      responses:
+        '200': {description: Owner-scoped nondeleted items and nullable keyset cursor in data envelope}
+        '401': {description: Missing or expired session}
+        '422': {description: Invalid filters or cursor}
+        '429': {description: Rate limit}
+components:
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: __Host-ficus_session}

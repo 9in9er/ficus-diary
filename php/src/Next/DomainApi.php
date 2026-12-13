@@ -3,14 +3,15 @@ declare(strict_types=1);
 namespace Ficus\Next;
 final class DomainApi
 {
-    public function __construct(private AuthMiddleware $auth,private SessionRepository $sessions,private RateLimiter $rates,private AuthConfig $security,private PlantDomainService $plants,private CollectionService $collection,private NoteService $notes,private SettingsService $settings,private ?DomainConfig $policy=null) {}
-    public function handles(string $path):bool{return $path==='/api/v1/settings'||str_starts_with($path,'/api/v1/plants');}
+    public function __construct(private AuthMiddleware $auth,private SessionRepository $sessions,private RateLimiter $rates,private AuthConfig $security,private PlantDomainService $plants,private CollectionService $collection,private NoteService $notes,private SettingsService $settings,private ?DomainConfig $policy=null,private ?CareService $care=null,private ?CareHistory $history=null) {}
+    public function handles(string $path):bool{return $path==='/api/v1/care/history'||$path==='/api/v1/settings'||str_starts_with($path,'/api/v1/plants');}
     public function dispatch(string $method,string $path,array $headers,array $cookies,array $query,string $body):array
     {
         $user=$this->auth->authorize($method,$headers,$cookies);$owner=$user['id'];$sid=$cookies[SessionRepository::COOKIE];
         $read=$method==='GET';$this->rates->consume($this->security->bucket(($read?'domain-read:':'domain-write:').$owner),$read?($this->policy?->readPerMinute??120):($this->policy?->writePerMinute??60),60);
         if($read){
             if($body!=='')throw new HttpError(400,'unexpected_body');
+            if($path==='/api/v1/care/history'&&$this->history)return ['data'=>$this->history->page($owner,$query)];
             if($path==='/api/v1/plants')return ['data'=>$this->collection->list($owner,$query)];
             if($path==='/api/v1/plants/quota'){PlantFields::keys($query,[]);return ['data'=>$this->plants->usage($owner)];}
             if($path==='/api/v1/plants/sales-summary'){PlantFields::keys($query,[]);return ['data'=>$this->plants->sales($owner)];}
@@ -34,6 +35,7 @@ final class DomainApi
             if(!preg_match('/^(0|[1-9][0-9]{0,15})$/D',$raw))throw new HttpError(422,'invalid_revision');$revision=(int)$raw;
         }
         $route=$method.' '.$path;
+        if($method==='POST'&&$this->care&&preg_match('~^/api/v1/plants/([A-Za-z0-9_-]{1,128})/care$~D',$path,$m))return $this->care->mutate($sid,$route,$key,$m[1],$input,$revision);
         if($method==='PATCH'&&$path==='/api/v1/settings')return $this->settings->patch($sid,$route,$key,$input,$revision);
         if($method==='POST'&&$path==='/api/v1/plants')return $this->plants->mutate($sid,$route,$key,'create',null,$input,null);
         if(preg_match('~^/api/v1/plants/([A-Za-z0-9_-]{1,128})/notes(?:/([^/]+))?$~D',$path,$m)){
