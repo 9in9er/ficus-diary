@@ -1,0 +1,28 @@
+<?php
+declare(strict_types=1);
+(new \Ficus\Next\UserRepository($pdo))->create('photo_owner','photo-owner@example.invalid');
+$db->execute("UPDATE users SET status='active' WHERE id='photo_owner'");$db->defaults('photo_owner',$config);
+$photoSession=$authSessions->issue('photo_owner');$repo->create('photo_owner','photo_probe','Synthetic ticket');
+$photoMutations=new \Ficus\Next\DomainMutations($db,$authSessions);
+$photoTickets=new \Ficus\Next\PhotoTickets($db,$authSessions,$photoMutations,str_repeat('x',32),'https://localhost');
+$ticketKey=bin2hex(random_bytes(16));$first=$photoTickets->issue($photoSession['token'],$ticketKey,'photo_probe',['size'=>100],1)['data'];
+check(str_starts_with($first['url'],'/api/v1/photo-files?token=')&&$first['expiresIn']<=300,'SQL photo capability relative URL and bounded expiry');
+$token=substr($first['url'],strpos($first['url'],'token=')+6);$claims=$photoTickets->verifyUpload($token);
+check($claims['uid']==='photo_owner'&&$claims['plantId']==='photo_probe'&&$claims['size']===100,'SQL upload claims owner plant and exact size');
+$again=$photoTickets->issue($photoSession['token'],$ticketKey,'photo_probe',['size'=>100],1)['data'];
+check($again['uploadId']===$first['uploadId']&&(int)$db->execute("SELECT COUNT(*) FROM photo_uploads WHERE user_id='photo_owner'")->fetchColumn()===1,'SQL ticket replay preserves identity and quota');
+$receipt=$db->execute("SELECT response_data FROM domain_operations WHERE user_id='photo_owner'")->fetchColumn();check(!str_contains($receipt,'token=')&&!str_contains($receipt,'url'),'SQL durable photo receipt contains no capability');
+rejects(fn()=>$photoTickets->issue($photoSession['token'],$ticketKey,'photo_probe',['size'=>101],1),'ticket immutable request',409);
+rejects(fn()=>$photoTickets->issue($photoSession['token'],bin2hex(random_bytes(16)),'photo_probe',['size'=>5242881],1),'ticket rejects over 5MiB',422);
+rejects(fn()=>$photoTickets->issue($photoSession['token'],bin2hex(random_bytes(16)),'photo_probe',['size'=>100,'userId'=>'domain_other'],1),'ticket rejects system fields',422);
+rejects(fn()=>$photoTickets->issue($otherSession['token'],bin2hex(random_bytes(16)),'photo_probe',['size'=>100],1),'ticket creation foreign owner denied',404);
+rejects(fn()=>$photoTickets->capability($otherSession['token'],$first['uploadId']),'ticket retrieval foreign owner denied',404);
+$different=$authSessions->issue('photo_owner');rejects(fn()=>$photoTickets->capability($different['token'],$first['uploadId']),'upload ticket bound to issuing session',404);
+rejects(fn()=>$photoTickets->verifyUpload($token.'x'),'tampered SQL capability denied',403);
+$legacy=(new \Ficus\SignedLinks(str_repeat('x',32),'https://localhost'))->issue('upload',$claims,300);$legacyToken=substr($legacy,strpos($legacy,'token=')+6);rejects(fn()=>$photoTickets->verifyUpload($legacyToken),'production signature cannot cross SQL capability boundary',403);
+$photoTickets->issue($photoSession['token'],bin2hex(random_bytes(16)),'photo_probe',['size'=>100],1);
+rejects(fn()=>$photoTickets->issue($photoSession['token'],bin2hex(random_bytes(16)),'photo_probe',['size'=>100],1),'two active SQL upload tickets enforced',429);
+$db->execute("UPDATE photo_uploads SET expires_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE id=?",[$first['uploadId']]);
+rejects(fn()=>$photoTickets->capability($photoSession['token'],$first['uploadId']),'expired ticket cannot refresh capability',410);
+$db->execute("UPDATE user_quotas SET upload_hourly=2 WHERE user_id='photo_owner'");rejects(fn()=>$photoTickets->issue($photoSession['token'],bin2hex(random_bytes(16)),'photo_probe',['size'=>100],1),'expired ticket still consumes issuance quota',429);
+$authSessions->revoke($photoSession['token']);rejects(fn()=>$photoTickets->capability($photoSession['token'],$first['uploadId']),'revoked SQL session cannot retrieve capability',401);

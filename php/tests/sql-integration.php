@@ -22,7 +22,7 @@ function rejects(callable $work,string $label,?int $status=null): void {
 try {
     $pdo=Connection::open($config);$second=Connection::open($config);
     $migrations=new Migrations($pdo,dirname(__DIR__).'/migrations');$migrations->apply();$migrations->apply();$migrations->assertCompatible();
-    check((int)$pdo->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn()===6,'migrations apply twice without duplicates');
+    check((int)$pdo->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn()===7,'migrations apply twice without duplicates');
     check((int)$pdo->getAttribute(PDO::ATTR_EMULATE_PREPARES)===0,'native prepares');
     check($pdo->query('SELECT @@session.time_zone')->fetchColumn()==='+00:00','UTC connection');
     $lockName='ficus_schema_'.substr(hash('sha256',$database),0,48);
@@ -34,7 +34,7 @@ try {
     $q=$pdo->prepare('UPDATE schema_migrations SET checksum=? WHERE version=1');$q->execute([hash_file('sha256',dirname(__DIR__).'/migrations/001_foundation.sql')]);
     $pdo->exec("UPDATE schema_migrations SET state='applying' WHERE version=2");rejects(fn()=>$migrations->apply(),'incomplete DDL fails closed');
     $pdo->exec("UPDATE schema_migrations SET state='applied' WHERE version=2");
-    $pdo->exec("INSERT INTO schema_migrations VALUES(7,REPEAT('0',64),'applied',UTC_TIMESTAMP(6))");rejects(fn()=>$migrations->assertCompatible(),'future schema rejected');$pdo->exec('DELETE FROM schema_migrations WHERE version=7');
+    $pdo->exec("INSERT INTO schema_migrations VALUES(8,REPEAT('0',64),'applied',UTC_TIMESTAMP(6))");rejects(fn()=>$migrations->assertCompatible(),'future schema rejected');$pdo->exec('DELETE FROM schema_migrations WHERE version=8');
     $users=new UserRepository($pdo);$plants=new PlantRepository($pdo);$notes=new NoteRepository($pdo);$events=new EventRepository($pdo);$settings=new SettingsRepository($pdo);
     $users->create('alpha','alpha@example.invalid',['unmapped'=>'сохранено 🌿']);$users->create('beta','beta@example.invalid');
     check($users->get('alpha')['status']==='pending_activation','accounts remain pending by default');
@@ -117,15 +117,16 @@ try {
     require __DIR__.'/care-dashboard-scale.php';
     require __DIR__.'/care-statistics.php';
     require __DIR__.'/projection-maintenance.php';
+    require __DIR__.'/photo-tickets.php';
     require __DIR__.'/statistics-performance.php';
     require __DIR__.'/plant-domain-http.php';
     // Exercise a genuinely interrupted DDL sequence in an isolated migration directory.
     $partial=sys_get_temp_dir().DIRECTORY_SEPARATOR.'ficus-migrations-'.bin2hex(random_bytes(6));mkdir($partial,0700);
     try {
         foreach (glob(dirname(__DIR__).'/migrations/*.sql') as $file) copy($file,$partial.'/'.basename($file));
-        file_put_contents($partial.'/007_partial.sql','CREATE TABLE partial_probe(id INT PRIMARY KEY) ENGINE=InnoDB; INVALID DDL;');
+        file_put_contents($partial.'/008_partial.sql','CREATE TABLE partial_probe(id INT PRIMARY KEY) ENGINE=InnoDB; INVALID DDL;');
         $runner=new Migrations($pdo,$partial);rejects(fn()=>$runner->apply(),'partial DDL failure reported');
-        check($pdo->query("SELECT state FROM schema_migrations WHERE version=7")->fetchColumn()==='applying','partial DDL retains dirty marker');
+        check($pdo->query("SELECT state FROM schema_migrations WHERE version=8")->fetchColumn()==='applying','partial DDL retains dirty marker');
         rejects(fn()=>$runner->apply(),'partial DDL never blindly reruns');
     } finally {
         foreach (glob($partial.'/*.sql') as $file) unlink($file);
