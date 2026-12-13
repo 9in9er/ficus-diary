@@ -3,7 +3,9 @@
 This implementation is isolated and does not switch React or production routing.
 It completes operations/bulk/dashboard and history/statistics substages, not the entire care migration
 or readiness for photo migration.
-Schema remains version 4; migrations 001–004 are unchanged.
+Schema version 6 adds generated validation/condition columns and covering owner/plant
+read indexes. Migrations 001–004 are unchanged. Applying 005–006 to a large existing
+archive requires a separately measured maintenance plan for DDL time and disk space.
 
 ## Commands
 
@@ -277,7 +279,7 @@ in the isolated integration suite. Full 100/500/1000 × 1/3/5-year matrix and
 projection audit/rebuild CLI remain stage 5Г.
 
 
-## Projection maintenance (stage 5G checkpoint)
+## Projection maintenance (stage 5G)
 
 CLI only: php/bin/care-projections.php --mode=check --owner=SYNTHETIC_OWNER
 (or --plant=SYNTHETIC_PLANT, optional owner; or --all). Explicit scope is required.
@@ -301,5 +303,13 @@ in one read snapshot under the same deadline. Median remains exact; monthly medi
 are never averaged. Small event charts fetch bounded source labels separately after
 cardinality is known; large charts keep monthly averages. SELECT count grows per
 100-parent batch, not per card. No cache or persistent aggregates were added.
-Stage 5G remains pending the final load/retention/readiness review; this checkpoint
-does not authorize production migration.
+Stage 5G local validation is complete. Mixed-owner writes, same-parent revision races,
+snapshot reads during tombstoning, forced CLI interruption inside a transaction,
+restart/idempotency and the integrated care lifecycle were checked on synthetic data.
+The global audit found no inconsistent parents or ownership discrepancies.
+An artificial daily-event stress returned the bounded actionable statistics error;
+ordinary care remained available afterwards. Durable receipts remain without TTL.
+Local validation permits development of the next stage, not production migration.
+Hosting validation must separately cover shared CPU/IO, temporary-table spill, lock
+waits, HTTP/TLS latency, migration space/time and backup/restore. Monitor archive and
+receipt allocated bytes and forecast quota exhaustion before planning retention changes.
