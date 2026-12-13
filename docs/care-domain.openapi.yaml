@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Isolated SQL care operations, history and statistics
-  version: 0.3.0
+  version: 0.4.0
 paths:
   /api/v1/care/statistics:
     get:
@@ -18,10 +18,10 @@ paths:
           description: Snapshot-consistent complete SQL aggregates, bounded chart series; collection defaults visible/30 days, owned plant defaults all states/90 days
           content:
             application/json:
-              schema: {type: object, properties: {data: {$ref: '#/components/schemas/Statistics'}, meta: {type: object}}}
+              schema: {type: object, properties: {data: {oneOf: [{$ref: '#/components/schemas/CollectionStatistics'}, {$ref: '#/components/schemas/Statistics'}]}, meta: {type: object}}}
         '401': {description: Missing, expired or blocked session}
         '404': {description: Plant missing or unavailable to owner}
-        '422': {description: Invalid filters or dates}
+        '422': {description: Invalid filters or dates; collection accepts only actual care and at most 365 days}
         '429': {description: Read rate limit}
         '503': {description: statistics_budget_exceeded or statistics_response_budget; no partial totals returned}
   /api/v1/plants/{id}/statistics:
@@ -192,10 +192,24 @@ components:
   parameters:
     State: {in: query, name: state, schema: {enum: [all, active, visible, hidden, sold, wishlist, trash]}, description: Current parent state; default all for history/plant statistics, visible for collection statistics}
     Type: {in: query, name: type, schema: {enum: [all, watering, fertilizing, soilCheck, checkPostponed], default: all}}
-    Period: {in: query, name: period, schema: {enum: ['7', '30', '90', '365', all]}, description: Incompatible with from/to. All-time ends tomorrow; no one-year cutoff}
+    Period: {in: query, name: period, schema: {enum: ['7', '30', '90', '365', all]}, description: Incompatible with from/to. Without plantId collection rejects all and ranges over 365 days; plant statistics and financial statistics keep all-time}
     From: {in: query, name: from, schema: {type: string, format: date}, description: Inclusive persisted calendar day}
     To: {in: query, name: to, schema: {type: string, format: date}, description: Exclusive persisted calendar day}
   schemas:
+    CollectionStatistics:
+      type: object
+      not: {required: [median]}
+      description: Collection request without plantId; defaults visible/30 days. Only watering/fertilizing counts and daily activity. Period all and custom spans over 365 days return 422. Plant requests retain intervals and all-time history. No hidden all-time reads.
+      required: [counts, uniquePlants, activity, from, to]
+      properties:
+        counts: {type: object, required: [watering, fertilizing], properties: {watering: {type: integer}, fertilizing: {type: integer}}}
+        uniquePlants: {type: integer, description: Plants with actual watering or fertilizing in the requested period}
+        activity: {type: array, items: {type: object}}
+        days: {type: object}
+        activityGrouping: {const: day}
+        from: {type: string, format: date}
+        to: {type: string, format: date}
+        limitedHistory: {type: object, description: Server-configured calendar coverage and operative exceptions for soil checks and postponements; not a cutoff for watering/fertilizing}
     Statistics:
       type: object
       required: [counts, days, conditions, uniquePlants, average, median, min, max, intervals, months, intervalChart, activity, from, to, historyCoverageComplete]

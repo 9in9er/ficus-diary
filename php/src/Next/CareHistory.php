@@ -29,7 +29,7 @@ final class CareHistory
             $rows=$read->select('',"e.plant_id,e.id,e.type,e.source_at,e.event_day,$payload payload,e.revision,$time time_key FROM care_events e JOIN plants p ON p.user_id=e.user_id AND p.id=e.plant_id WHERE $where ORDER BY e.event_day DESC,time_key DESC,e.plant_id DESC,e.id DESC LIMIT ".($limit+1),$args);
             $more=count($rows)>$limit;$rows=array_slice($rows,0,$limit);$last=$rows?end($rows):null;$next=null;
             if($more){$raw=base64_encode(Validation::json(['v'=>2,'scope'=>$scope,'after'=>[$last['event_day'],$last['time_key'],$last['plant_id'],$last['id']]]));$next=$raw.'.'.hash_hmac('sha256','care-history-v2:'.$raw,$this->security->key);}
-            return ['items'=>array_map(static fn($e)=>['id'=>$e['id'],'plantId'=>$e['plant_id'],'type'=>$e['type'],'at'=>$e['source_at'],'day'=>$e['event_day'],'revision'=>(int)$e['revision'],'payload'=>json_decode($e['payload'],true,512,JSON_THROW_ON_ERROR)],$rows),'cursor'=>$next,'from'=>$from,'to'=>$to,'state'=>$state,'calendar'=>'persisted-event-day'];
+            return ['items'=>array_map(static fn($e)=>['id'=>$e['id'],'plantId'=>$e['plant_id'],'type'=>$e['type'],'at'=>$e['source_at'],'day'=>$e['event_day'],'revision'=>(int)$e['revision'],'payload'=>json_decode($e['payload'],true,512,JSON_THROW_ON_ERROR)],$rows),'cursor'=>$next,'limitedHistory'=>(CareRetentionPolicy::environment())->coverage(new \DateTimeImmutable('now',$zone)),'from'=>$from,'to'=>$to,'state'=>$state,'calendar'=>'persisted-event-day'];
         });
     }
 }

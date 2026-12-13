@@ -10,8 +10,9 @@ function closeStats(mixed $actual,mixed $expected):bool{
 foreach($fixtures as $n=>$fixture){
     $batchOwner='stat_batch_'.$n;(new \Ficus\Next\UserRepository($pdo))->create($batchOwner,$batchOwner.'@example.invalid');(new \Ficus\Next\SettingsRepository($pdo))->create($batchOwner,$fixture['zone'],[]);
     $pdo->beginTransaction();try{foreach($fixture['batch']['plants']as $p)$repo->create($batchOwner,$batchOwner.'_'.$p['id'],'Synthetic batched statistics');foreach($fixture['batch']['events']as $e)(new \Ficus\Next\EventRepository($pdo))->create($batchOwner,$batchOwner.'_'.$e['plantId'],$e['id'],$e['type'],$e['at'],$e['type']==='soilCheck'?['condition'=>$e['condition'],'wateringAt'=>null]:[]);$pdo->commit();}catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
-    $batched=$stats->get($batchOwner,$fixture['batch']['query']);foreach($fixture['batch']['expected']as $key=>$expected)if(!closeStats($batched[$key],$expected))throw new RuntimeException('Batched statistics parity '.$n.' '.$key);check($batched['median']===1||$batched['median']===1.0,'global batched median is not median of batch medians '.$n);
-    $compressedBatch=(new \Ficus\Next\CareStatistics($db,new \Ficus\Next\StatisticsRead($db,5000,50)))->get($batchOwner,$fixture['batch']['query']);check(closeStats($batched['average'],$compressedBatch['average'])&&closeStats($batched['median'],$compressedBatch['median'])&&!$compressedBatch['intervalsComplete'],'batched compressed charts preserve weighted scalar aggregates '.$n);
+    $batched=$stats->get($batchOwner,$fixture['batch']['query']);
+    foreach(['watering','fertilizing'] as $type)check($batched['counts'][$type]===$fixture['batch']['expected']['counts'][$type],'collection multi-parent actual care counts '.$n.' '.$type);
+    check(!array_key_exists('median',$batched)&&!array_key_exists('intervalChart',$batched),'collection omits removed interval aggregates '.$n);
     $owner='stat_owner_'.$n;(new \Ficus\Next\UserRepository($pdo))->create($owner,$owner.'@example.invalid');$db->execute("UPDATE users SET status='active' WHERE id=?",[$owner]);(new \Ficus\Next\SettingsRepository($pdo))->create($owner,$fixture['zone'],[]);
     $ids=[];foreach($fixture['plants']as $p){$id=$owner.'_'.$p['id'];$ids[$p['id']]=$id;$price=$p['price']??null;if($p['id']==='b')$price='1234.50';if($p['id']==='wish')$price=null;
         $repo->create($owner,$id,'Synthetic statistics',$price===null?null:number_format((float)$price,2,'.',''),$p['acquiredAt']??null);
@@ -21,9 +22,16 @@ foreach($fixtures as $n=>$fixture){
         $db->execute("INSERT INTO care_events(user_id,plant_id,id,type,source_at,at_kind,occurred_at,event_day,payload,deleted,source_data) VALUES (?,?,?,?,?,?,?,?,?,?,'{}')",[$owner,$ids[$e['plantId']],$e['id'],$e['type'],$e['at'],$valid&&!$date?'instant':'date',$valid&&!$date?\Ficus\Next\Validation::instant($e['at']):null,$day,json_encode(array_intersect_key($e,array_flip(['condition']))),(int)($e['deleted']??false)]);
     }
     $service=new \Ficus\Next\CareStatistics($db,new \Ficus\Next\StatisticsRead($db),static fn()=>new DateTimeImmutable($fixture['now']));
-    foreach($fixture['cases']as $i=>$case){$query=$case['query'];if(isset($query['plantId']))$query['plantId']=$ids[$query['plantId']];$actual=$service->get($owner,$query);
-        foreach($case['expected']as $key=>$expected)if(!closeStats($actual[$key],$expected))throw new RuntimeException('Statistics parity '.$n.' case '.$i.' field '.$key);
+    foreach($fixture['cases']as $i=>$case){$query=$case['query'];if(isset($query['plantId']))$query['plantId']=$ids[$query['plantId']];
+        $unsupported=!isset($query['plantId'])&&isset($query['from'],$query['to'])&&(new DateTimeImmutable($query['from']))->diff(new DateTimeImmutable($query['to']))->days>365;
+        if($unsupported){rejects(fn()=>$service->get($owner,$query),'collection rejects over-year fixture '.$n.' '.$i,422);}
+        else{
+        $actual=$service->get($owner,$query);
+        $expectedFields=$case['expected'];
+        if(!isset($query['plantId']))$expectedFields=['counts'=>array_intersect_key($expectedFields['counts'],array_flip(['watering','fertilizing']))];
+        foreach($expectedFields as $key=>$expected)if(!closeStats($actual[$key],$expected))throw new RuntimeException('Statistics parity '.$n.' case '.$i.' field '.$key);
         check(true,'TS statistics parity '.$n.' '.$i);
+        }
         if(isset($case['history'])){$seen=[];$cursor=null;do{$page=$history->page($owner,[...$query,'limit'=>'7',...($cursor?['cursor'=>$cursor]:[])]);foreach($page['items']as $e)$seen[]=[substr($e['plantId'],strlen($owner)+1),$e['id']];$cursor=$page['cursor'];}while($cursor!==null);check($seen===$case['history'],'TS filtered keyset history parity '.$n.' '.$i);}
     }
     $financial=new \Ficus\Next\FinancialStatistics($db,new \Ficus\Next\StatisticsRead($db));foreach($fixture['finances']as $case){$actual=$financial->get($owner,$case['query']);foreach($case['expected']as $key=>$expected)check($actual[$key]===$expected,'TS financial parity '.$n.' '.$key);}
@@ -32,7 +40,7 @@ foreach($fixtures as $n=>$fixture){
     rejects(fn()=>$history->page('domain_owner',['cursor'=>$cursor]),'cursor owner binding',422);
     rejects(fn()=>$history->page($owner,['cursor'=>$cursor.'bad']),'cursor signature validation',422);
     rejects(fn()=>$service->get('domain_other',['plantId'=>$ids['a']]),'foreign statistics is same 404 as absent',404);
-    $before=$service->get($owner,['period'=>'all']);$db->execute('UPDATE user_settings SET timezone=? WHERE user_id=?',[$fixture['zone']==='UTC'?'America/Los_Angeles':'UTC',$owner]);$after=$service->get($owner,['from'=>$before['from'],'to'=>$before['to']]);check($before['counts']===$after['counts']&&closeStats($before['days'],$after['days']),'timezone change preserves archived calendar membership');
+    $before=$service->get($owner,['period'=>'365']);$db->execute('UPDATE user_settings SET timezone=? WHERE user_id=?',[$fixture['zone']==='UTC'?'America/Los_Angeles':'UTC',$owner]);$after=$service->get($owner,['from'=>$before['from'],'to'=>$before['to']]);check($before['counts']===$after['counts']&&closeStats($before['days'],$after['days']),'timezone change preserves archived calendar membership');
 }
 $owner='stat_owner_0';$target=$owner.'_a';$inserted=false;
 $consistent=new \Ficus\Next\CareStatistics($db,new \Ficus\Next\StatisticsRead($db),null,function()use(&$inserted,$second,$owner,$target){if($inserted)return;$inserted=true;$q=$second->prepare("INSERT INTO care_events(user_id,plant_id,id,type,source_at,at_kind,event_day,payload,source_data) VALUES (?,?,'snapshot_probe','watering','2026-12-03','date','2026-12-03','{}','{}')");$q->execute([$owner,$target]);});
@@ -42,8 +50,8 @@ $short=new \Ficus\Next\StatisticsRead($db,1);rejects(fn()=>$short->snapshot(func
 $dense=(new \Ficus\Next\CareStatistics($db,new \Ficus\Next\StatisticsRead($db,5000,20)))->get($owner,['plantId'=>$target,'period'=>'all']);check($dense['activityGrouping']!=='day','long period charts use bounded aggregate buckets');
 rejects(fn()=>$stats->get($owner,['from'=>'2026-12-12','to'=>'2026-12-01']),'invalid statistics period rejected',422);
 $repo->create($owner,'stats_empty','Synthetic empty history');$empty=$stats->get($owner,['plantId'=>'stats_empty','period'=>'all']);check(array_sum($empty['counts'])===0&&$empty['average']===null&&$empty['median']===null&&$empty['min']===null&&$empty['max']===null&&$empty['uniquePlants']===0,'empty history preserves null interval metrics and zero counts');
-$all=$stats->get($owner,['state'=>'all','period'=>'all']);$compressed=(new \Ficus\Next\CareStatistics($db,new \Ficus\Next\StatisticsRead($db,5000,20)))->get($owner,['state'=>'all','period'=>'all']);
-check(!$compressed['intervalsComplete']&&$compressed['intervalChartGrouping']==='month'&&closeStats($all['average'],$compressed['average'])&&closeStats($all['median'],$compressed['median'])&&$all['counts']===$compressed['counts'],'bounded chart compression preserves full weighted mean median and counts');
+$all=$stats->get($owner,['plantId'=>$target,'state'=>'all','period'=>'all']);$compressed=(new \Ficus\Next\CareStatistics($db,new \Ficus\Next\StatisticsRead($db,5000,20)))->get($owner,['plantId'=>$target,'state'=>'all','period'=>'all']);
+check(closeStats($all['average'],$compressed['average'])&&closeStats($all['median'],$compressed['median'])&&$all['counts']===$compressed['counts'],'bounded chart compression preserves full weighted mean median and counts');
 $sqlBudget=new \Ficus\Next\StatisticsRead($db,5);rejects(fn()=>$sqlBudget->snapshot(fn()=>$sqlBudget->select('','SLEEP(0.02)')),'SQL execution deadline returns safe budget error',503);
 $first=$history->page($owner,['plantId'=>$target,'limit'=>'2']);
 (new \Ficus\Next\EventRepository($pdo))->create($owner,$target,'concurrent_history','watering','2026-12-14');

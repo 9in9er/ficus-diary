@@ -76,6 +76,7 @@ final class CareService
     private function append(EventRepository $events,string $owner,string $plant,string $type,string $at,array $payload,\DateTimeZone $zone):string
     {
         $id=$type.'_'.preg_replace('/[^0-9]/','',$at);
+        if($this->db->execute('SELECT id FROM care_retired_events WHERE user_id=? AND plant_id=? AND id=?',[$owner,$plant,$id])->fetchColumn())throw new HttpError(409,'event_exists');
         // A tombstone is also a receipt. Do not resurrect it with another request key.
         if($this->db->execute('SELECT id FROM care_events WHERE user_id=? AND plant_id=? AND id=?',[$owner,$plant,$id])->fetchColumn())throw new HttpError(409,'event_exists');
         $events->create($owner,$plant,$id,$type,$at,$payload);
