@@ -10,11 +10,10 @@ final class CareRead
     {
         foreach($query as $value)if(!is_string($value)||strlen($value)>2048)throw new HttpError(422,'invalid_query');
         $state=$query['state']??$defaultState;
-        $where='e.user_id=? AND e.deleted=0 AND '.self::state($state);$args=[$owner];
+        $where='e.user_id=? AND p.user_id=? AND e.deleted=0 AND '.self::state($state);$args=[$owner,$owner];
         if(isset($query['plantId'])){$where.=' AND e.plant_id=?';$args[]=Validation::id($query['plantId']);}
         $type=$query['type']??'all';if($type!=='all'){if(!in_array($type,self::TYPES,true))throw new HttpError(422,'invalid_event');$where.=' AND e.type=?';$args[]=$type;}
-        // STR_TO_DATE alone accepts some invalid legacy dates. Check month/day explicitly.
-        $valid="e.source_at REGEXP '^[1-9][0-9]{3}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])($|T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9][.][0-9]{3}Z$)' AND CAST(SUBSTRING(e.source_at,9,2) AS UNSIGNED)<=DAY(LAST_DAY(CONCAT(SUBSTRING(e.source_at,1,7),'-01')))";
+        $valid="e.source_valid=1 AND e.type IN ('watering','fertilizing','soilCheck','checkPostponed')";
         return [$where.' AND '.$valid,$args,$state];
     }
     public static function state(string $state):string

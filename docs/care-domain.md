@@ -215,8 +215,7 @@ dates before ordering. The prior valid watering before from participates in the
 first in-period interval. Same-day waterings remain counted events but contribute
 no zero-length interval; the last same-day event still becomes the predecessor.
 Counts and activity are period-filtered. Means use total interval days / count;
-median is selected from all individual ordered interval values using window row
-numbers. Monthly averages never stand in for the overall mean or median.
+median is selected exactly from the frequency distribution of individual interval values using cumulative window sums. Monthly averages never stand in for the overall mean or median.
 Forecast algorithms remain separate and continue using bounded operative logs.
 For a plant response, forecast contains ReadOnlyForecast's full derived DTO from
 that parent's bounded state in the same snapshot. Its baseIntervalDays/intervalDays
@@ -276,3 +275,31 @@ Concurrent second-connection insertion verifies counts and charts use one snapsh
 Basic 14,600-event SQL measurements and actual EXPLAIN ANALYZE queries are included
 in the isolated integration suite. Full 100/500/1000 × 1/3/5-year matrix and
 projection audit/rebuild CLI remain stage 5Г.
+
+
+## Projection maintenance (stage 5G checkpoint)
+
+CLI only: php/bin/care-projections.php --mode=check --owner=SYNTHETIC_OWNER
+(or --plant=SYNTHETIC_PLANT, optional owner; or --all). Explicit scope is required.
+Rebuild defaults to dry-run: --mode=rebuild. Applying additionally requires --apply
+and server environment FICUS_CARE_REBUILD_ENABLED=1. Never enable against real data
+without the owner's separately authorized maintenance procedure.
+
+Reports contain counters/categories only. Exit 0: selected scope consistent or repaired;
+1: operational error; 2: unresolved discrepancies. --limit=N bounds parent processing,
+reports limitReached, and is not proof of a complete audit. Rerunning the same scope
+skips consistent parents. Each repair locks owner then parent, changes only projection
+and revisions, and commits independently. Archive, settings and override are preserved.
+Ambiguous/incomplete archives and overrides require analysis and are never repaired.
+Check uses nonlocking read snapshots per parent; it is not one frozen database snapshot.
+Global ownership checking scans bounded metadata pages. Archive completeness cannot
+be proven solely from initialized markers where both archive and projection lost data.
+
+Statistics batches at most 100 parents per window working set above 100 eligible parents.
+Disjoint batches merge counts, interval frequency distributions and monthly sum/count
+in one read snapshot under the same deadline. Median remains exact; monthly medians
+are never averaged. Small event charts fetch bounded source labels separately after
+cardinality is known; large charts keep monthly averages. SELECT count grows per
+100-parent batch, not per card. No cache or persistent aggregates were added.
+Stage 5G remains pending the final load/retention/readiness review; this checkpoint
+does not authorize production migration.

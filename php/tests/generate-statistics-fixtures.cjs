@@ -17,7 +17,10 @@ function generate(){
   }
   for(const plantId of ['a','hidden','sold','trash','wish']){const bounds={from:'2026-12-01',to:'2026-12-10'};cases.push({query:{plantId,...bounds},expected:h.careStatistics(events.filter(e=>e.plantId===plantId),bounds)});}
   const finances=[];for(const bounds of [{from:'1000-01-01',to:'9999-12-31'},{from:'2026-12-01',to:'2027-01-01'}]){const data=sales.salesSummary(plants.filter(p=>p.soldAt>=bounds.from&&p.soldAt<bounds.to));finances.push({query:bounds,expected:{count:data.count,revenue:data.revenue.toFixed(2),purchase:data.purchase.toFixed(2),difference:data.difference.toFixed(2),incomplete:Number(data.incomplete)}});}
-  result.push({zone,now:now.toISOString(),plants,events,cases,finances});
+  const batchPlants=Array.from({length:250},(_,i)=>({id:`b${String(i).padStart(3,'0')}`}));const batchEvents=[];
+  for(let i=0;i<250;i++){const log=i<100?Array.from({length:10},(_,d)=>`2026-01-${String(d+1).padStart(2,'0')}`):i<200?['2026-01-01','2026-01-31']:['2026-01-01','2026-01-03'];for(const [j,at]of log.entries())batchEvents.push({plantId:batchPlants[i].id,id:'w'+j,type:'watering',at});batchEvents.push({plantId:batchPlants[i].id,id:'f',type:'fertilizing',at:'2026-01-15'},{plantId:batchPlants[i].id,id:'s',type:'soilCheck',at:'2026-01-20T12:00:00.000Z',condition:['wet','ready','slightlyMoist'][i%3]});}
+  const batchQuery={from:'2026-01-01',to:'2026-03-01'};
+  result.push({zone,now:now.toISOString(),plants,events,cases,finances,batch:{plants:batchPlants,events:batchEvents,query:batchQuery,expected:h.careStatistics(batchEvents,batchQuery)}});
  }
  if(old===undefined)delete process.env.TZ;else process.env.TZ=old;return JSON.parse(JSON.stringify(result));
 }

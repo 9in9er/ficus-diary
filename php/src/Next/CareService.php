@@ -54,6 +54,7 @@ final class CareService
                     if(strlen($at)===10||ReadOnlyForecast::settings(json_decode($p['watering_settings']??'null',true))['mode']==='off')throw new HttpError(409,'care_unavailable');
                     $cycle=ReadOnlyForecast::cycle($state['wateringLog']??[],$now);
                     if(!array_key_exists('wateringAt',$input)||$input['wateringAt']!==$cycle)throw new HttpError(409,'watering_cycle_conflict');
+                    if($cycle!==null&&$when<new \DateTimeImmutable($cycle,$zone))throw new HttpError(409,'watering_cycle_conflict');
                     $condition=$input['condition']??null;$water=$input['water']??false;
                     if(!is_bool($water)||($kind==='check'&&!in_array($condition,['ready','slightlyMoist','wet'],true))||($water&&($kind!=='check'||$condition!=='ready')))throw new HttpError(422,'invalid_soil_action');
                     $days=$kind==='check'&&$condition==='ready'?0:($input['days']??null);
@@ -85,12 +86,6 @@ final class CareService
 
     public function projection(string $owner,string $plant):array
     {
-        $result=[];
-        foreach(['watering'=>'wateringLog','fertilizing'=>'fertilizingLog','soilCheck'=>'soilCheckLog']as $type=>$field){
-            $limit=$type==='soilCheck'?32:8;
-            $rows=$this->db->execute("SELECT source_at,payload FROM care_events WHERE user_id=? AND plant_id=? AND type=? AND deleted=0 ORDER BY source_at DESC,id DESC LIMIT $limit",[$owner,$plant,$type])->fetchAll();
-            $result[$field]=array_map(static fn($e)=>$type==='soilCheck'?['checkedAt'=>$e['source_at'],...json_decode($e['payload'],true,512,JSON_THROW_ON_ERROR)]:$e['source_at'],array_reverse($rows));
-        }
-        return $result;
+        return (new CareProjection($this->db))->build($owner,$plant);
     }
 }
