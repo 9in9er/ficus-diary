@@ -56,4 +56,35 @@ final class PhotoTickets
         if(!is_string($claims['uploadId']??null)||!is_int($claims['size']??null)||$claims['size']<1||$claims['size']>LocalFiles::MAX_BYTES)throw new HttpError(403,'invalid_photo_capability');
         return $claims;
     }
+
+    /** Caller bounds the HTTP body before constructing this string. No HTTP route yet. */
+    public function upload(string $sid,string $token,string $bytes,LocalFiles $files):array
+    {
+        $claims=$this->verifyUpload($token);
+        $owner=$this->sessions->resolve($sid)['user_id'];
+        if(($claims['uid']??null)!==$owner)throw new HttpError(403,'invalid_photo_capability');
+        if(strlen($bytes)!==$claims['size'])throw new HttpError(422,'invalid_photo_size');
+        return Connection::transaction($this->db->pdo,function()use($sid,$claims,$owner,$bytes,$files){
+            $user=$this->db->user($owner,true);
+            $this->sessions->resolve($sid,false,true);
+            if(!$user||$user['status']!=='active')throw new HttpError(401,'unauthorized');
+            $plant=$claims['plantId']??'';Validation::id($plant);
+            $parent=(new PlantRepository($this->db->pdo))->get($owner,$plant,true);
+            if(!$parent||$parent['deleted_at']!==null)throw new HttpError(409,'photo_unavailable');
+            $ticket=$this->db->execute('SELECT *,expires_at>UTC_TIMESTAMP(6) valid FROM photo_uploads WHERE user_id=? AND plant_id=? AND id=? FOR UPDATE',[$owner,$plant,$claims['uploadId']])->fetch();
+            if(!$ticket||!hash_equals($ticket['session_hash'],Tokens::digest($sid))||($claims['key']??null)!==$ticket['upload_key']||(int)$ticket['byte_size']!==$claims['size'])throw new HttpError(403,'invalid_photo_capability');
+            if(!(bool)$ticket['valid'])throw new HttpError(410,'photo_ticket_expired');
+            if(!in_array($ticket['state'],['issued','uploaded'],true))throw new HttpError(409,'photo_ticket_state');
+            if((int)$parent['revision']!==(int)$ticket['expected_revision']||(int)$parent['photo_generation']!==(int)$ticket['expected_generation'])throw new HttpError(409,'revision_conflict');
+            return $files->locked($owner,$plant,function()use($files,$ticket,$bytes){
+                try{
+                    // Validate before publishing immutable staging bytes; discard normalized output here.
+                    LocalFiles::normalize($bytes);
+                    $files->accept($ticket['upload_key'],$bytes,(int)$ticket['byte_size']);
+                }catch(\Ficus\ApiError $e){throw new HttpError($e->status,'invalid_photo_upload');}
+                $this->db->execute("UPDATE photo_uploads SET state='uploaded' WHERE id=?",[$ticket['id']]);
+                return ['data'=>['uploadId'=>$ticket['id'],'state'=>'uploaded']];
+            });
+        });
+    }
 }
