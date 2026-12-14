@@ -52,7 +52,7 @@ final class PlantRepository
         $q->bindValue(1,$owner);$q->bindValue(2,'%'.str_replace(['!','%','_'],['!!','!%','!_'],$search).'%');$q->bindValue(3,$limit,\PDO::PARAM_INT);$q->bindValue(4,$offset,\PDO::PARAM_INT);$q->execute();$rows=$q->fetchAll();
         return $this->hydrate($owner,$rows);
     }
-    public function hydrate(string $owner,array $rows):array
+    public function hydrate(string $owner,array $rows,?\DateTimeImmutable $now=null):array
     {
         if(!$rows)return [];
         $ids=array_column($rows,'id');$marks=implode(',',array_fill(0,count($ids),'?'));
@@ -61,7 +61,7 @@ final class PlantRepository
             $group[$n['plant_id']][]=['id'=>$n['id'],'text'=>$n['body'],'createdAt'=>self::iso($n['created_at']),'revision'=>(int)$n['revision']];
             $counts[$n['plant_id']]=(int)$n['note_count'];
         }
-        return array_map(static function(array $p) use($group,$counts): array {
+        $items = array_map(static function(array $p) use($group,$counts): array {
             $care=json_decode($p['care_state'],true,512,JSON_THROW_ON_ERROR);
             return ['id'=>$p['id'],'name'=>$p['name'],'description'=>$p['description'],'links'=>json_decode($p['links'],true,512,JSON_THROW_ON_ERROR),
                 'price'=>$p['price_raw']!==null?json_decode($p['price_raw'],true,512,JSON_THROW_ON_ERROR):$p['price'],
@@ -74,6 +74,15 @@ final class PlantRepository
                 'careHistoryVersion'=>$p['care_history_version'],'careHistoryRevision'=>$p['care_history_revision'],
                 'photoKey'=>$p['photo_key'],'photoThumbKey'=>$p['photo_thumb_key'],'photo'=>$p['external_photo_url'],'photoGeneration'=>(int)$p['photo_generation'],'revision'=>$p['revision']];
         },$rows);
+        $active = array_filter($items, static fn(array $p): bool => !$p['isWishlisted'] && $p['soldAt'] === null && $p['deletedAt'] === null);
+        if (!$active) return $items;
+        if ($now === null) {
+            $timezone = (new SettingsRepository($this->pdo))->get($owner)['timezone'] ?? 'UTC';
+            $now = new \DateTimeImmutable('now', new \DateTimeZone($timezone));
+        }
+        $withReferences = CareCardFields::withReferences($this->pdo, $owner, $active);
+        foreach ($active as $index => $plant) $items[$index] = $withReferences[$index] + CareCardFields::forecast($plant, $now);
+        return $items;
     }
     private static function iso(?string $value): ?string { return $value===null?null:(new \DateTimeImmutable($value,new \DateTimeZone('UTC')))->format('Y-m-d\TH:i:s.u\Z'); }
 }

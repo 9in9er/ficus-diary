@@ -19,7 +19,7 @@ paths:
           content:
             application/json:
               schema: {type: object, properties: {data: {oneOf: [{$ref: '#/components/schemas/CollectionStatistics'}, {$ref: '#/components/schemas/Statistics'}]}, meta: {type: object}}}
-        '401': {description: Missing, expired or blocked session}
+        '401': {description: 'Missing, expired or blocked session'}
         '404': {description: Plant missing or unavailable to owner}
         '422': {description: Invalid filters or dates; collection accepts only actual care and at most 365 days}
         '429': {description: Read rate limit}
@@ -77,7 +77,7 @@ paths:
                       asOf: {type: string, format: date-time}
                       items: {type: array, items: {$ref: '#/components/schemas/CareTask'}}
                   meta: {type: object, properties: {requestId: {type: string}}}
-        '401': {description: Session missing, blocked or expired}
+        '401': {description: 'Session missing, blocked or expired'}
         '422': {description: Invalid query}
         '429': {description: Read rate limit}
   /api/v1/care/bulk:
@@ -133,7 +133,7 @@ paths:
         '401': {description: Session unavailable before admission or final completion}
         '403': {description: CSRF or Origin rejected}
         '409': {description: Original operation parameters changed}
-        '422': {description: Invalid body, date, delay or budget}
+        '422': {description: 'Invalid body, date, delay or budget'}
         '429': {description: Rate limit or sixteen unfinished operation admission budget}
   /api/v1/plants/{id}/care:
     post:
@@ -166,7 +166,7 @@ paths:
         '401': {description: Missing or expired session}
         '403': {description: CSRF or Origin rejected}
         '404': {description: Resource unavailable to owner}
-        '409': {description: Revision, cycle, event or idempotency conflict; unavailable state}
+        '409': {description: 'Revision, cycle, event or idempotency conflict; unavailable state'}
         '422': {description: Invalid command fields}
         '429': {description: Rate limit}
   /api/v1/care/history:
@@ -182,7 +182,7 @@ paths:
         - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
         - {in: query, name: cursor, schema: {type: string, maxLength: 2048}, description: Signed opaque v2 cursor bound to owner and normalized filters; page size may change}
       responses:
-        '200': {description: Owner-scoped valid nondeleted items and nullable signed keyset cursor; saved event_day is authoritative, no frozen snapshot between pages}
+        '200': {description: 'Owner-scoped valid nondeleted items and nullable signed keyset cursor; saved event_day is authoritative, no frozen snapshot between pages'}
         '401': {description: Missing or expired session}
         '422': {description: Invalid filters or cursor}
         '429': {description: Rate limit}
@@ -190,7 +190,7 @@ paths:
         '503': {description: Read execution budget exceeded}
 components:
   parameters:
-    State: {in: query, name: state, schema: {enum: [all, active, visible, hidden, sold, wishlist, trash]}, description: Current parent state; default all for history/plant statistics, visible for collection statistics}
+    State: {in: query, name: state, schema: {enum: [all, active, visible, hidden, sold, wishlist, trash]}, description: 'Current parent state; default all for history/plant statistics, visible for collection statistics'}
     Type: {in: query, name: type, schema: {enum: [all, watering, fertilizing, soilCheck, checkPostponed], default: all}}
     Period: {in: query, name: period, schema: {enum: ['7', '30', '90', '365', all]}, description: Incompatible with from/to. Without plantId collection rejects all and ranges over 365 days; plant statistics and financial statistics keep all-time}
     From: {in: query, name: from, schema: {type: string, format: date}, description: Inclusive persisted calendar day}
@@ -232,7 +232,7 @@ components:
         activityFrom: {type: string, format: date}
         historyIncomplete: {type: integer, minimum: 0, description: Eligible parents whose care archive is not initialized to version 1}
         historyCoverageComplete: {type: boolean, description: Does not promise recovery of historical events lost before archive initialization}
-        forecast: {type: [object, 'null'], description: Same-snapshot full ReadOnlyForecast for a single plant, including smart/adapted interval metadata; null for collection}
+        forecast: {type: [object, 'null'], description: 'Same-snapshot full ReadOnlyForecast for a single plant, including smart/adapted interval metadata; null for collection'}
         from: {type: string, format: date}
         to: {type: string, format: date}
         state: {type: string}
@@ -255,9 +255,15 @@ components:
         photoKey: {type: [string, 'null']}
         photoThumbKey: {type: [string, 'null']}
         photo: {type: [string, 'null']}
+        photoGeneration: {type: integer}
         wateringLog: {type: array, items: {type: string}}
         fertilizingLog: {type: array, items: {type: string}}
         soilCheckLog: {type: array, items: {type: object}}
+        careEntries:
+          type: array
+          maxItems: 48
+          items: {$ref: '#/components/schemas/OperativeEntry'}
+          description: Owner-scoped references for deletable entries in the operative projection
         wateringAt: {type: [string, 'null']}
         wateringSettings: {type: [object, 'null']}
         wateringCheckOverride: {type: [object, 'null']}
@@ -276,5 +282,13 @@ components:
             fertilize: {type: boolean}
             check: {type: boolean}
             bulkPostpone: {type: boolean}
+    OperativeEntry:
+      type: object
+      required: [type, at, id, revision]
+      properties:
+        type: {enum: [watering, fertilizing, soilCheck]}
+        at: {type: string}
+        id: {type: string}
+        revision: {type: integer, minimum: 1}
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-ficus_session}

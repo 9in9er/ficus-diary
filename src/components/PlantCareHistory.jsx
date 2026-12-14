@@ -13,15 +13,23 @@ const DAY_IN_MS = 24 * 60 * 60 * 1000;
 const POPOVER_GAP = 8;
 const VIEWPORT_MARGIN = 8;
 
-function calendarDayNumber(value) {
+function calendarDayNumber(value, timezone) {
+  if (timezone) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return null;
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : new Intl.DateTimeFormat('sv-SE', {
+      timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(date);
+    return Date.parse(day) / DAY_IN_MS;
+  }
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
   return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_IN_MS;
 }
 
-export function getCareHistoryStats(log) {
+export function getCareHistoryStats(log, timezone) {
   const entries = (Array.isArray(log) ? log : [])
-    .map((value) => ({ value, day: calendarDayNumber(value) }))
+    .map((value) => ({ value, day: calendarDayNumber(value, timezone) }))
     .filter(({ day }) => day !== null)
     .sort((a, b) => b.day - a.day);
 
@@ -56,16 +64,20 @@ function pluralizeDays(value) {
 export default function PlantCareHistory({
   plantId, log, title, historyTitle, emptyMessage, icon, iconAlt,
   actionClassName, actionLabel, listClassName, isTrash, isPending, onAction, onDelete, forecast,
-  soilCheckLog, onDeleteSoilCheck, onCheck, onPostpone, forecastVariant,
+  soilCheckLog, onDeleteSoilCheck, onCheck, onPostpone, forecastVariant, timezone,
 }) {
   const popupId = useId();
   const anchorRef = useRef(null);
   const popupRef = useRef(null);
   const [isOpen, setIsOpen] = useState(false);
   const [position, setPosition] = useState({ top: 0, left: 0, width: 300, visibility: 'hidden' });
-  const daysSinceLast = forecast ? forecast.elapsedDays : getDaysSinceLastAction(log);
-  const elapsed = daysSinceLast === 0 ? 'сегодня' : forecast ? `${daysSinceLast} ${forecastDays(daysSinceLast)} назад` : `${daysSinceLast} дн. назад`;
-  const { rows, average } = getCareHistoryStats(log);
+  const { rows, average } = getCareHistoryStats(log, timezone);
+  const daysSinceLast = forecast ? forecast.elapsedDays : timezone && rows.length
+    ? calendarDayNumber(new Date().toISOString(), timezone) - rows[0].day : getDaysSinceLastAction(log);
+  const elapsed = daysSinceLast === null ? '' : daysSinceLast === 0 ? 'сегодня' : forecast ? `${daysSinceLast} ${forecastDays(daysSinceLast)} назад` : `${daysSinceLast} дн. назад`;
+  const careDate = value => timezone
+    ? new Intl.DateTimeFormat('ru-RU', { timeZone: value.length === 10 ? 'UTC' : timezone }).format(new Date(value))
+    : formatDate(value);
   const checks = readSoilChecks(soilCheckLog).slice().reverse();
   const careType = actionClassName === 'btnWatering' ? 'watering' : 'fertilizing';
 
@@ -148,23 +160,23 @@ export default function PlantCareHistory({
       {checks.length > 0 && <details className='soilCheckHistory'>
         <summary>Проверки грунта ({checks.length})</summary>
         <ul>{checks.map(check => <li key={check.checkedAt}>
-          <span><time dateTime={check.checkedAt}>{formatDate(check.checkedAt)}</time> · {soilConditionLabel[check.condition]}</span>
+          <span><time dateTime={check.checkedAt}>{careDate(check.checkedAt)}</time> · {soilConditionLabel[check.condition]}</span>
           {!isTrash && onDeleteSoilCheck && <button className='plantCareDelete' type='button' disabled={isPending}
-            aria-label={`Удалить проверку грунта: ${formatDate(check.checkedAt)}`} onClick={() => onDeleteSoilCheck(check.checkedAt)}><img src={deleteIcon} alt='' /></button>}
+            aria-label={`Удалить проверку грунта: ${careDate(check.checkedAt)}`} onClick={() => onDeleteSoilCheck(check.checkedAt)}><img src={deleteIcon} alt='' /></button>}
         </li>)}</ul>
       </details>}
       <ul className={`plantCarePopoverList ${listClassName}`}>
         {rows.map(({ value, interval }, index) => (
           <li key={`${value}-${index}`}>
             <span className='plantCareDot' aria-hidden='true' />
-            <time dateTime={value}>{formatDate(value)}</time>
+            <time dateTime={value}>{careDate(value)}</time>
             <span className='plantCareInterval'>{interval === null ? '—' : `+${interval} дн.`}</span>
-            {!isTrash && (
+            {!isTrash && onDelete && (
               <button
                 className='plantCareDelete'
                 type='button'
                 disabled={isPending}
-                aria-label={`Удалить запись: ${historyTitle.toLowerCase()}, ${formatDate(value)}`}
+                aria-label={`Удалить запись: ${historyTitle.toLowerCase()}, ${careDate(value)}`}
                 onClick={() => onDelete(plantId, log, value)}
               >
                 <img src={deleteIcon} alt='' />

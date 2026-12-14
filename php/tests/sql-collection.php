@@ -57,5 +57,6 @@ try{
     $db->execute('UPDATE users SET plant_limit_override=62 WHERE id=?',['collection_owner']);check($request('POST','/api/v1/plants',['name'=>'Over quota'])['status']===429,'plant quota exceeded');
     check(!Ficus\Next\DomainConfig::environment()->permanentDelete,'permanent delete gate stays off');
     if(getenv('FICUS_SQL_LIFECYCLE_TESTS')==='isolated')require __DIR__.'/plant-lifecycle-scenarios.php';
+    if(getenv('FICUS_SQL_CARE_TESTS')==='isolated')require __DIR__.'/care-frontend-scenarios.php';
     echo "PASS $count focused collection/domain assertions; HTTPS adapter separately covered by frontend smoke\n";
 }finally{$pdo=null;$admin->exec("DROP DATABASE `$database`");}

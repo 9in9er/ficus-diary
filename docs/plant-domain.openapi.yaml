@@ -19,14 +19,14 @@ paths:
         - {name: timezone, in: query, schema: {type: string}}
         - {name: asOf, in: query, schema: {type: string, format: date-time}}
       responses:
-        '200': {description: 'Envelope data: items (compact DTO), total, limit, offset, quota (used/active/limit)'}
+        '200': {description: 'Envelope data: items (compact DTO), total, limit, offset, quota (used/active/limit). Active items include the same care read fields as plant detail.'}
     post:
       parameters: [{$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Key'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Create'}}}}
       responses: {'201': {description: 'Envelope data: id, revision; exact replay uses same ID'}}
   /plants/{id}:
     parameters: [{$ref: '#/components/parameters/Plant'}]
-    get: {responses: {'200': {description: 'Compact plant DTO with latest3 notes and operative care projection'}, '404': {$ref: '#/components/responses/Missing'}}}
+    get: {responses: {'200': {description: 'Compact plant DTO with latest3 notes and operative care projection. Active plants include forecast (server WateringForecast), nextCheck (account calendar date or null), wateringAt (cycle source string or null) and careEntries (up to 48 OperativeEntry references from care-domain.openapi.yaml).'}, '404': {$ref: '#/components/responses/Missing'}}}
     patch:
       parameters: [{$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/Revision'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Patch'}}}}
@@ -40,7 +40,7 @@ paths:
     post:
       parameters: [{$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/Revision'}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false, properties: {acquiredAt: {type: string, format: date}}}}}}
-      responses: {'200': {description: Same plant ID acquired, existing non-reset data preserved}}
+      responses: {'200': {description: 'Same plant ID acquired, existing non-reset data preserved'}}
   /plants/{id}/sale:
     parameters: [{$ref: '#/components/parameters/Plant'}]
     post:
@@ -56,7 +56,7 @@ paths:
     post:
       parameters: [{$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/Revision'}]
       requestBody: {$ref: '#/components/requestBodies/Empty'}
-      responses: {'200': {description: Trash flag set, previous states retained}}
+      responses: {'200': {description: 'Trash flag set, previous states retained'}}
   /plants/{id}/restore:
     parameters: [{$ref: '#/components/parameters/Plant'}]
     post:
@@ -77,7 +77,7 @@ paths:
     patch:
       parameters: [{$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/Revision'}]
       requestBody: {$ref: '#/components/requestBodies/Text'}
-      responses: {'200': {description: Note revision updated, creation/order retained}}
+      responses: {'200': {description: 'Note revision updated, creation/order retained'}}
     delete:
       parameters: [{$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/Revision'}]
       requestBody: {$ref: '#/components/requestBodies/Empty'}

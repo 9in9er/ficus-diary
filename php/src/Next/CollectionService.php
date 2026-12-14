@@ -43,6 +43,6 @@ final class CollectionService
             $total=(int)$this->db->execute('SELECT COUNT(*) FROM plants WHERE '.$where,$args)->fetchColumn();
             $rows=$this->db->execute('SELECT '.PlantRepository::COLUMNS.' FROM plants WHERE '.$where.' ORDER BY '.$pin.$orders[$sort].",id LIMIT $limit OFFSET $offset",$args)->fetchAll();
         }
-        return ['items'=>$this->plants->hydrate($owner,$rows),'total'=>$total,'limit'=>$limit,'offset'=>$offset,'quota'=>$this->domain->usage($owner)];
+        return ['items'=>$this->plants->hydrate($owner,$rows,$now??null),'total'=>$total,'limit'=>$limit,'offset'=>$offset,'quota'=>$this->domain->usage($owner)];
     }
 }

@@ -99,7 +99,7 @@ function LocalAccount() {
   const { user, logout, reauth } = useAuth();
   const [password, setPassword] = useState(''), [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
   return <div className='mainBlock'><Header showCount={false} /><p>Локальный SQL-режим: {user.email}</p>
-    <p>Уход, фотографии и остальные разделы пока недоступны. Их перенос начнётся на следующих этапах.</p>
+    <p>Фотографии и расширенная статистика будут подключены на следующих этапах.</p>
     <form onSubmit={async e => { e.preventDefault(); if (busy) return; setBusy(true); try { await reauth(password); setMessage('Личность подтверждена.'); } catch (error) { setMessage(errorText(error)); } finally { setPassword(''); setBusy(false); } }}><label>Подтвердите пароль<input type='password' autoComplete='current-password' required value={password} disabled={busy} onChange={e => setPassword(e.target.value)} /></label><button disabled={busy}>Подтвердить</button></form><p role='status'>{message}</p>
     <button disabled={busy} onClick={() => { void logout(); }}>Выйти</button> <Link to='/'>На главную</Link></div>;
 }
@@ -107,6 +107,7 @@ export default function SqlApp() {
   assertLocalOrigin(window.location.origin);
   const SqlPlantsPage = require('./SqlPlantsPage').default;
   const SqlPlantDomain = require('./SqlPlantsPage').SqlPlantDomain;
+  const SqlCarePage = require('./SqlCarePage').default;
   return <BrowserRouter><AuthProvider><Routes>
     <Route path='/login' element={<SqlAuthScreen />} />
     <Route path='/auth/action' element={<SqlAuthScreen consumeAction={takeAction} />} />
@@ -114,6 +115,7 @@ export default function SqlApp() {
     <Route element={<AuthGuard><SqlPlantDomain><Outlet /></SqlPlantDomain></AuthGuard>}>
       <Route path='/plants' element={<SqlPlantsPage />} />
       <Route path='/wishlist' element={<SqlPlantsPage isWishlist />} />
+      <Route path='/care' element={<SqlCarePage />} />
     </Route>
     <Route path='*' element={<AuthGuard><LocalAccount /></AuthGuard>} />
   </Routes></AuthProvider></BrowserRouter>;

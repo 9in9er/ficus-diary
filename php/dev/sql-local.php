@@ -55,6 +55,14 @@ try{
                 $file=$this->directory.'/mail-'.bin2hex(random_bytes(8)).'.json';file_put_contents($file,json_encode($message,JSON_THROW_ON_ERROR));chmod($file,0600);
             }
         },100);
+    }elseif($command==='seed-care-bulk'){
+        $db=new AuthRepository($pdo);$owner=$db->byEmail('local@example.invalid');if(!$owner)throw new RuntimeException('Synthetic operator required');
+        $repo=new PlantRepository($pdo);
+        for($i=0;$i<20;$i++){
+            $id=sprintf('care_measure_%02d',$i);
+            $repo->create($owner['id'],$id,'Care measure '.$i);
+            $db->execute('UPDATE plants SET watering_settings=? WHERE user_id=? AND id=?',['{"mode":"fixed","fixedIntervalDays":1}',$owner['id'],$id]);
+        }
     }elseif(in_array($command,['seed-lifecycle-reference','seed-lifecycle-pages'],true)){
         $db=new AuthRepository($pdo);$owner=$db->byEmail('local@example.invalid');if(!$owner)throw new RuntimeException('Synthetic operator required');
         if($command==='seed-lifecycle-reference'){

@@ -31,6 +31,6 @@ final class CareDashboard
         $counts['attention']=$counts['overdue']+$counts['today'];$keys=$mode==='all'?array_keys($groups):($mode==='upcoming'?['upcoming']:['overdue','today']);$visible=[];$groupCounts=[];
         foreach($groups as $g=>&$items)usort($items,static fn($a,$b)=>($a['forecast']['daysUntilCheck']??PHP_INT_MAX)<=>($b['forecast']['daysUntilCheck']??PHP_INT_MAX));unset($items);
         foreach($keys as $g){$selected=array_values(array_filter($groups[$g],static fn($p)=>($search===''||str_contains(mb_strtolower($p['name']),$search))&&match($filter){'overdue','today'=>$g===$filter,'upcoming'=>$p['forecast']['daysUntilCheck']!==null&&$p['forecast']['daysUntilCheck']>0&&$p['forecast']['daysUntilCheck']<=7,'wateredToday'=>$p['wateredToday'],default=>true}));$groupCounts[$g]=count($selected);foreach($selected as $p)$visible[]=['group'=>$g,...$p];}
-        return ['counts'=>$counts,'groups'=>$groupCounts,'total'=>count($visible),'items'=>array_slice($visible,$offset,$limit),'timezone'=>$zone->getName(),'asOf'=>$now->format(DATE_ATOM)];
+        return ['counts'=>$counts,'groups'=>$groupCounts,'total'=>count($visible),'items'=>CareCardFields::withReferences($this->db->pdo,$owner,array_slice($visible,$offset,$limit)),'timezone'=>$zone->getName(),'asOf'=>$now->format(DATE_ATOM)];
     }
 }

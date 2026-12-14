@@ -66,6 +66,7 @@ async function main() {
     const reauth = await api.reauth(password); client.setCsrf(reauth.csrfToken); check(reauth.reauthenticated, 'reauth rotation through HTTPS');
     if (process.env.FICUS_SQL_COLLECTION_SMOKE === '1') await require('./sql-collection-smoke.cjs')({ loadTs, client, wire, fixture, check });
     if (process.env.FICUS_SQL_LIFECYCLE_SMOKE === '1') await require('./sql-lifecycle-smoke.cjs')({ loadTs, client, wire, fixture, check });
+    if (process.env.FICUS_SQL_CARE_SMOKE === '1') await require('./sql-care-smoke.cjs')({ loadTs, client, wire, fixture, check });
     await api.logout(); const anon = await api.session(); client.setCsrf(anon.csrfToken); check(anon.user === null, 'logout clears protected identity');
     await api.post('password/forgot', { email: 'local@example.invalid' }); const reset = proof('reset_password', 'local@example.invalid'); const nextPassword = require('node:crypto').randomBytes(24).toString('hex');
     await api.post('password/reset', { token: reset, newPassword: nextPassword }); fs.writeFileSync(path.join(directory, 'account.txt'), nextPassword); check(true, 'password reset consumes isolated outbox proof without SMTP');

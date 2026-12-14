@@ -29,7 +29,7 @@ import { isSold, purchasePriceText, formatMoney, priceDifference, formatDifferen
 import { exactMoney, decimalDifference } from '../utils/decimalMoney';
 const PlantCareStatistics = process.env.REACT_APP_BACKEND === 'sql-local' ? () => null : require('./CareStatistics').default;
 
-function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash = false, isPending, runAction: executeAction, onSale, wateringForecast, sqlMode = false, notesPanel }) {
+function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash = false, isPending, runAction: executeAction, onSale, wateringForecast, sqlMode = false, notesPanel, timezone }) {
   const {
     handleWaterPlant, handleFertilizePlant, deleteWateringEntry, deleteFertilizingEntry,
     handleDeletePlant, toggleNeedReplant, togglePinPlant, toggleHidePlant,
@@ -55,7 +55,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
   const olderNotes = sortedNotes.slice(3);
   const wateringLog = Array.isArray(plant.wateringLog) ? plant.wateringLog : [];
   const forecast = !isTrash && isActivePlant(plant)
-    ? wateringForecast ?? getWateringForecast(wateringLog, new Date(), plant.wateringSettings, plant.soilCheckLog, plant.wateringCheckOverride) : null;
+    ? (sqlMode ? wateringForecast : wateringForecast ?? getWateringForecast(wateringLog, new Date(), plant.wateringSettings, plant.soilCheckLog, plant.wateringCheckOverride)) : null;
   const fertilizingLog = Array.isArray(plant.fertilizingLog) ? plant.fertilizingLog : [];
   const needReplant = !!plant.replanted;
   const isPinned = !!plant.pinned;
@@ -128,7 +128,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
     >
       {isPending && <CardSavingOverlay />}
       {soilDialog && forecast && forecast.mode !== 'off' && <SoilCheckDialog plant={plant} postpone={soilDialog === 'postpone'} isPending={isPending}
-        onClose={() => setSoilDialog(null)} onSave={action => runAction(() => actions.saveSoilCheck(plant.id, action), 'Не удалось сохранить проверку. Попробуйте ещё раз.')} />}
+        sqlMode={sqlMode} onClose={() => setSoilDialog(null)} onSave={(action, revision) => runAction(() => sqlMode ? actions.saveSoilCheck(plant.id, action, revision) : actions.saveSoilCheck(plant.id, action), 'Не удалось сохранить проверку. Попробуйте ещё раз.')} />}
       {confirmCancelSale && <ModalDialog labelledBy={`cancelSale-${plant.id}`} onClose={() => setConfirmCancelSale(false)} isBusy={isPending}>
         <h2 id={`cancelSale-${plant.id}`}>Отменить продажу?</h2>
         <p>«{plant.name}» вернётся в основную коллекцию. Цена и дата продажи будут очищены.</p>
@@ -174,7 +174,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
 
                   {!sold && <><PlantCareHistory
                     plantId={plant.id}
-                    log={wateringLog}
+                    log={wateringLog} timezone={timezone}
                     forecast={forecast}
                     forecastVariant='card'
                     soilCheckLog={plant.soilCheckLog}
@@ -189,7 +189,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                     actionClassName='btnWatering'
                     listClassName='wateringList'
                     isTrash={isTrash}
-                    isPending={isPending || sqlMode}
+                    isPending={isPending}
                     onAction={() => runAction(
                       () => handleWaterPlant(plant.id, wateringLog),
                       'Не удалось сохранить полив. Попробуйте ещё раз.'
@@ -201,7 +201,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                   />
                   <PlantCareHistory
                     plantId={plant.id}
-                    log={fertilizingLog}
+                    log={fertilizingLog} timezone={timezone}
                     title='Удобрение'
                     historyTitle='История удобрения'
                     emptyMessage='Ещё не удобряли'
@@ -210,7 +210,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                     actionClassName='btnFertilizing'
                     listClassName='fertilizingList'
                     isTrash={isTrash}
-                    isPending={isPending || sqlMode}
+                    isPending={isPending}
                     onAction={() => runAction(
                       () => handleFertilizePlant(plant.id, fertilizingLog),
                       'Не удалось сохранить удобрение. Попробуйте ещё раз.'

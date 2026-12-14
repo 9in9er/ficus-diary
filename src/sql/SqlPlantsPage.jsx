@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { PlantApi, PlantStore, userFields } from '../api/plants';
 import { ApiError, idempotencyKey } from '../api/client';
@@ -16,22 +16,38 @@ import WishlistCard from '../components/WishlistCard';
 import WishlistForm from '../components/WishlistForm';
 import PlantSaleDialog from '../components/PlantSaleDialog';
 import SalesSummary from '../components/SalesSummary';
+import { CareApi, CareStore } from '../api/care';
+import { displayForecast, operativeDelete, useAccountDay } from './carePresentation';
 const Context = createContext(null);
 export const useSqlPlants = () => useContext(Context);
 export function plantError(error) {
-  return ({ pending_mutation: 'Результат предыдущего запроса неизвестен. Повторите его с прежними данными перед изменением формы.', plant_quota: 'Достигнут лимит растений.', note_quota: 'Достигнут лимит заметок. Существующие записи сохранены.', note_budget: 'Достигнут общий лимит текста заметок.', revision_conflict: 'Растение изменилось в другой вкладке. Ваши данные сохранены. Загрузите актуальное состояние перед новым сохранением.', unavailable: 'Действие будет подключено на следующем этапе.' })[error?.code] || errorText(error);
+  return ({ pending_mutation: 'Результат предыдущего запроса неизвестен. Повторите его с прежними данными перед изменением формы.', plant_quota: 'Достигнут лимит растений.', note_quota: 'Достигнут лимит заметок. Существующие записи сохранены.', note_budget: 'Достигнут общий лимит текста заметок.', watering_cycle_conflict: 'Цикл полива изменился. Обновите данные и откройте проверку заново.', care_entry_unavailable: 'Запись недоступна для удаления. Обновите историю.', care_history_version_mismatch: 'Обновите приложение перед записью ухода.', revision_conflict: 'Растение изменилось в другой вкладке. Ваши данные сохранены. Загрузите актуальное состояние перед новым сохранением.', unavailable: 'Действие будет подключено на следующем этапе.' })[error?.code] || errorText(error);
 }
-function Provider({ children, client, identity, initialView = 'collection' }) {
-  const [store] = useState(() => new PlantStore(new PlantApi(client), initialView));
+function Provider({ children, client, identity, initialView = 'collection', initialCare = false }) {
+  const [store] = useState(() => new PlantStore(new PlantApi(client), initialView, !initialCare));
+  const [startOnMount] = useState(!initialCare);
+  const [care] = useState(() => new CareStore(new CareApi(client), () => store.reconcileCare()));
   const [state, setState] = useState(null);
   const [noteTexts, setNoteTexts] = useState({});
   const previous = useRef(identity);
-  useEffect(() => { const unsubscribe = store.subscribe(setState); void store.start(); return () => { unsubscribe(); store.dispose(); }; }, [store]);
+  useEffect(() => {
+    const unsubscribe = store.subscribe(setState);
+    if (startOnMount) void store.start();
+    return () => { unsubscribe(); care.dispose(); store.dispose(); };
+  }, [store, care, startOnMount]);
   useEffect(() => client.registerCache(() => setNoteTexts({})), [client]);
-  useEffect(() => { if (previous.current !== identity) { previous.current = identity; void store.refresh(); } }, [identity, store]);
-  return <Context.Provider value={{ store, state, noteTexts, setNoteTexts }}>{state ? children : <p>Загружаем коллекцию…</p>}</Context.Provider>;
+  const refresh = useCallback(() => { if (care.active) void care.load(); else void store.refresh(); }, [care, store]);
+  useEffect(() => { if (previous.current !== identity) { previous.current = identity; refresh(); } }, [identity, refresh]);
+  useAccountDay(state?.settings?.timezone, refresh);
+  return <Context.Provider value={{ store, state, care, noteTexts, setNoteTexts }}>{state ? children : <p>Загружаем коллекцию…</p>}</Context.Provider>;
 }
-export function SqlPlantDomain({ children }) { const { apiClient, user } = useAuth(); const location = useLocation(); return apiClient ? <Provider key={user.id} client={apiClient} identity={user} initialView={location.pathname === '/wishlist' ? 'wishlist' : 'collection'}>{children}</Provider> : <p>Проверяем сессию…</p>; }
+export function SqlPlantDomain({ children }) {
+  const { apiClient, user } = useAuth();
+  const { pathname } = useLocation();
+  return apiClient ? <Provider key={user.id} client={apiClient} identity={user}
+    initialView={pathname === '/wishlist' ? 'wishlist' : 'collection'} initialCare={pathname === '/care'}>{children}</Provider>
+    : <p>Проверяем сессию…</p>;
+}
 export default function SqlPlantsPage({ isWishlist = false }) { const shared = useContext(Context), { apiClient, user } = useAuth(); const page = <Collection key={isWishlist ? 'wishlist' : 'collection'} isWishlist={isWishlist} />; return shared ? page : apiClient ? <Provider key={user.id} client={apiClient} identity={user} initialView={isWishlist ? 'wishlist' : 'collection'}>{page}</Provider> : <p>Проверяем сессию…</p>; }
 const blank = () => ({ name: '', acquiredAt: '', price: '', description: '', links: '', wateringSettings: { mode: 'smart' } });
 export function fieldsFromDraft(draft, wishlist = false) { return { name: draft.name, acquiredAt: draft.acquiredAt || null, price: draft.price === '' ? null : draft.price, description: draft.description, links: draft.links.split('\n').map(link => link.trim()).filter(Boolean), ...(!wishlist ? { wateringSettings: draft.wateringSettings } : {}) }; }
@@ -92,17 +108,31 @@ function Collection({ isWishlist = false }) {
   const view = isWishlist ? wishTrash ? 'wishlistTrash' : 'wishlist' : showArchive ? archiveTab === 'sold' ? 'sold' : 'trash' : 'collection';
   const showTrash = view === 'trash' || view === 'wishlistTrash', showSold = view === 'sold', query = store.queryFor(view), currentView = state.view === view;
   const items = currentView ? state.items : [];
-  useEffect(() => { setSearch(store.queryFor(view).search); void store.select(view); }, [view, store]);
+  useEffect(() => {
+    setSearch(store.queryFor(view).search);
+    const resumed = store.resumeCollection();
+    void store.select(view).then(() => { if (resumed && !state.settings) void store.start(); });
+  // Settings may arrive during the first list request; they do not switch sections.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, store]);
   const [search, setSearch] = useState(''), [addOpen, setAddOpen] = useState(false), [error, setError] = useState(''), [pending, setPending] = useState(new Set());
   const [conflict, setConflict] = useState(null); const busy = useRef(new Set()), draftId = useRef(idempotencyKey()), queryPatch = useRef(null);
   editor.locked = !!editor.editingId && store.hasPending('plant:' + editor.editingId) && !pending.has(editor.editingId);
   const changeQuery = patch => { if (!queryPatch.current) { queryPatch.current = {}; Promise.resolve().then(() => { const value = queryPatch.current; queryPatch.current = null; void store.setQuery(value, view); }); } Object.assign(queryPatch.current, patch); };
   useEffect(() => { const timer = setTimeout(() => { if (state.view === view && search !== store.query.search) void store.setQuery({ search }); }, 250); return () => clearTimeout(timer); }, [search, store, state.view, view]);
-  async function run(slot, work) { if (busy.current.has(slot)) return false; busy.current.add(slot); setPending(new Set(busy.current)); setError(''); setConflict(null); try { await work(); return true; } catch (failure) { setError(plantError(failure)); setConflict(failure.code === 'revision_conflict' ? slot : null); return false; } finally { busy.current.delete(slot); setPending(new Set(busy.current)); } }
+  async function run(slot, work) { if (busy.current.has(slot)) return false; busy.current.add(slot); setPending(new Set(busy.current)); setError(''); setConflict(null); try { await work(); return true; } catch (failure) { setError(plantError(failure)); setConflict(['revision_conflict', 'watering_cycle_conflict'].includes(failure.code) ? slot : null); return false; } finally { busy.current.delete(slot); setPending(new Set(busy.current)); } }
   const unsupported = () => Promise.reject(new ApiError(0, 'unavailable'));
   const revision = id => items.find(plant => plant.id === id).revision;
   const lifecycle = (id, action, body = {}, version = revision(id)) => store.lifecycle(id, action, body, version);
-  const actions = { handleDeletePlant: id => lifecycle(id, 'trash'), restorePlant: id => lifecycle(id, 'restore'), permanentlyDeletePlant: unsupported, handleWaterPlant: unsupported, handleFertilizePlant: unsupported,
+  const record = (id, command, version = revision(id)) => store.care(id, command, version);
+  const removeCare = (id, type, at) => record(id, operativeDelete(items.find(plant => plant.id === id), type, at));
+  const actions = { handleDeletePlant: id => lifecycle(id, 'trash'), restorePlant: id => lifecycle(id, 'restore'), permanentlyDeletePlant: unsupported,
+    handleWaterPlant: id => record(id, { kind: 'water' }),
+    handleFertilizePlant: id => record(id, { kind: 'fertilize' }),
+    saveSoilCheck: (id, command, version) => record(id, command, version),
+    deleteWateringEntry: (id, log, at) => removeCare(id, 'watering', at),
+    deleteFertilizingEntry: (id, log, at) => removeCare(id, 'fertilizing', at),
+    deleteSoilCheck: (id, at) => removeCare(id, 'soilCheck', at),
     acquireWish: id => lifecycle(id, 'acquire'), cancelSale: (id, version) => lifecycle(id, 'cancel-sale', {}, version ?? revision(id)),
     saveWish: id => store.patch(id, editor.changes(), editor.base.current.revision),
     savePlant: id => editor.draft.hasSale ? lifecycle(id, 'sale', { soldAt: editor.draft.soldAt, salePrice: editor.draft.salePrice, fields: editor.changes() }, editor.base.current.revision) : store.patch(id, editor.changes(), editor.base.current.revision),
@@ -122,7 +152,7 @@ function Collection({ isWishlist = false }) {
     gridColumns={compact && layout.compactColumns ? 8 : visible} regularColumns={layout.regularColumns} compactColumns={layout.compactColumns} setGridColumns={value => preference(isWishlist ? { wishlistGridColumns: value } : { plantsGridColumns: value })} mobileCompact={!isWishlist && (prefs.plantsMobileCompact || false)} setMobileCompact={value => preference({ plantsMobileCompact: value })} />
     {!isWishlist && showArchive && <div className='archiveTabs' role='group' aria-label='Разделы архива'><button className='btn filterChip' aria-pressed={archiveTab === 'sold'} onClick={() => setArchiveTab('sold')}>Проданные</button><button className='btn filterChip' aria-pressed={archiveTab === 'trash'} onClick={() => setArchiveTab('trash')}>Корзина</button></div>}
     {showSold && <SalesSummary sqlMode serverSummary={state.summary} loading={state.summaryLoading} error={state.summaryError ? plantError(state.summaryError) : ''} onRetry={() => { void store.loadSummary(); }} />}
-    <p className='wishlistHint'>Фото, запись ухода и расширенная статистика будут подключены на следующих этапах. Окончательное удаление недоступно.</p>
+    <p className='wishlistHint'>Фото и расширенная статистика будут подключены на следующих этапах. Окончательное удаление недоступно.</p>
     {feedback && <p role='status'>{feedback}</p>}
     {error && <p className='formError' role='alert'>{error}</p>}
     {store.pendingOperations().map(operation => <button key={operation.slot} disabled={pending.has(operation.id || operation.slot)} onClick={async () => { if (await run(operation.id || operation.slot, () => store.replay(operation.slot))) { if (editor.editingId === operation.id) editor.cancelEdit(); if (operation.slot === 'create:' + draftId.current) { add.cancelEdit(); setAddOpen(false); draftId.current = idempotencyKey(); } } }}>Повторить незавершённое {operation.id ? 'действие' : 'создание'}</button>)}
@@ -133,7 +163,7 @@ function Collection({ isWishlist = false }) {
     {state.error && <p className='formError' role='alert'>{plantError(state.error)} <button onClick={() => { void store.start(); }}>Повторить загрузку</button></p>}
     {currentView && !state.loading && !state.error && !items.length && <p className='startMessage' role='status'>{showTrash ? 'Корзина пуста.' : showSold ? 'Здесь будут отображаться проданные растения' : search || query.hidden === 'only' || query.needsReplant || query.due ? 'Нет растений с учётом выбранных фильтров.' : isWishlist ? 'Добавьте первое растение в вишлист!' : 'Добавьте первое растение!'}</p>}
     <div className={`plantListWrap plantListWrap--columns-${visible} ${compact ? 'plantListWrap--compact' : ''} ${!isWishlist && prefs.plantsMobileCompact ? 'plantListWrap--mobile-compact' : ''}`} role='list' aria-label={isWishlist ? 'Вишлист' : 'Растения'}>
-      {items.map(plant => isWishlist ? <WishlistCard key={plant.id} plant={plant} actions={actions} editor={editor} sqlMode isTrash={showTrash} isPending={pending.has(plant.id)} onAcquired={() => setFeedback('Перемещение выполнено.')} runAction={work => run(plant.id, work)} /> : <PlantCard key={plant.id} plant={plant} actions={actions} editor={editor} sqlMode notesPanel={<Notes plant={plant} readOnly={showSold || showTrash} />} isTrash={showTrash} noteText='' onNoteTextChange={() => {}} isPending={pending.has(plant.id)} onSale={() => { if (store.hasPending('plant:' + plant.id)) setError('Сначала повторите незавершённое действие.'); else setSellingPlant(plant); }} runAction={work => run(plant.id, work)} />)}
+      {items.map(plant => isWishlist ? <WishlistCard key={plant.id} plant={plant} actions={actions} editor={editor} sqlMode isTrash={showTrash} isPending={pending.has(plant.id)} onAcquired={() => setFeedback('Перемещение выполнено.')} runAction={work => run(plant.id, work)} /> : <PlantCard key={plant.id} plant={plant} actions={actions} editor={editor} sqlMode wateringForecast={displayForecast(plant)} timezone={state.settings?.timezone} notesPanel={<Notes plant={plant} readOnly={showSold || showTrash} />} isTrash={showTrash} noteText='' onNoteTextChange={() => {}} isPending={pending.has(plant.id)} onSale={() => { if (store.hasPending('plant:' + plant.id)) setError('Сначала повторите незавершённое действие.'); else setSellingPlant(plant); }} runAction={work => run(plant.id, work)} />)}
     </div>
     {state.moreError && <p className='formError' role='alert'>{plantError(state.moreError)}</p>}
     {!state.loading && state.nextOffset < state.total && <button className='btn' disabled={state.loadingMore} onClick={() => { void store.load(true); }}>{state.loadingMore ? 'Загружаем…' : state.moreError ? 'Повторить дозагрузку' : 'Показать ещё'}</button>}

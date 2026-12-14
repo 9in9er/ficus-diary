@@ -1,7 +1,8 @@
 import { ApiError, idempotencyKey, SqlApiClient } from './client';
+import type { CareCommand, CareFields } from './care';
 export interface Note { id: string; text: string; createdAt: string; revision: number; ordinal?: number }
 export interface WateringSettings { mode: 'smart' | 'fixed' | 'off'; fixedIntervalDays?: number }
-export interface Plant {
+export interface Plant extends CareFields {
   id: string; name: string; description: string | null; links: string[]; price: string | null;
   acquiredAt: string | null; createdAt: string | null; revision: number; photoGeneration: number;
   photoKey: string | null; photoThumbKey: string | null; photo: string | null;
@@ -22,7 +23,7 @@ export interface SalesSummary { count: number; revenue: string; purchase: string
 export interface Settings { timezone: string; preferences: Preferences; revision: number }
 export interface NotePage { items: Note[]; total: number }
 const fields = ['name', 'description', 'links', 'acquiredAt', 'price', 'pinned', 'hidden', 'replanted', 'wateringSettings'] as const;
-const plantKeys = ['id','name','description','links','price','acquiredAt','createdAt','revision','photoGeneration','photoKey','photoThumbKey','photo','pinned','hidden','replanted','isWishlisted','soldAt','deletedAt','salePrice','notes','notesCount','wateringLog','fertilizingLog','soilCheckLog','wateringSettings','wateringCheckOverride','careHistoryVersion','careHistoryRevision'] as const;
+const plantKeys = ['id','name','description','links','price','acquiredAt','createdAt','revision','photoGeneration','photoKey','photoThumbKey','photo','pinned','hidden','replanted','isWishlisted','soldAt','deletedAt','salePrice','notes','notesCount','wateringLog','fertilizingLog','soilCheckLog','wateringSettings','wateringCheckOverride','careHistoryVersion','careHistoryRevision','forecast','nextCheck','wateringAt','careEntries'] as const;
 export function plantDto(value: Plant): Plant {
   if (!value || typeof value.id !== 'string' || typeof value.name !== 'string' || !Number.isSafeInteger(value.revision) || !Array.isArray(value.notes) || (value.price !== null && typeof value.price !== 'string')) throw new ApiError(0, 'invalid_response');
   // Keep the public DTO, never SQL source envelopes. DECIMAL and calendar days stay strings.
@@ -75,7 +76,36 @@ export class PlantStore {
   private drafts = new Set<string>(); private refreshPending = false;
   get query(): Query { return this.selection().query; }
   set query(value: Query) { this.selection().query = value; }
-  constructor(public readonly api: PlantApi, view: View = 'collection') { this.active = view; this.state = empty(view); this.unregister = api.client.registerCache(() => this.clear()); }
+  private showingCollection: boolean;
+  constructor(public readonly api: PlantApi, view: View = 'collection', showingCollection = true) { this.active = view; this.showingCollection = showingCollection; this.state = empty(view); this.unregister = api.client.registerCache(() => this.clear()); }
+  pauseCollection(): void {
+    this.showingCollection = false;
+    const selection = this.selection();
+    selection.abort?.abort(); selection.version++; selection.dirty = true;
+  }
+  resumeCollection(): boolean {
+    const wasPaused = !this.showingCollection;
+    this.showingCollection = true;
+    return wasPaused;
+  }
+  invalidateCare(): void { this.selection('collection').dirty = true; }
+  reconcileCare(): void {
+    this.invalidateCare();
+    if (this.showingCollection && this.active === 'collection') void this.load();
+  }
+  async care(id: string, command: CareCommand, revision: number): Promise<void> {
+    const epoch = this.epoch;
+    await this.mutate('plant:' + id, this.api.path(id) + '/care', 'POST', command, revision);
+    this.current(epoch);
+    await this.afterCare(id);
+  }
+  private async afterCare(id: string): Promise<void> {
+    const epoch = this.epoch;
+    this.invalidateCare();
+    if (!this.showingCollection || this.active !== 'collection') return;
+    if (this.query.due || ['watering', 'check'].includes(this.query.sort)) await this.load();
+    else await this.detail(id).catch(error => { if (epoch === this.epoch) this.emit({ error }); });
+  }
   queryFor(view: View): Query { return this.selection(view).query; }
   entity(id: string): Plant | undefined { return this.entities.get(id); }
   async select(view: View): Promise<void> {
@@ -94,13 +124,14 @@ export class PlantStore {
   async replay(slot: string): Promise<void> {
     const attempt = this.attempts.get(slot); if (!attempt || !/^(plant|create|notes):/.test(slot)) throw new ApiError(0,'no_pending_mutation');
     await this.mutate(slot, attempt.path, attempt.method, attempt.body, attempt.revision);
-    if (slot.startsWith('plant:')) await this.afterLifecycle(slot.slice(6));
+    if (slot.startsWith('plant:') && attempt.path.endsWith('/care')) await this.afterCare(slot.slice(6));
+    else if (slot.startsWith('plant:')) await this.afterLifecycle(slot.slice(6));
     else if (slot.startsWith('notes:')) await this.detail(slot.slice(6)).catch(error => this.emit({ error }));
     else { this.selections.forEach(value => { value.dirty = true; }); await this.load(); }
   }
   holdRefresh(id: string, dirty: boolean): void { if (dirty) this.drafts.add(id); else this.drafts.delete(id); if (!this.drafts.size && this.refreshPending && !this.disposed) { this.refreshPending = false; void this.refresh(); } }
   async refresh(): Promise<void> {
-    if (this.disposed) return;
+    if (this.disposed || !this.showingCollection) return;
     if (this.drafts.size || this.busy.size) { this.refreshPending = true; return; }
     try { await this.refreshSettings(); if (this.drafts.size || this.busy.size) { this.refreshPending = true; return; } this.selections.forEach(value => { value.dirty = true; }); this.invalidateFinance(); this.applySort(); const view = this.active; await this.load(); if (this.active === view && view === 'sold') await this.loadSummary(); }
     catch (error) { this.emit({ error: error as ApiError }); }
@@ -126,7 +157,7 @@ export class PlantStore {
   }
   setQuery(patch: Partial<Query>, view = this.active): Promise<void> { const selection = this.selection(view); selection.query = { ...selection.query, ...patch }; selection.dirty = true; return view === this.active ? this.load(false, true) : Promise.resolve(); }
   async load(more = false, changedQuery = false): Promise<void> {
-    if (this.disposed || (more && (this.state.loading || this.state.loadingMore || this.state.nextOffset >= this.state.total))) return;
+    if (this.disposed || !this.showingCollection || (more && (this.state.loading || this.state.loadingMore || this.state.nextOffset >= this.state.total))) return;
     const epoch = this.epoch, view = this.active, selection = this.selection(), queryEpoch = ++selection.version; selection.abort?.abort(); selection.abort = new AbortController();
     const offset = more ? this.state.nextOffset : 0;
     if (!more) {
