@@ -14,13 +14,22 @@ final class PlantRepository
     }
     public function get(string $owner,string $id,bool $lock = false): ?array
     {
+        return $this->lookup($owner,$id,$lock,false);
+    }
+    /** Internal photo/draft services only; ordinary reads always require publication. */
+    public function photoParent(string $owner,string $id,bool $lock=false):?array
+    {
+        return $this->lookup($owner,$id,$lock,true);
+    }
+    private function lookup(string $owner,string $id,bool $lock,bool $unpublished):?array
+    {
         if ($lock && !$this->pdo->inTransaction()) throw new \LogicException('Row lock requires a transaction');
-        $q=$this->pdo->prepare('SELECT * FROM plants WHERE user_id=? AND id=?'.($lock?' FOR UPDATE':''));$q->execute([$owner,$id]);return $q->fetch() ?: null;
+        $q=$this->pdo->prepare("SELECT *,draft_expires_at>UTC_TIMESTAMP(6) draft_valid FROM plants WHERE user_id=? AND id=?".($unpublished?'':" AND publication_state='published'").($lock?' FOR UPDATE':''));$q->execute([$owner,$id]);return $q->fetch() ?: null;
     }
     public function rename(string $owner,string $id,int $revision,string $name): void
     {
         Validation::text($name,1020);if (mb_strlen($name)>255) throw new HttpError(422,'invalid_name');
-        $q=$this->pdo->prepare('UPDATE plants SET name=?,revision=revision+1 WHERE user_id=? AND id=? AND revision=?');$q->execute([$name,$owner,$id,$revision]);
+        $q=$this->pdo->prepare("UPDATE plants SET name=?,revision=revision+1 WHERE user_id=? AND id=? AND revision=? AND publication_state='published'");$q->execute([$name,$owner,$id,$revision]);
         if ($q->rowCount()!==1) {
             if ($this->get($owner,$id)===null) throw new HttpError(404,'not_found');
             throw new HttpError(409,'revision_conflict');
@@ -39,7 +48,7 @@ final class PlantRepository
         $sorts=['name'=>'name,id','newest'=>'created_at DESC,id','price'=>'price,id'];
         if (!isset($scopes[$state],$sorts[$sort])) throw new HttpError(422,'invalid_filter');
         $columns='id,name,description,links,price,price_raw,sale_price,acquired_at,sold_at,deleted_at,created_at,is_wishlisted,hidden,pinned,replanted,watering_settings,watering_check_override,care_state,care_history_version,care_history_revision,photo_key,photo_thumb_key,external_photo_url,revision';
-        $q=$this->pdo->prepare('SELECT '.$columns.' FROM plants WHERE user_id=? AND '.$scopes[$state]." AND name LIKE ? ESCAPE '!' ORDER BY ".$sorts[$sort].' LIMIT ? OFFSET ?');
+        $q=$this->pdo->prepare('SELECT '.$columns." FROM plants WHERE publication_state='published' AND user_id=? AND ".$scopes[$state]." AND name LIKE ? ESCAPE '!' ORDER BY ".$sorts[$sort].' LIMIT ? OFFSET ?');
         $q->bindValue(1,$owner);$q->bindValue(2,'%'.str_replace(['!','%','_'],['!!','!%','!_'],$search).'%');$q->bindValue(3,$limit,\PDO::PARAM_INT);$q->bindValue(4,$offset,\PDO::PARAM_INT);$q->execute();$rows=$q->fetchAll();
         return $this->hydrate($owner,$rows);
     }

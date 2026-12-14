@@ -18,6 +18,14 @@ final class PlantFields
         [$whole,$fraction]=array_pad(explode('.',$normal),2,'');$whole=ltrim($whole,'0');$whole=$whole===''?'0':$whole;
         try{return Validation::money($whole.($fraction===''?'':'.'.$fraction));}catch(HttpError){return null;}
     }
+    /** One creation contract for immediate plants and unpublished photo drafts. */
+    public static function creation(array $input):array
+    {
+        self::keys($input,['name','description','links','acquiredAt','price','isWishlisted','wateringSettings']);
+        if(!isset($input['name'])||array_key_exists('isWishlisted',$input)&&!is_bool($input['isWishlisted']))throw new HttpError(422,'invalid_fields');
+        $wish=$input['isWishlisted']??false;unset($input['isWishlisted']);
+        return self::patch($input,$wish)+['is_wishlisted'=>(int)$wish];
+    }
     public static function patch(array $input,bool $wish):array
     {
         self::keys($input,['name','description','links','acquiredAt','price','pinned','hidden','replanted','wateringSettings']);$fields=[];

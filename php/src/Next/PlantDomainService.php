@@ -15,20 +15,14 @@ final class PlantDomainService
     }
     public function usage(string $owner):array
     {
-        $r=$this->db->execute('SELECT COUNT(*) AS used,COALESCE(SUM(deleted_at IS NULL AND sold_at IS NULL AND is_wishlisted=0),0) AS active FROM plants WHERE user_id=?',[$owner])->fetch();
+        $r=$this->db->execute("SELECT COUNT(*) AS used,COALESCE(SUM(deleted_at IS NULL AND sold_at IS NULL AND is_wishlisted=0),0) AS active FROM plants WHERE user_id=? AND publication_state='published'",[$owner])->fetch();
         $user=$this->db->user($owner);return ['used'=>(int)$r['used'],'active'=>(int)$r['active'],'limit'=>(int)($user['plant_limit_override']??$this->config->plantLimit)];
     }
     public function mutate(string $sid,string $route,string $key,string $action,?string $id,array $input,?int $revision):array
     {
         return $this->mutations->run($sid,$route,$key,$input,$revision,function(string $owner,array $user)use($action,$id,$input,$revision):array{
             if($action==='create'){
-                PlantFields::keys($input,['name','description','links','acquiredAt','price','isWishlisted','wateringSettings']);
-                if(!isset($input['name'])||array_key_exists('isWishlisted',$input)&&!is_bool($input['isWishlisted']))throw new HttpError(422,'invalid_fields');
-                $wish=$input['isWishlisted']??false;unset($input['isWishlisted']);$fields=PlantFields::patch($input,$wish);
-                if($this->usage($owner)['used']>=(int)($user['plant_limit_override']??$this->config->plantLimit))throw new HttpError(429,'plant_quota');
-                $new='p_'.Tokens::generate();$this->plants->create($owner,$new,$fields['name']);
-                $fields+=['is_wishlisted'=>(int)$wish,'created_at'=>$this->now(),'care_history_version'=>1,'care_state'=>'{"wateringLog":[],"fertilizingLog":[],"soilCheckLog":[]}'];
-                $this->write($owner,$new,$fields,false);return ['status'=>201,'data'=>['id'=>$new,'revision'=>1]];
+                $new=$this->createRow($owner,$user,$input);return ['status'=>201,'data'=>['id'=>$new,'revision'=>1]];
             }
             $row=$this->owned($owner,$id,true);
             if($revision===null||(int)$row['revision']!==$revision)throw new HttpError(409,'revision_conflict');
@@ -71,6 +65,20 @@ final class PlantDomainService
             }
             $this->write($owner,$id,$fields);return ['data'=>['id'=>$id,'revision'=>$revision+1]];
         });
+    }
+    /** Shared creation rules. Caller holds the owner/session fence in DomainMutations. */
+    public function createRow(string $owner,array $user,array $input,?int $draftSeconds=null):string
+    {
+        if(!$this->db->pdo->inTransaction())throw new \LogicException('Creation requires transaction');
+        $fields=PlantFields::creation($input);
+        // Every retained row reserves storage capacity, including expired/cancelled drafts.
+        $used=(int)$this->db->execute('SELECT COUNT(*) FROM plants WHERE user_id=?',[$owner])->fetchColumn();
+        if($used>=(int)($user['plant_limit_override']??$this->config->plantLimit))throw new HttpError(429,'plant_quota');
+        $new='p_'.Tokens::generate();$this->plants->create($owner,$new,$fields['name']);
+        $fields+=['created_at'=>$this->now(),'care_history_version'=>1,'care_state'=>'{"wateringLog":[],"fertilizingLog":[],"soilCheckLog":[]}'];
+        $this->write($owner,$new,$fields,false);
+        if($draftSeconds!==null)$this->db->execute("UPDATE plants SET publication_state='draft',draft_expires_at=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(6)) WHERE user_id=? AND id=?",[$draftSeconds,$owner,$new]);
+        return $new;
     }
     private function now():string{return (string)$this->db->execute('SELECT UTC_TIMESTAMP(6)')->fetchColumn();}
     private function write(string $owner,string $id,array $fields,bool $bump=true):void

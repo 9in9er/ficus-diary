@@ -14,7 +14,7 @@ final class CollectionService
         $scopes=['active'=>'deleted_at IS NULL AND sold_at IS NULL AND is_wishlisted=0','wishlist'=>'deleted_at IS NULL AND is_wishlisted=1','sold'=>'deleted_at IS NULL AND sold_at IS NOT NULL AND is_wishlisted=0','trash'=>'deleted_at IS NOT NULL','all'=>'1=1'];
         if(!isset($scopes[$state])||!in_array($hidden,['all','visible','only'],true)||!in_array($section,['all','collection','wishlist'],true))throw new HttpError(422,'invalid_filter');
         $search=$query['search']??'';if(!mb_check_encoding($search,'UTF-8')||strlen($search)>1020)throw new HttpError(422,'invalid_search');if($state==='sold')$search=trim($search);
-        $where='user_id=? AND '.$scopes[$state];$args=[$owner];
+        $where="publication_state='published' AND user_id=? AND ".$scopes[$state];$args=[$owner];
         if($search!==''){$where.=" AND LOWER(name) COLLATE utf8mb4_0900_as_cs LIKE LOWER(?) COLLATE utf8mb4_0900_as_cs ESCAPE '!'";$args[]='%'.str_replace(['!','%','_'],['!!','!%','!_'],$search).'%';}
         if($hidden!=='all'){$where.=' AND hidden=?';$args[]=(int)($hidden==='only');}
         if($section!=='all'){$where.=' AND is_wishlisted=?';$args[]=(int)($section==='wishlist');}
@@ -36,7 +36,7 @@ final class CollectionService
             if(($query['due']??'false')==='true')$rows=array_values(array_filter($rows,static fn($r)=>in_array($rank[$r['id']]['state'],['today','overdue'],true)));
             if($deadlineSort)usort($rows,static function($a,$b)use($rank,$pin){$p=$pin!==''?((int)$b['pinned']<=>(int)$a['pinned']):0;return $p?: (($rank[$a['id']]['daysUntilCheck']??PHP_INT_MAX)<=>($rank[$b['id']]['daysUntilCheck']??PHP_INT_MAX))?:strcmp($a['id'],$b['id']);});
             elseif(($query['due']??'false')==='true'){
-                $ids=array_column($rows,'id');if($ids){$marks=implode(',',array_fill(0,count($ids),'?'));$rows=$this->db->execute('SELECT '.PlantRepository::COLUMNS.' FROM plants WHERE user_id=? AND id IN ('.$marks.') ORDER BY '.$pin.$orders[$sort].',id',[$owner,...$ids])->fetchAll();}
+                $ids=array_column($rows,'id');if($ids){$marks=implode(',',array_fill(0,count($ids),'?'));$rows=$this->db->execute('SELECT '.PlantRepository::COLUMNS." FROM plants WHERE publication_state='published' AND user_id=? AND id IN (".$marks.') ORDER BY '.$pin.$orders[$sort].',id',[$owner,...$ids])->fetchAll();}
             }
             $total=count($rows);$rows=array_slice($rows,$offset,$limit);
         }else{

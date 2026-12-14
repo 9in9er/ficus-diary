@@ -23,7 +23,7 @@ final class CareStatistics
                 $coverage=(CareRetentionPolicy::environment())->coverage($now);
                 $where.=" AND (e.type IN ('watering','fertilizing') OR (e.type='soilCheck' AND e.event_day>=?) OR (e.type='checkPostponed' AND e.event_day>=?))";
                 $args[]=$coverage['soilCheck']['from'];$args[]=$coverage['checkPostponed']['from'];
-                $parent=$this->read->select('','care_state,watering_settings,watering_check_override FROM plants WHERE user_id=? AND id=?',[$owner,$query['plantId']])[0];
+                $parent=$this->read->select('',"care_state,watering_settings,watering_check_override FROM plants WHERE publication_state='published' AND user_id=? AND id=?",[$owner,$query['plantId']])[0];
                 $forecast=ReadOnlyForecast::calculate([...json_decode($parent['care_state'],true),'wateringSettings'=>json_decode($parent['watering_settings']??'null',true),'wateringCheckOverride'=>json_decode($parent['watering_check_override']??'null',true)],$now,true);
             }
             $parentWhere='p.user_id=? AND '.CareRead::state($state);$parentArgs=[$owner];if(isset($query['plantId'])){$parentWhere.=' AND p.id=?';$parentArgs[]=$query['plantId'];}

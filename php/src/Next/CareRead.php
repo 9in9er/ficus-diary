@@ -19,7 +19,7 @@ final class CareRead
     public static function state(string $state):string
     {
         $states=['all'=>'1=1','active'=>'p.deleted_at IS NULL AND p.sold_at IS NULL AND p.is_wishlisted=0','visible'=>'p.deleted_at IS NULL AND p.sold_at IS NULL AND p.is_wishlisted=0 AND p.hidden=0','hidden'=>'p.deleted_at IS NULL AND p.sold_at IS NULL AND p.is_wishlisted=0 AND p.hidden=1','sold'=>'p.deleted_at IS NULL AND p.is_wishlisted=0 AND p.sold_at IS NOT NULL','wishlist'=>'p.deleted_at IS NULL AND p.is_wishlisted=1','trash'=>'p.deleted_at IS NOT NULL'];
-        if(!isset($states[$state]))throw new HttpError(422,'invalid_state');return $states[$state];
+        if(!isset($states[$state]))throw new HttpError(422,'invalid_state');return "p.publication_state='published' AND ".$states[$state];
     }
     public static function bounds(array $query,\DateTimeImmutable $now,?int $defaultDays=null):array
     {
@@ -36,7 +36,7 @@ final class CareRead
     }
     public static function plant(AuthRepository $db,string $owner,?string $id):void
     {
-        if($id!==null&&!$db->execute('SELECT id FROM plants WHERE user_id=? AND id=?',[$owner,Validation::id($id)])->fetchColumn())throw new HttpError(404,'not_found');
+        if($id!==null&&!$db->execute("SELECT id FROM plants WHERE user_id=? AND id=? AND publication_state='published'",[$owner,Validation::id($id)])->fetchColumn())throw new HttpError(404,'not_found');
     }
     public static function payload():string
     {

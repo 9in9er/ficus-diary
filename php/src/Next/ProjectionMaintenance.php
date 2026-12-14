@@ -13,6 +13,11 @@ final class ProjectionMaintenance
         $expected=(new CareProjection($this->db))->build($owner,$plant);$actual=json_decode($p['care_state'],true,512,JSON_THROW_ON_ERROR);
         if((int)$p['care_history_version']!==1){$issues['uninitialized']=1;$ambiguous=true;}
         $count=(int)$this->db->execute('SELECT COUNT(*) FROM care_events WHERE plant_id=?',[$plant])->fetchColumn();
+        // Drafts have initialized empty care state. Audit them without repairing or publishing.
+        if(($p['publication_state']??'published')!=='published'){
+            if($count>0){$issues['unpublished_archive']=1;$ambiguous=true;}
+            if($actual!=['wateringLog'=>[],'fertilizingLog'=>[],'soilCheckLog'=>[]]||$p['watering_check_override']!==null||($p['photo_key']??null)!==null||($p['photo_thumb_key']??null)!==null||($p['sold_at']??null)!==null||($p['deleted_at']??null)!==null){$issues['unpublished_state']=1;$ambiguous=true;}
+        }
 
         // At most 500 archive rows per read, even for one very large plant history.
         $live=[];$dead=[]; // bounded membership checks below use projection references only.
@@ -55,7 +60,7 @@ final class ProjectionMaintenance
     }
     public function run(?string $owner,?string $plant,bool $apply=false,int $limit=PHP_INT_MAX):array
     {
-        $report=['plants'=>0,'events'=>0,'consistent'=>0,'divergent'=>0,'uninitialized'=>0,'invalidLegacyEvents'=>0,'analysisRequired'=>0,'wouldRepair'=>0,'repaired'=>0,'errors'=>0,'categories'=>[],'apply'=>$apply];$after='';
+        $report=['plants'=>0,'unpublished'=>0,'events'=>0,'consistent'=>0,'divergent'=>0,'uninitialized'=>0,'invalidLegacyEvents'=>0,'analysisRequired'=>0,'wouldRepair'=>0,'repaired'=>0,'errors'=>0,'categories'=>[],'apply'=>$apply];$after='';
         while($report['plants']<$limit){
             $where='id>?';$args=[$after];if($owner!==null){$where.=' AND user_id=?';$args[]=Validation::id($owner);}if($plant!==null){$where.=' AND id=?';$args[]=Validation::id($plant);}
             $batch=$this->db->execute('SELECT id,user_id FROM plants WHERE '.$where.' ORDER BY id LIMIT 100',$args)->fetchAll();if(!$batch)break;
@@ -63,15 +68,15 @@ final class ProjectionMaintenance
                 try{
                     $work=function()use($id,$apply):array{
                         if($apply&&!$this->db->execute('SELECT id FROM users WHERE id=? FOR UPDATE',[$id['user_id']])->fetchColumn())throw new \RuntimeException('Owner unavailable');
-                        $p=$this->db->execute('SELECT p.id,p.user_id,p.care_state,p.watering_check_override,p.care_history_version,p.care_history_revision,p.revision,u.id owner_ref FROM plants p LEFT JOIN users u ON u.id=p.user_id WHERE p.user_id=? AND p.id=?'.($apply?' FOR UPDATE':''),[$id['user_id'],$id['id']])->fetch();if(!$p)return ['missing'=>true];$check=$this->inspect($p);$changed=false;
-                        if($apply&&$check['different']&&!$check['ambiguous']){
+                        $p=$this->db->execute('SELECT p.id,p.user_id,p.publication_state,p.photo_key,p.photo_thumb_key,p.sold_at,p.deleted_at,p.care_state,p.watering_check_override,p.care_history_version,p.care_history_revision,p.revision,u.id owner_ref FROM plants p LEFT JOIN users u ON u.id=p.user_id WHERE p.user_id=? AND p.id=?'.($apply?' FOR UPDATE':''),[$id['user_id'],$id['id']])->fetch();if(!$p)return ['missing'=>true];$check=$this->inspect($p);$changed=false;
+                        if($apply&&$p['publication_state']==='published'&&$check['different']&&!$check['ambiguous']){
                             if($this->db->execute('UPDATE plants SET care_state=?,revision=revision+1,care_history_revision=care_history_revision+1 WHERE user_id=? AND id=? AND revision=?',[Validation::json($check['expected']),$id['user_id'],$id['id'],$p['revision']])->rowCount()!==1)throw new \RuntimeException('Revision changed');$changed=true;
                         }
-                        return [...$check,'changed'=>$changed];
+                        return [...$check,'changed'=>$changed,'unpublished'=>$p['publication_state']!=='published'];
                     };
                     if($apply){for($attempt=0;;$attempt++){try{$check=Connection::transaction($this->db->pdo,$work);break;}catch(\PDOException $e){if(!in_array((int)($e->errorInfo[1]??0),[1213,1205],true)||$attempt>=2)throw $e;usleep(10000);}}}else $check=(new StatisticsRead($this->db))->snapshot($work);
                     if(isset($check['missing'])){$report['analysisRequired']++;$report['divergent']++;$report['categories']['parent_disappeared']=($report['categories']['parent_disappeared']??0)+1;continue;}
-                    $report['events']+=$check['events'];$report['invalidLegacyEvents']+=$check['invalid'];$report['uninitialized']+=isset($check['issues']['uninitialized'])?1:0;
+                    $report['unpublished']+=(int)$check['unpublished'];$report['events']+=$check['events'];$report['invalidLegacyEvents']+=$check['invalid'];$report['uninitialized']+=isset($check['issues']['uninitialized'])?1:0;
                     if($check['issues'])$report['divergent']++;else $report['consistent']++;
                     if($check['ambiguous'])$report['analysisRequired']++;elseif($check['different'])$report['wouldRepair']++;
                     if($check['changed'])$report['repaired']++;

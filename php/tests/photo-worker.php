@@ -10,6 +10,9 @@ try{
     $config=new Config($host,(int)(getenv('FICUS_TEST_PORT')?:3306),$job['database'],getenv('FICUS_TEST_USER')?:'root',getenv('FICUS_TEST_PASSWORD'));
     $pdo=Connection::open($config);$db=new AuthRepository($pdo);$sessions=new SessionRepository($pdo,$config,new AuthConfig(base64_decode($job['key'],true)));
     $tickets=new PhotoTickets($db,$sessions,new DomainMutations($db,$sessions),str_repeat('x',32),'https://localhost');$files=new \Ficus\LocalFiles($job['root']);
-    $result=$job['action']==='prepare'?$tickets->prepare($job['sid'],$job['plant'],$job['uploadId'],$files):$tickets->commit($job['sid'],$job['requestKey'],$job['plant'],$job['uploadId'],$job['revision'],$files);
+    if($job['action']==='draft-create'){
+        $mutations=new DomainMutations($db,$sessions);$plants=new \Ficus\Next\PlantDomainService($db,new \Ficus\Next\PlantRepository($pdo),$mutations,$config,new \Ficus\Next\DomainConfig());
+        $result=(new \Ficus\Next\PhotoDrafts($db,$sessions,$mutations,$plants,$tickets))->create($job['sid'],$job['requestKey'],$job['input']);
+    }else $result=$job['action']==='prepare'?$tickets->prepare($job['sid'],$job['plant'],$job['uploadId'],$files):$tickets->commit($job['sid'],$job['requestKey'],$job['plant'],$job['uploadId'],$job['revision'],$files);
     echo json_encode(['status'=>$result['status']??200,'data'=>$result['data']],JSON_THROW_ON_ERROR);
 }catch(Throwable $e){echo json_encode(['status'=>$e instanceof HttpError?$e->status:503]);}

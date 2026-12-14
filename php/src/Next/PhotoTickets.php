@@ -17,16 +17,21 @@ final class PhotoTickets
     private function url(string $purpose,array $claims,int $seconds):string
     {return str_replace('/api/files?','/api/v1/photo-files?',$this->links->issue($purpose,$claims,$seconds));}
 
-    public function issue(string $sid,string $requestKey,string $plant,array $input,?int $revision):array
+    public function issue(string $sid,string $requestKey,string $plant,array $input,?int $revision,bool $renewDraft=false):array
     {
         PlantFields::keys($input,['size']);Validation::id($plant);
         $size=$input['size']??null;if(!is_int($size)||$size<1||$size>LocalFiles::MAX_BYTES)throw new HttpError(422,'invalid_photo_size');
         // Store only the ticket identifier in durable receipts. Capabilities are reissued below.
-        $result=$this->mutations->run($sid,'photo-ticket:'.$plant,$requestKey,$input,$revision,function($owner)use($sid,$plant,$size,$revision){
-            $p=(new PlantRepository($this->db->pdo))->get($owner,$plant,true);
+        $result=$this->mutations->run($sid,($renewDraft?'photo-draft-ticket:':'photo-ticket:').$plant,$requestKey,$input,$revision,function($owner)use($sid,$plant,$size,$revision,$renewDraft){
+            $p=(new PlantRepository($this->db->pdo))->photoParent($owner,$plant,true);
             if(!$p)throw new HttpError(404,'not_found');
+            $this->availableParent($p);
             if($revision===null||(int)$p['revision']!==$revision)throw new HttpError(409,'revision_conflict');
             if($p['deleted_at']!==null)throw new HttpError(409,'photo_unavailable');
+            if($renewDraft){
+                if($p['publication_state']!=='draft')throw new HttpError(409,'photo_draft_published');
+                $this->retireTickets($owner,$plant);
+            }
             $quota=$this->db->execute('SELECT upload_hourly,upload_daily,parallel_uploads FROM user_quotas WHERE user_id=?',[$owner])->fetch();
             if(!$quota)throw new HttpError(503,'quota_unavailable');
             $used=$this->db->execute("SELECT COALESCE(SUM(created_at>UTC_TIMESTAMP(6)-INTERVAL 1 HOUR),0) hourly,COUNT(*) daily,COALESCE(SUM(state IN ('issued','uploaded','prepared') AND expires_at>UTC_TIMESTAMP(6)),0) active FROM photo_uploads WHERE user_id=? AND created_at>UTC_TIMESTAMP(6)-INTERVAL 1 DAY",[$owner])->fetch();
@@ -43,6 +48,8 @@ final class PhotoTickets
         $session=$this->sessions->resolve($sid);
         $t=$this->db->execute('SELECT *,TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(6),expires_at) seconds_left FROM photo_uploads WHERE user_id=? AND id=?',[$session['user_id'],$id])->fetch();
         if(!$t||!hash_equals($t['session_hash'],Tokens::digest($sid)))throw new HttpError(404,'not_found');
+        $parent=(new PlantRepository($this->db->pdo))->photoParent($session['user_id'],$t['plant_id']);
+        if(!$parent)throw new HttpError(404,'not_found');$this->availableParent($parent);
         if((int)$t['seconds_left']<1)throw new HttpError(410,'photo_ticket_expired');
         if(!in_array($t['state'],['issued','uploaded'],true))throw new HttpError(409,'photo_ticket_state');
         $seconds=min(300,(int)$t['seconds_left']);
@@ -69,8 +76,8 @@ final class PhotoTickets
             $this->sessions->resolve($sid,false,true);
             if(!$user||$user['status']!=='active')throw new HttpError(401,'unauthorized');
             $plant=$claims['plantId']??'';Validation::id($plant);
-            $parent=(new PlantRepository($this->db->pdo))->get($owner,$plant,true);
-            if(!$parent||$parent['deleted_at']!==null)throw new HttpError(409,'photo_unavailable');
+            $parent=(new PlantRepository($this->db->pdo))->photoParent($owner,$plant,true);
+            if(!$parent)throw new HttpError(404,'not_found');$this->availableParent($parent);
             $ticket=$this->db->execute('SELECT *,expires_at>UTC_TIMESTAMP(6) valid FROM photo_uploads WHERE user_id=? AND plant_id=? AND id=? FOR UPDATE',[$owner,$plant,$claims['uploadId']])->fetch();
             if(!$ticket||!hash_equals($ticket['session_hash'],Tokens::digest($sid))||($claims['key']??null)!==$ticket['upload_key']||(int)$ticket['byte_size']!==$claims['size'])throw new HttpError(403,'invalid_photo_capability');
             if(!(bool)$ticket['valid'])throw new HttpError(410,'photo_ticket_expired');
@@ -97,9 +104,16 @@ final class PhotoTickets
 
     private function current(array $parent,array $ticket):void
     {
+        $this->availableParent($parent);
         if(!(bool)$ticket['valid'])throw new HttpError(410,'photo_ticket_expired');
         if($parent['deleted_at']!==null)throw new HttpError(409,'photo_unavailable');
         if((int)$parent['revision']!==(int)$ticket['expected_revision']||(int)$parent['photo_generation']!==(int)$ticket['expected_generation'])throw new HttpError(409,'revision_conflict');
+    }
+
+    private function availableParent(array $parent):void
+    {
+        if($parent['publication_state']==='cancelled'||($parent['publication_state']==='draft'&&!(bool)$parent['draft_valid']))throw new HttpError(410,'photo_draft_unavailable');
+        if($parent['deleted_at']!==null)throw new HttpError(409,'photo_unavailable');
     }
 
     private function preparedKeys(string $owner,string $plant,string $id):array
@@ -112,6 +126,18 @@ final class PhotoTickets
             $keys[$variant]=LocalFiles::prefix($owner,$plant).'photos/'.$uuid.'.webp';
         }
         return $keys;
+    }
+
+    /** Caller holds owner and parent locks. Retain even partial-output keys for stage 6B. */
+    public function retireTickets(string $owner,string $plant):void
+    {
+        if(!$this->db->pdo->inTransaction())throw new \LogicException('Ticket retirement requires transaction');
+        $tickets=$this->db->execute("SELECT * FROM photo_uploads WHERE user_id=? AND plant_id=? AND state IN ('issued','uploaded','prepared') ORDER BY id FOR UPDATE",[$owner,$plant])->fetchAll();
+        foreach($tickets as $t){
+            $this->db->execute("UPDATE photo_uploads SET state='failed' WHERE id=?",[$t['id']]);
+            $keys=[$t['upload_key'],$t['prepared_key'],$t['prepared_thumb_key'],...array_values($this->preparedKeys($owner,$plant,$t['id']))];
+            foreach(array_unique(array_filter($keys)) as $key)$this->db->execute("INSERT INTO photo_file_jobs(user_id,plant_id,storage_key,reason) VALUES (?,?,?,'uncommitted') ON DUPLICATE KEY UPDATE storage_key=photo_file_jobs.storage_key",[$owner,$plant,$key]);
+        }
     }
 
     private function verifyPrepared(LocalFiles $files,string $owner,string $plant,array $ticket):void
@@ -130,7 +156,7 @@ final class PhotoTickets
         return Connection::transaction($this->db->pdo,function()use($sid,$owner,$plant,$id,$files){
             $user=$this->db->user($owner,true);$this->sessions->resolve($sid,false,true);
             if(!$user||$user['status']!=='active')throw new HttpError(401,'unauthorized');
-            $parent=(new PlantRepository($this->db->pdo))->get($owner,$plant,true);
+            $parent=(new PlantRepository($this->db->pdo))->photoParent($owner,$plant,true);
             if(!$parent)throw new HttpError(404,'not_found');
             $ticket=$this->ticket($sid,$owner,$plant,$id);
             $this->current($parent,$ticket);
@@ -159,7 +185,7 @@ final class PhotoTickets
         $owner=$this->sessions->resolve($sid)['user_id'];
         $this->ticket($sid,$owner,$plant,$id,false);
         return $this->mutations->run($sid,'photo-commit:'.$plant,$requestKey,['uploadId'=>$id],$revision,function($owner)use($sid,$plant,$id,$revision,$files){
-            $parent=(new PlantRepository($this->db->pdo))->get($owner,$plant,true);
+            $parent=(new PlantRepository($this->db->pdo))->photoParent($owner,$plant,true);
             if(!$parent)throw new HttpError(404,'not_found');
             $ticket=$this->ticket($sid,$owner,$plant,$id);
             if($revision===null||$revision!==(int)$ticket['expected_revision'])throw new HttpError(409,'revision_conflict');
@@ -170,7 +196,7 @@ final class PhotoTickets
             return $files->locked($owner,$plant,function()use($files,$owner,$plant,$parent,$ticket){
                 $this->verifyPrepared($files,$owner,$plant,$ticket);
                 $receipt=['uploadId'=>$ticket['id'],'revision'=>(int)$parent['revision']+1,'photoGeneration'=>(int)$parent['photo_generation']+1];
-                $this->db->execute('UPDATE plants SET photo_key=?,photo_thumb_key=?,external_photo_url=NULL,revision=revision+1,photo_generation=photo_generation+1 WHERE user_id=? AND id=?',[$ticket['prepared_key'],$ticket['prepared_thumb_key'],$owner,$plant]);
+                $this->db->execute("UPDATE plants SET photo_key=?,photo_thumb_key=?,external_photo_url=NULL,publication_state='published',draft_expires_at=NULL,revision=revision+1,photo_generation=photo_generation+1 WHERE user_id=? AND id=?",[$ticket['prepared_key'],$ticket['prepared_thumb_key'],$owner,$plant]);
                 $this->db->execute("UPDATE photo_uploads SET state='committed',committed_receipt=? WHERE id=?",[Validation::json($receipt),$ticket['id']]);
                 foreach(array_unique([$parent['photo_key'],$parent['photo_thumb_key']]) as $key){
                     if($key===null)continue;

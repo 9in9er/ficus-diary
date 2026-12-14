@@ -14,7 +14,7 @@ final class CareDashboard
         $limit=(int)($query['limit']??50);$offset=(int)($query['offset']??0);if($limit<1||$limit>100||$offset<0||$offset>100000)throw new HttpError(422,'invalid_page');
         $zone=new \DateTimeZone($this->db->execute('SELECT timezone FROM user_settings WHERE user_id=?',[$owner])->fetchColumn()?:'UTC');$now=($this->clock?($this->clock)():new \DateTimeImmutable())->setTimezone($zone);
         // SQL Russian collation establishes the tie order before stable PHP sorting.
-        $rows=$this->db->execute('SELECT id,name,hidden,care_state,watering_settings,watering_check_override,revision,care_history_revision,photo_thumb_key,photo_key,external_photo_url FROM plants WHERE user_id=? AND deleted_at IS NULL AND sold_at IS NULL AND is_wishlisted=0 ORDER BY name COLLATE utf8mb4_ru_0900_ai_ci,id',[$owner])->fetchAll();
+        $rows=$this->db->execute("SELECT id,name,hidden,care_state,watering_settings,watering_check_override,revision,care_history_revision,photo_thumb_key,photo_key,external_photo_url FROM plants WHERE publication_state='published' AND user_id=? AND deleted_at IS NULL AND sold_at IS NULL AND is_wishlisted=0 ORDER BY name COLLATE utf8mb4_ru_0900_ai_ci,id",[$owner])->fetchAll();
         $groups=['overdue'=>[],'today'=>[],'upcoming'=>[],'unplanned'=>[]];$counts=['overdue'=>0,'today'=>0,'upcoming'=>0,'wateredToday'=>0,'attention'=>0,'total'=>0];
         foreach($rows as $p){
             $care=json_decode($p['care_state'],true);$log=$care['wateringLog']??[];$today=false;$past=[];

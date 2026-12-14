@@ -10,7 +10,7 @@ final class CareRetention
     {
         if($batch<1||$batch>500)throw new \InvalidArgumentException('Invalid retention batch');
         if($owner!==null)Validation::id($owner);
-        $parents=$this->db->execute('SELECT user_id,id FROM plants WHERE id>?'.($owner===null?'':' AND user_id=?').' ORDER BY id LIMIT '.$batch,$owner===null?[$after]:[$after,$owner])->fetchAll();
+        $parents=$this->db->execute("SELECT user_id,id FROM plants WHERE publication_state='published' AND id>?".($owner===null?'':' AND user_id=?').' ORDER BY id LIMIT '.$batch,$owner===null?[$after]:[$after,$owner])->fetchAll();
         $report=['plants'=>0,'eligible'=>0,'preserved'=>0,'deleted'=>0,'skippedPlants'=>0,'apply'=>$apply,'next'=>null,'complete'=>count($parents)<$batch];
         foreach($parents as $id){
             $part=Connection::transaction($this->db->pdo,function()use($id,$apply,$batch){
