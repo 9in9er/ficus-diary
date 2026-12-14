@@ -71,6 +71,8 @@ export default function PlantsToolbar({
     mobileCompact,
     setMobileCompact,
     archiveAvailable = true,
+    trashSortOnly = false,
+    onShowAll,
 }) {
     const showAll = !showOnlyCheckDue && !showOnlyHidden && !showOnlyNeedReplant && !showTrash && !showArchive;
     return (
@@ -85,15 +87,15 @@ export default function PlantsToolbar({
                 </div>
                 <div className='sortControls'>
                     <select aria-label='Сортировать растения' value={sortMode} onChange={(e) => setSortMode(e.target.value)}>
-                        {showSold ? <>
+                        {trashSortOnly ? <option value='date'>Удалены: новые → старые</option> : showSold ? <>
                             <option value='recent'>Дата продажи: сначала недавние</option>
                             <option value='oldest'>Дата продажи: сначала ранние</option>
                             <option value='priceAsc'>Цена продажи: по возрастанию</option>
                             <option value='priceDesc'>Цена продажи: по убыванию</option>
                         </> : <option value='date'>Добавлены: новые → старые</option>}
-                        <option value='name'>Название: А → Я</option>
-                        {!isWishlist && !showSold && <option value='watering'>Полив: давно → недавно</option>}
-                        {!isWishlist && !showSold && !showTrash && <option value='check'>По сроку проверки</option>}
+                        {!trashSortOnly && <option value='name'>Название: А → Я</option>}
+                        {!trashSortOnly && !isWishlist && !showSold && <option value='watering'>Полив: давно → недавно</option>}
+                        {!trashSortOnly && !isWishlist && !showSold && !showTrash && <option value='check'>По сроку проверки</option>}
                     </select>
                     <ToolbarIcon name='chevron' />
                 </div>
@@ -101,7 +103,7 @@ export default function PlantsToolbar({
                 {!isWishlist && <GridControls mobile value={mobileCompact} onChange={setMobileCompact} />}
             </div>
             <div className='plantsToolbarFilters' role='group' aria-label='Фильтры растений'>
-                <button className={`btn filterChip ${showAll ? 'filterChip--active' : ''}`} type='button' aria-pressed={showAll} onClick={() => { setShowOnlyCheckDue?.(false); setShowOnlyHidden(false); setShowOnlyNeedReplant(false); setShowTrash(false); setShowArchive?.(false); }}>
+                <button className={`btn filterChip ${showAll ? 'filterChip--active' : ''}`} type='button' aria-pressed={showAll} onClick={() => { if (onShowAll) { onShowAll(); return; } setShowOnlyCheckDue?.(false); setShowOnlyHidden(false); setShowOnlyNeedReplant(false); setShowTrash(false); setShowArchive?.(false); }}>
                     <img className='filterIcon' src={sproutIcon} alt='' /><span className='desktopLabel'>{isWishlist ? 'Все желания' : 'Все растения'}</span><span className='mobileLabel'>Все</span>
                 </button>
                 {!isWishlist && <><button className={`btn filterChip ${showOnlyHidden && !showTrash && !showArchive ? 'filterChip--active' : ''}`} type='button' aria-pressed={showOnlyHidden && !showTrash && !showArchive} onClick={() => { setShowOnlyHidden(!showOnlyHidden); setShowTrash(false); setShowArchive?.(false); }}>
@@ -115,7 +117,7 @@ export default function PlantsToolbar({
                 </button></>}
                 <div className='trashFilter'>
                     <button className={`btn filterChip ${(setShowArchive ? showArchive : showTrash) ? 'filterChip--active' : ''}`} type='button' disabled={!archiveAvailable} title={!archiveAvailable ? 'Будет доступно на следующем этапе' : undefined} aria-pressed={setShowArchive ? showArchive : showTrash} onClick={() => setShowArchive ? setShowArchive(!showArchive) : setShowTrash(!showTrash)}>
-                        <img className='filterIcon' src={trashIcon} alt='' />{!archiveAvailable ? 'Корзина (позже)' : setShowArchive ? 'Архив' : `Корзина · ${trashCount}`}
+                        <img className='filterIcon' src={trashIcon} alt='' />{!archiveAvailable ? 'Корзина (позже)' : setShowArchive ? 'Архив' : trashCount === undefined ? 'Корзина' : `Корзина · ${trashCount}`}
                     </button>
                 </div>
             </div>

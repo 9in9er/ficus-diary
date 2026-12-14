@@ -19,6 +19,7 @@ function PlantForm({
   fieldsDisabled = false,
 }) {
   const locked = isSubmitting || fieldsDisabled;
+  const legacyPrice = showDetails && photoForm.draft.price && !/^\d+(?:\.\d{1,2})?$/.test(photoForm.draft.price);
   return (
     <form className='mainForm' onSubmit={(event) => {
       if (!photoForm.isPhotoReady) { event.preventDefault(); return; }
@@ -54,9 +55,10 @@ function PlantForm({
       <label className='moneyLabel'>
         Цена покупки, ₽
         <input className='input' type='number' min='0' max='1000000000000' step='0.01'
-          value={photoForm.draft.price ?? ''} disabled={locked}
+          value={legacyPrice ? '' : photoForm.draft.price ?? ''} disabled={locked}
           onChange={(event) => photoForm.setField('price', event.target.value)} />
       </label>
+      {legacyPrice && <small>Сохранённая примерная цена: {photoForm.draft.price}. Она сохранится, если не вводить новую цену. <button type='button' disabled={locked} onClick={() => photoForm.setField('price', '')}>Очистить сохранённую цену</button></small>}
       {photoForm.draft.hasSale && <div className='saleFields'>
         <label className='moneyLabel'>Цена продажи, ₽
           <input className='input' type='number' min='0' max='1000000000000' step='0.01' required

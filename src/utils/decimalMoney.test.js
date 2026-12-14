@@ -1,0 +1,3 @@
+import { cents, decimalDifference, exactMoney } from './decimalMoney';
+test.each([['0.00','0 ₽'],[null,'не указана'],['0.10','0,1 ₽'],['1000000000000.01','1\u00a0000\u00a0000\u00a0000\u00a0000,01 ₽'],['1500–2000 ₽','1500–2000 ₽']])('exact currency %p preserves decimal/null/legacy semantics', (value, label) => expect(exactMoney(value)).toBe(label));
+test('decimal arithmetic never passes through Number or float', () => { expect(cents('0.10') + cents('0.20')).toBe(BigInt(30)); expect(decimalDifference('1000000000000.01','1000000000000.00')).toBe('0.01'); expect(decimalDifference('0.10','0.30')).toBe('-0.20'); expect(exactMoney('-0.20',true)).toBe('−0,2 ₽'); expect(exactMoney('0.20',true)).toBe('+0,2 ₽'); expect(decimalDifference('0.00',null)).toBeNull(); });

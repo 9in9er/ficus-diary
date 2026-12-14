@@ -294,3 +294,128 @@ finally, permanent delete и SMTP выключены.
 HTTP smoke и jsdom/component tests не являются визуальной браузерной проверкой.
 Если browser access host недоступен, сценарий выполняет владелец с доверенным
 локальным TLS; тяжёлый browser stack не требуется.
+
+## Этап 7В: вишлист, корзина и продажи
+
+`/plants` и `/wishlist` находятся под общим SqlPlantDomain provider. PlantStore
+сохраняет одну entities map и независимые query states: collection, wishlist,
+sold, trash (коллекция/продажи), wishlistTrash. На переходе отменяется старый
+list request; search/sort/filters сохраняются раздельно. Inactive-разделы не
+подгружаются. Все страницы используют прежние limit50/offset, explicit load-more,
+initial/more errors, retry, deduplication и account generation. Новый query не
+смешивается со старым, включая быстрый выход из продаж до загрузки сводки.
+
+Переиспользованы WishlistCard/WishlistForm/WishlistDetails, PlantCard,
+PlantSaleDialog, SalesSummary, PlantsToolbar/navigation, ModalDialog и SCSS.
+В основной коллекции кнопка «Архив» открывает прежние вкладки «Проданные» и
+«Корзина». У вишлиста отдельная корзина, wishlistSortMode и wishlistGridColumns.
+Показатели заголовка приходят из total текущего SQL query; незагруженные архивные
+счётчики не выдумываются. Notes UI в WishlistCard раньше отсутствовал и не
+добавлялся; серверные заметки вишлиста сохраняются при переходах. В проданных
+и корзине заметки доступны для чтения с явной lazy-дозагрузкой.
+
+Дополнительно подключены POST `/plants/{id}/acquire`, `/trash`, `/restore`, `/sale`,
+DELETE `/plants/{id}/sale`, GET `/plants/sales-summary` под `/api/v1`.
+Create вишлиста отправляет isWishlisted:true, edit — обычный allowlisted PATCH.
+Photo upload/read по-прежнему отсутствует; placeholder сохраняет место фото.
+Ни один lifecycle запрос не отправляет owner/photo/archive/source fields.
+
+SQL-семантика сохранена:
+
+- Acquire сохраняет ID/описание/ссылки/notes/refs/цену, снимает wishlist,
+  pin/hidden/replanted и задаёт createdAt/acquiredAt по серверному контракту.
+  Без явной acquiredAt день выбирает сервер в timezone аккаунта. Примерная
+  wishlist цена может оставаться текстом; серверная нормализация определяет
+  применимую numeric acquisition price. Редактор не очищает raw price сам.
+- Trash задаёт deletedAt, снимает pin/hidden, сохраняет остальные flags,
+  acquisition/sale/content/photo/history. Restore снимает только deletedAt:
+  wishlist имеет приоритет над sold, затем active collection. Поэтому legacy
+  wishlist+sold после restore остаётся wishlist; acquire такой записи сохраняет
+  sold flag и переводит её в проданные. Restore не отменяет продажу.
+- Sale сохраняет acquisition отдельно, записывает salePrice/soldAt и снимает
+  pin/hidden. Cancel-sale очищает только salePrice/soldAt и pin/hidden, сохраняя
+  ID, acquisition, notes, refs и care archive. Проданные не входят в active care.
+- Permanent delete/очистка корзины в SQL UI отключены. Firebase-компоненты
+  сохранены. Никакого возрастного удаления, physical photo delete или cleanup
+  jobs из-за trash нет; gate и SMTP остаются выключены.
+
+После lifecycle читается актуальный компактный DTO, инвалидируются затронутые
+membership caches, обновляется только активная первая страница. Неперенесённые
+секции не перечитываются. Если открыт sold, обновляется сводка; иначе она только
+инвалидируется до следующего открытия. Revision монотонна во всех разделах.
+При 409 формы сохраняются и требуют explicit reload. Sale dialog удерживает
+исходную revision до reload; поля и дата при этом сохраняются. Меню закрываются
+после SQL-действия. Успех mutation с ошибкой последующего refresh не запускает
+её повторно.
+
+При неизвестном результате immutable payload/key/revision остаются в store.
+«Повторить незавершённое действие/создание» использует именно исходный запрос,
+даже после смены раздела/закрытия формы. Auth/rate отказ replay не меняет key.
+Между вкладками CAS/серверная идемпотентность остаются обязательными; frontend
+guards не заменяют owner checks. Logout сбрасывает все query states, finance
+и replay snapshots и отменяет запросы предыдущего аккаунта.
+
+SalesSummary читает серверные агрегаты всех применимых продаж, независимо от
+загруженных карточек и текущего текстового поиска. Показывает прежние count,
+«Получено с продаж», acquisition cost и «Разница», без новых графиков/методологии.
+Trash/wishlist/отменённые продажи исключаются согласно API; hidden учитывается
+сервером. Неполные суммы помечены, неизвестная цена не выдаётся за ноль, разница
+не называется чистой прибылью. При ошибке есть retry без fallback к карточкам.
+SQL money форматируется строками/BigInt cents в decimalMoney.ts, без float;
+календарные acquisition/sale dates не преобразуются через UTC Date.
+
+### Проверки 7В
+
+На новом isolated fixture из инструкции7А установить
+`FICUS_SQL_LIFECYCLE_SMOKE=1`, затем `node scripts/sql-smoke.cjs`.
+Не включать одновременно collection measurement flag7Б: повтор 100/500/1000
+для этого этапа не требуется. Harness сохраняет реальный HTTPS/CSRF/Origin/
+HttpOnly contract, использует PlantStore/PlantApi и проверяет acquire→sale→
+trash→restore→cancel-sale, ordinary/wishlist restore, lost sale reply/replay,
+finance и logout. Он не исполняет React в браузере.
+
+`seed-lifecycle-reference` и `seed-lifecycle-pages` — CLI-only команды existing
+isolated fixture. Первая требует FICUS_LOCAL_PLANT_ID синтетического local
+account и задаёт только синтетические imported refs/operative projection.
+Вторая создаёт по5 synthetic позиций wishlist/trash/sold для небольших замеров.
+Файлы фотографий не создаются/не читаются. Эти команды не применять вне fixture.
+
+Целевые SQL regressions: прежний `php ... php/tests/sql-collection.php` с
+`FICUS_SQL_LIFECYCLE_TESTS=isolated`. Дополняет41 базовую проверку142 lifecycle/
+finance assertions, включая32 комбинации flags, сохранение care archive,
+DECIMAL, replay, owner checks и отсутствие cleanup intents. Собственная test DB
+удаляется finally. Production PHP handlers/API/schema не менялись.
+
+### Ручная проверка 7В
+
+1. Войти в свежий synthetic fixture, открыть wishlist напрямую. В Network должен
+   загружаться wishlist, без collection/sold/trash prefetch. Создать без фото
+   описание/ссылки/примерную цену, сохранить/отменить редактор. Изменить wishlist
+   sort/grid: collection preferences сохраняются отдельно.
+2. Поискать незагруженную позицию, дозагрузить50, сменить раздел и вернуться:
+   параметры не смешиваются. На медленном соединении старый ответ не появляется.
+3. Нажать «Уже у меня»: тот же ID/content/refs/notes сохраняются, позиция исчезает
+   из wishlist и попадает в раздел по серверным flags. Проверить acquisition day.
+4. Открыть sale dialog, ввести 0/0.10 и дату. При network/409 ввод сохраняется;
+   reload обновляет revision, поля остаются до проверки/повторного save. При
+   неизвестном результате выполнить replay с исходными данными.
+5. Открыть архив продаж: проверить карточку и финансовую сводку. Search/pagination
+   не должны менять общую серверную сумму. Исходная цена покупки не заменяется
+   продажной. Неполные данные помечены; unknown отличается от0.
+6. Проданное растение переместить в корзину: оно исчезает из sales/агрегатов.
+   Restore возвращает его в sold с ценой/датой продажи. Только отдельная
+   «Отменить продажу» возвращает обычную запись в active collection.
+7. Отдельно trash/restore обычного растения и wishlist. Проверить даты удаления,
+   notes/refs/history и flags. Окончательное удаление отключено и не делает
+   запросов, никакого physical cleanup. Legacy wishlist+sold сохраняет приоритет.
+8. Проверить обычную/компактную сетку, mobile/desktop, иконки и закрытие меню;
+   фото остаются placeholder. В двух вкладках проверить stale revision и retry.
+9. При неизвестном ответе закрыть форму/сменить раздел и выполнить глобальное
+   «Повторить незавершённое действие»: новый key не создаётся, дубликата нет.
+10. Выйти во время mutation/загрузки и войти другим synthetic account: старые
+    разделы/финансы/поздние ответы не показываются. В Network нет Firebase,
+    legacy `/api/photos`, signed photo reads, полной care history на карточку.
+
+Визуальная проверка требует доступного браузера и доверенного local TLS.
+При недоступности CUA helper эти пункты выполняет владелец, без установки
+дополнительного тяжёлого browser stack и без обхода предупреждений TLS.

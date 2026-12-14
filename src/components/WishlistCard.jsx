@@ -14,7 +14,7 @@ import closeIcon from '../i/icons/close.svg';
 import '../styles/PlantCard.scss';
 import CardSavingOverlay from './CardSavingOverlay';
 
-export default function WishlistCard({ plant, actions, editor, isTrash, isPending, runAction, onAcquired }) {
+export default function WishlistCard({ plant, actions, editor, isTrash, isPending, runAction, onAcquired, sqlMode = false }) {
   const [editError, setEditError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDotsMenuOpen, setIsDotsMenuOpen] = useState(false);
@@ -44,14 +44,14 @@ export default function WishlistCard({ plant, actions, editor, isTrash, isPendin
       {isPending && <CardSavingOverlay />}
       <div className='wishlistCardContent'>
         {editor.editingId === plant.id && !isTrash ? (
-          <WishlistForm form={editor} onSubmit={submitEdit} onCancel={editor.cancelEdit} isSubmitting={isPending} error={editError} />
+          <WishlistForm form={editor} onSubmit={submitEdit} onCancel={editor.cancelEdit} isSubmitting={isPending} error={editError} photosEnabled={!sqlMode} fieldsDisabled={sqlMode && editor.locked} />
         ) : <div className='wishlistCardLayout'>
           <div className='wishlistCardHeader'>
             <h3 className='wishlistName'>{plant.name}</h3>
             <div className='wishlistCardActions'>
               {isTrash ? <>
                 <button className='btn btnRestore' type='button' aria-label='Восстановить' title='Восстановить' disabled={isPending} onClick={() => runAction(() => actions.restorePlant(plant.id), 'Не удалось восстановить растение.')}><span><img src={recycleIcon} alt='' /></span></button>
-                <button className='btn btnDelete' type='button' aria-label='Удалить навсегда' title='Удалить навсегда' disabled={isPending} onClick={() => setConfirmDelete(true)}><span><img src={trashIcon} alt='' /></span></button>
+                <button className='btn btnDelete' type='button' aria-label='Удалить навсегда' title={sqlMode ? 'Окончательное удаление недоступно' : 'Удалить навсегда'} disabled={isPending || sqlMode} onClick={() => setConfirmDelete(true)}><span><img src={trashIcon} alt='' /></span></button>
               </> : <>
                 <button className='btn wishlistAcquire' type='button' disabled={isPending} onClick={async () => {
                   setIsDotsMenuOpen(false);

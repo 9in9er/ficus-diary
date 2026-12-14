@@ -11,13 +11,18 @@ import ScrollToTop from '../components/ScrollToTop';
 import Footer from '../components/Footer';
 import usePlantGridLayout from '../hooks/usePlantGridLayout';
 import { formatDate } from '../utils/plantDates';
+import { useLocation } from 'react-router-dom';
+import WishlistCard from '../components/WishlistCard';
+import WishlistForm from '../components/WishlistForm';
+import PlantSaleDialog from '../components/PlantSaleDialog';
+import SalesSummary from '../components/SalesSummary';
 const Context = createContext(null);
 export const useSqlPlants = () => useContext(Context);
 export function plantError(error) {
   return ({ pending_mutation: 'Результат предыдущего запроса неизвестен. Повторите его с прежними данными перед изменением формы.', plant_quota: 'Достигнут лимит растений.', note_quota: 'Достигнут лимит заметок. Существующие записи сохранены.', note_budget: 'Достигнут общий лимит текста заметок.', revision_conflict: 'Растение изменилось в другой вкладке. Ваши данные сохранены. Загрузите актуальное состояние перед новым сохранением.', unavailable: 'Действие будет подключено на следующем этапе.' })[error?.code] || errorText(error);
 }
-function Provider({ children, client, identity }) {
-  const [store] = useState(() => new PlantStore(new PlantApi(client)));
+function Provider({ children, client, identity, initialView = 'collection' }) {
+  const [store] = useState(() => new PlantStore(new PlantApi(client), initialView));
   const [state, setState] = useState(null);
   const [noteTexts, setNoteTexts] = useState({});
   const previous = useRef(identity);
@@ -26,16 +31,17 @@ function Provider({ children, client, identity }) {
   useEffect(() => { if (previous.current !== identity) { previous.current = identity; void store.refresh(); } }, [identity, store]);
   return <Context.Provider value={{ store, state, noteTexts, setNoteTexts }}>{state ? children : <p>Загружаем коллекцию…</p>}</Context.Provider>;
 }
-export default function SqlPlantsPage() { const { apiClient, user } = useAuth(); return apiClient ? <Provider key={user.id} client={apiClient} identity={user}><Collection /></Provider> : <p>Проверяем сессию…</p>; }
+export function SqlPlantDomain({ children }) { const { apiClient, user } = useAuth(); const location = useLocation(); return apiClient ? <Provider key={user.id} client={apiClient} identity={user} initialView={location.pathname === '/wishlist' ? 'wishlist' : 'collection'}>{children}</Provider> : <p>Проверяем сессию…</p>; }
+export default function SqlPlantsPage({ isWishlist = false }) { const shared = useContext(Context), { apiClient, user } = useAuth(); const page = <Collection key={isWishlist ? 'wishlist' : 'collection'} isWishlist={isWishlist} />; return shared ? page : apiClient ? <Provider key={user.id} client={apiClient} identity={user} initialView={isWishlist ? 'wishlist' : 'collection'}>{page}</Provider> : <p>Проверяем сессию…</p>; }
 const blank = () => ({ name: '', acquiredAt: '', price: '', description: '', links: '', wateringSettings: { mode: 'smart' } });
-export function fieldsFromDraft(draft) { return { name: draft.name, acquiredAt: draft.acquiredAt || null, price: draft.price === '' ? null : draft.price, description: draft.description, links: draft.links.split('\n').map(link => link.trim()).filter(Boolean), wateringSettings: draft.wateringSettings }; }
-const draftFromPlant = plant => ({ name: plant.name, acquiredAt: plant.acquiredAt ?? '', price: plant.price ?? '', description: plant.description ?? '', links: plant.links.join('\n'), wateringSettings: plant.wateringSettings || { mode: 'smart' }, wateringLog: plant.wateringLog });
-function useForm() {
+export function fieldsFromDraft(draft, wishlist = false) { return { name: draft.name, acquiredAt: draft.acquiredAt || null, price: draft.price === '' ? null : draft.price, description: draft.description, links: draft.links.split('\n').map(link => link.trim()).filter(Boolean), ...(!wishlist ? { wateringSettings: draft.wateringSettings } : {}) }; }
+const draftFromPlant = plant => ({ name: plant.name, acquiredAt: plant.acquiredAt ?? '', price: plant.price ?? '', description: plant.description ?? '', links: plant.links.join('\n'), wateringSettings: plant.wateringSettings || { mode: 'smart' }, wateringLog: plant.wateringLog, hasSale: !!plant.soldAt, soldAt: plant.soldAt || '', salePrice: plant.salePrice ?? '' });
+function useForm(wishlist = false) {
   const { store } = useSqlPlants(); const draftKey = useRef(idempotencyKey());
   const [draft, setDraft] = useState(blank); const base = useRef(null); const [editingId, setEditingId] = useState(null);
   const dirty = useRef(new Set());
   useEffect(() => { const key = draftKey.current; return () => store.holdRefresh(key, false); }, [store]);
-  const changes = () => userFields(Object.fromEntries(Object.entries(fieldsFromDraft(draft)).filter(([key]) => dirty.current.has(key))), base.current);
+  const changes = () => userFields(Object.fromEntries(Object.entries(fieldsFromDraft(draft, wishlist)).filter(([key]) => dirty.current.has(key))), base.current);
   return { draft, editingId, base, isPhotoReady: true, isProcessingPhoto: false, photoError: '',
     setField: (key, value) => { dirty.current.add(key); store.holdRefresh(draftKey.current, true); setDraft(previous => ({ ...previous, [key]: value })); },
     changes,
@@ -44,7 +50,7 @@ function useForm() {
     cancelEdit: () => { dirty.current.clear(); base.current = null; setEditingId(null); setDraft(blank()); store.holdRefresh(draftKey.current, false); },
   };
 }
-function Notes({ plant }) {
+function Notes({ plant, readOnly = false }) {
   const { store, noteTexts, setNoteTexts } = useSqlPlants(); const text = noteTexts[plant.id] || '';
   const setText = value => setNoteTexts(previous => ({ ...previous, [plant.id]: value }));
   const [editing, setEditing] = useState(null), [editText, setEditText] = useState('');
@@ -70,49 +76,64 @@ function Notes({ plant }) {
     catch (failure) { if (alive.current) setError(plantError(failure)); }
     finally { lock.current = false; if (alive.current) setPending(false); }
   }
-  const editForm = editing && <div className='notesAdd'><textarea aria-label='Текст заметки' value={editText} disabled={pending || uncertain} onChange={event => setEditText(event.target.value)} /><button disabled={pending || loading} onClick={() => mutate('edit', editing)}>Сохранить изменения заметки</button><button disabled={pending || uncertain} onClick={() => setEditing(null)}>Отмена</button></div>;
-  const render = (note, full = false) => <li className='notesItem' key={note.id}><div><div className='notesText'>{note.text}</div><div className='notesDate'>{formatDate(note.createdAt)}</div>{(!open || full) && <button disabled={pending} onClick={() => { setEditing(note); setEditText(note.text); }}>Редактировать заметку</button>}</div>{(!open || full) && <button className='btn btnDelete' aria-label='Удалить заметку' disabled={pending} onClick={() => mutate('delete', note)}>✖</button>}</li>;
+  const editForm = !readOnly && editing && <div className='notesAdd'><textarea aria-label='Текст заметки' value={editText} disabled={pending || uncertain} onChange={event => setEditText(event.target.value)} /><button disabled={pending || loading} onClick={() => mutate('edit', editing)}>Сохранить изменения заметки</button><button disabled={pending || uncertain} onClick={() => setEditing(null)}>Отмена</button></div>;
+  const render = (note, full = false) => <li className='notesItem' key={note.id}><div><div className='notesText'>{note.text}</div><div className='notesDate'>{formatDate(note.createdAt)}</div>{!readOnly && (!open || full) && <button disabled={pending} onClick={() => { setEditing(note); setEditText(note.text); }}>Редактировать заметку</button>}</div>{!readOnly && (!open || full) && <button className='btn btnDelete' aria-label='Удалить заметку' disabled={pending} onClick={() => mutate('delete', note)}>✖</button>}</li>;
   const feedback = error && <p className='formError' role='alert'>{error} {uncertain ? 'Повторите исходное действие с прежними данными.' : <button disabled={loading || pending} onClick={() => { void load(false, true); }}>Загрузить актуальные заметки</button>}</p>;
-  return <div className='notesBlock'><div className='notesAdd'><textarea className='input notesInput' aria-label='Новая заметка' placeholder='Новая заметка...' value={text} disabled={pending || uncertain} onChange={event => setText(event.target.value)} /><button className='btn btnSubmit' aria-label='Сохранить заметку' disabled={pending || !text.trim()} onClick={() => mutate('add')}>↩</button></div>
+  return <div className='notesBlock'>{!readOnly && <div className='notesAdd'><textarea className='input notesInput' aria-label='Новая заметка' placeholder='Новая заметка...' value={text} disabled={pending || uncertain} onChange={event => setText(event.target.value)} /><button className='btn btnSubmit' aria-label='Сохранить заметку' disabled={pending || !text.trim()} onClick={() => mutate('add')}>↩</button></div>}
     {!plant.notesCount && <p className='notesEmpty'>Пока нет заметок.</p>}<ul className='notesList'>{plant.notes.map(note => render(note))}</ul>
     {plant.notesCount > 0 && <button className='btn' disabled={loading || pending} onClick={() => { setOpen(true); void load(); }}>Все заметки ({plant.notesCount})</button>}
     {!open && <>{editForm}{feedback}</>}
     {open && <ModalDialog labelledBy={'notes-' + plant.id} isBusy={pending} onClose={() => setOpen(false)}><h2 id={'notes-' + plant.id}>Заметки: {plant.name}</h2>{editForm}<ul className='notesList'>{page?.items.map(note => render(note, true))}</ul>{loading && <p>Загружаем заметки…</p>}{feedback}{page && page.items.length < page.total && <button disabled={loading || pending} onClick={() => { void load(true); }}>Показать ещё заметки</button>}<button disabled={pending} onClick={() => setOpen(false)}>Закрыть</button></ModalDialog>}
   </div>;
 }
-function Collection() {
-  const { store, state } = useSqlPlants(), add = useForm(), editor = useForm(); const layout = usePlantGridLayout();
+function Collection({ isWishlist = false }) {
+  const { store, state } = useSqlPlants(), add = useForm(isWishlist), editor = useForm(isWishlist); const layout = usePlantGridLayout();
+  const [showArchive, setShowArchive] = useState(false), [archiveTab, setArchiveTab] = useState('sold'), [wishTrash, setWishTrash] = useState(false), [sellingPlant, setSellingPlant] = useState(null), [feedback, setFeedback] = useState('');
+  const view = isWishlist ? wishTrash ? 'wishlistTrash' : 'wishlist' : showArchive ? archiveTab === 'sold' ? 'sold' : 'trash' : 'collection';
+  const showTrash = view === 'trash' || view === 'wishlistTrash', showSold = view === 'sold', query = store.queryFor(view), currentView = state.view === view;
+  const items = currentView ? state.items : [];
+  useEffect(() => { setSearch(store.queryFor(view).search); void store.select(view); }, [view, store]);
   const [search, setSearch] = useState(''), [addOpen, setAddOpen] = useState(false), [error, setError] = useState(''), [pending, setPending] = useState(new Set());
   const [conflict, setConflict] = useState(null); const busy = useRef(new Set()), draftId = useRef(idempotencyKey()), queryPatch = useRef(null);
   editor.locked = !!editor.editingId && store.hasPending('plant:' + editor.editingId) && !pending.has(editor.editingId);
-  const changeQuery = patch => { if (!queryPatch.current) { queryPatch.current = {}; Promise.resolve().then(() => { const value = queryPatch.current; queryPatch.current = null; void store.setQuery(value); }); } Object.assign(queryPatch.current, patch); };
-  useEffect(() => { const timer = setTimeout(() => { if (search !== store.query.search) void store.setQuery({ search }); }, 250); return () => clearTimeout(timer); }, [search, store]);
+  const changeQuery = patch => { if (!queryPatch.current) { queryPatch.current = {}; Promise.resolve().then(() => { const value = queryPatch.current; queryPatch.current = null; void store.setQuery(value, view); }); } Object.assign(queryPatch.current, patch); };
+  useEffect(() => { const timer = setTimeout(() => { if (state.view === view && search !== store.query.search) void store.setQuery({ search }); }, 250); return () => clearTimeout(timer); }, [search, store, state.view, view]);
   async function run(slot, work) { if (busy.current.has(slot)) return false; busy.current.add(slot); setPending(new Set(busy.current)); setError(''); setConflict(null); try { await work(); return true; } catch (failure) { setError(plantError(failure)); setConflict(failure.code === 'revision_conflict' ? slot : null); return false; } finally { busy.current.delete(slot); setPending(new Set(busy.current)); } }
   const unsupported = () => Promise.reject(new ApiError(0, 'unavailable'));
-  const actions = { handleDeletePlant: unsupported, handleWaterPlant: unsupported, handleFertilizePlant: unsupported,
-    savePlant: id => store.patch(id, editor.changes(), editor.base.current.revision),
+  const revision = id => items.find(plant => plant.id === id).revision;
+  const lifecycle = (id, action, body = {}, version = revision(id)) => store.lifecycle(id, action, body, version);
+  const actions = { handleDeletePlant: id => lifecycle(id, 'trash'), restorePlant: id => lifecycle(id, 'restore'), permanentlyDeletePlant: unsupported, handleWaterPlant: unsupported, handleFertilizePlant: unsupported,
+    acquireWish: id => lifecycle(id, 'acquire'), cancelSale: (id, version) => lifecycle(id, 'cancel-sale', {}, version ?? revision(id)),
+    saveWish: id => store.patch(id, editor.changes(), editor.base.current.revision),
+    savePlant: id => editor.draft.hasSale ? lifecycle(id, 'sale', { soldAt: editor.draft.soldAt, salePrice: editor.draft.salePrice, fields: editor.changes() }, editor.base.current.revision) : store.patch(id, editor.changes(), editor.base.current.revision),
     togglePinPlant: (id, current) => store.patch(id, { pinned: !current }, state.items.find(plant => plant.id === id).revision),
     toggleHidePlant: (id, current) => store.patch(id, { hidden: !current }, state.items.find(plant => plant.id === id).revision),
     toggleNeedReplant: (id, current) => store.patch(id, { replanted: !current }, state.items.find(plant => plant.id === id).revision),
   };
-  const prefs = state.settings?.preferences || {}, columns = prefs.plantsGridColumns || 4, compact = columns === 8;
+  const prefs = state.settings?.preferences || {}, columns = (isWishlist ? prefs.wishlistGridColumns : prefs.plantsGridColumns) || 4, compact = !isWishlist && columns === 8;
   const visible = compact ? layout.compactColumns || 4 : Math.min(Math.max(columns, layout.regularColumns[0]), layout.regularColumns.at(-1));
   const preference = patch => { void run('preferences', () => store.preferences(patch)); };
-  return <><div className='mainBlock plantsPage'><PlantsToolbar count={state.total} careDueCount={0} archiveAvailable={false} onAdd={() => { setError(''); setAddOpen(true); }}
-    searchQuery={search} setSearchQuery={setSearch} sortMode={state.settings?.preferences.plantsSortMode || store.query.sort} setSortMode={value => preference({ plantsSortMode: value })}
-    showOnlyHidden={store.query.hidden === 'only'} setShowOnlyHidden={value => changeQuery({ hidden: value ? 'only' : 'visible' })}
-    showOnlyNeedReplant={store.query.needsReplant} setShowOnlyNeedReplant={value => changeQuery({ needsReplant: value })} showOnlyCheckDue={store.query.due} setShowOnlyCheckDue={value => changeQuery({ due: value })}
-    showTrash={false} setShowTrash={value => { if (value) setError('Корзина будет подключена на следующем этапе.'); }}
-    gridColumns={compact && layout.compactColumns ? 8 : visible} regularColumns={layout.regularColumns} compactColumns={layout.compactColumns} setGridColumns={value => preference({ plantsGridColumns: value })} mobileCompact={prefs.plantsMobileCompact || false} setMobileCompact={value => preference({ plantsMobileCompact: value })} />
-    <p className='wishlistHint'>Фото, запись ухода, статистика, продажи и корзина будут подключены на следующих этапах.</p>
+  return <><div className='mainBlock plantsPage'><PlantsToolbar count={currentView ? state.total : undefined} careDueCount={0} isWishlist={isWishlist} trashCount={showTrash && currentView ? state.total : undefined} showArchive={showArchive} setShowArchive={!isWishlist ? setShowArchive : undefined} showSold={showSold} trashSortOnly={showTrash} onAdd={() => { setError(''); setAddOpen(true); }}
+    onShowAll={() => { setShowArchive(false); setWishTrash(false); void store.setQuery({ hidden: 'visible', needsReplant: false, due: false }, isWishlist ? 'wishlist' : 'collection'); }}
+    searchQuery={search} setSearchQuery={setSearch} sortMode={query.sort} setSortMode={value => showSold ? changeQuery({ sort: value }) : preference(isWishlist ? { wishlistSortMode: value } : { plantsSortMode: value })}
+    showOnlyHidden={query.hidden === 'only'} setShowOnlyHidden={value => { if (!showTrash && !showSold) changeQuery({ hidden: value ? 'only' : 'visible' }); }}
+    showOnlyNeedReplant={query.needsReplant} setShowOnlyNeedReplant={value => { if (!showTrash && !showSold) changeQuery({ needsReplant: value }); }} showOnlyCheckDue={query.due} setShowOnlyCheckDue={value => { if (!showTrash && !showSold) changeQuery({ due: value }); }}
+    showTrash={showTrash} setShowTrash={value => { if (isWishlist) setWishTrash(value); }}
+    gridColumns={compact && layout.compactColumns ? 8 : visible} regularColumns={layout.regularColumns} compactColumns={layout.compactColumns} setGridColumns={value => preference(isWishlist ? { wishlistGridColumns: value } : { plantsGridColumns: value })} mobileCompact={!isWishlist && (prefs.plantsMobileCompact || false)} setMobileCompact={value => preference({ plantsMobileCompact: value })} />
+    {!isWishlist && showArchive && <div className='archiveTabs' role='group' aria-label='Разделы архива'><button className='btn filterChip' aria-pressed={archiveTab === 'sold'} onClick={() => setArchiveTab('sold')}>Проданные</button><button className='btn filterChip' aria-pressed={archiveTab === 'trash'} onClick={() => setArchiveTab('trash')}>Корзина</button></div>}
+    {showSold && <SalesSummary sqlMode serverSummary={state.summary} loading={state.summaryLoading} error={state.summaryError ? plantError(state.summaryError) : ''} onRetry={() => { void store.loadSummary(); }} />}
+    <p className='wishlistHint'>Фото, запись ухода и расширенная статистика будут подключены на следующих этапах. Окончательное удаление недоступно.</p>
+    {feedback && <p role='status'>{feedback}</p>}
     {error && <p className='formError' role='alert'>{error}</p>}
+    {store.pendingOperations().map(operation => <button key={operation.slot} disabled={pending.has(operation.id || operation.slot)} onClick={async () => { if (await run(operation.id || operation.slot, () => store.replay(operation.slot))) { if (editor.editingId === operation.id) editor.cancelEdit(); if (operation.slot === 'create:' + draftId.current) { add.cancelEdit(); setAddOpen(false); draftId.current = idempotencyKey(); } } }}>Повторить незавершённое {operation.id ? 'действие' : 'создание'}</button>)}
     {conflict && <button onClick={async () => { try { if (conflict === 'preferences') { await store.refreshSettings(); setError('Настройки обновлены. Повторите нужное действие.'); } else { const plant = await store.detail(conflict); if (editor.editingId === conflict) editor.rebase(plant); setError('Актуальная версия загружена. Введённые поля сохранены; проверьте их перед сохранением.'); } setConflict(null); } catch (failure) { setError(plantError(failure)); } }}>Загрузить актуальное состояние</button>}
-    {addOpen && <ModalDialog labelledBy='addPlantTitle' isBusy={pending.has('create')} onClose={() => setAddOpen(false)}><h2 id='addPlantTitle'>Добавить растение</h2><PlantForm photoForm={add} name={add.draft.name} acquiredAt={add.draft.acquiredAt} onNameChange={value => add.setField('name', value)} onDateChange={value => add.setField('acquiredAt', value)} photosEnabled={false} showDetails showWateringSettings fieldsDisabled={store.hasPending('create:' + draftId.current) && !pending.has('create')} isSubmitting={pending.has('create')} error={error} onCancel={() => setAddOpen(false)} onSubmit={async event => { event.preventDefault(); if (await run('create', () => store.create(fieldsFromDraft(add.draft), draftId.current))) { add.cancelEdit(); draftId.current = idempotencyKey(); setAddOpen(false); } }} /></ModalDialog>}
+    {sellingPlant && <PlantSaleDialog sqlMode plant={sellingPlant} formatError={plantError} fieldsDisabled={store.hasPending('plant:' + sellingPlant.id) && !pending.has(sellingPlant.id)} onClose={() => setSellingPlant(null)} onReload={async () => { setSellingPlant(await store.detail(sellingPlant.id)); }} onSave={async fields => { let failure; const saved = await run(sellingPlant.id, async () => { try { await lifecycle(sellingPlant.id, 'sale', fields, sellingPlant.revision); } catch (error) { failure = error; throw error; } }); if (failure) throw failure; return saved; }} />}
+    {addOpen && <ModalDialog labelledBy='addPlantTitle' isBusy={pending.has('create')} onClose={() => setAddOpen(false)}><h2 id='addPlantTitle'>{isWishlist ? 'Добавить в вишлист' : 'Добавить растение'}</h2>{(() => { const props = { onSubmit: async event => { event.preventDefault(); if (await run('create', () => store.create(fieldsFromDraft(add.draft, isWishlist), draftId.current, isWishlist))) { add.cancelEdit(); draftId.current = idempotencyKey(); setAddOpen(false); } }, onCancel: () => setAddOpen(false), photosEnabled: false, fieldsDisabled: store.hasPending('create:' + draftId.current) && !pending.has('create'), isSubmitting: pending.has('create'), error }; return isWishlist ? <WishlistForm form={add} {...props} /> : <PlantForm photoForm={add} name={add.draft.name} acquiredAt={add.draft.acquiredAt} onNameChange={value => add.setField('name', value)} onDateChange={value => add.setField('acquiredAt', value)} showDetails showWateringSettings {...props} />; })()}</ModalDialog>}
     {state.loading && <p className='startMessage'>Загружаем ваши растения…</p>}
     {state.error && <p className='formError' role='alert'>{plantError(state.error)} <button onClick={() => { void store.start(); }}>Повторить загрузку</button></p>}
-    {!state.loading && !state.error && !state.items.length && <p className='startMessage' role='status'>{search || store.query.hidden === 'only' || store.query.needsReplant || store.query.due ? 'Нет растений с учётом выбранных фильтров.' : 'Добавьте первое растение!'}</p>}
-    <div className={`plantListWrap plantListWrap--columns-${visible} ${compact ? 'plantListWrap--compact' : ''} ${prefs.plantsMobileCompact ? 'plantListWrap--mobile-compact' : ''}`} role='list' aria-label='Растения'>
-      {state.items.map(plant => <PlantCard key={plant.id} plant={plant} actions={actions} editor={editor} sqlMode notesPanel={<Notes plant={plant} />} noteText='' onNoteTextChange={() => {}} isPending={pending.has(plant.id)} onSale={() => setError('Продажи будут подключены на следующем этапе.')} runAction={work => run(plant.id, work)} />)}
+    {currentView && !state.loading && !state.error && !items.length && <p className='startMessage' role='status'>{showTrash ? 'Корзина пуста.' : showSold ? 'Здесь будут отображаться проданные растения' : search || query.hidden === 'only' || query.needsReplant || query.due ? 'Нет растений с учётом выбранных фильтров.' : isWishlist ? 'Добавьте первое растение в вишлист!' : 'Добавьте первое растение!'}</p>}
+    <div className={`plantListWrap plantListWrap--columns-${visible} ${compact ? 'plantListWrap--compact' : ''} ${!isWishlist && prefs.plantsMobileCompact ? 'plantListWrap--mobile-compact' : ''}`} role='list' aria-label={isWishlist ? 'Вишлист' : 'Растения'}>
+      {items.map(plant => isWishlist ? <WishlistCard key={plant.id} plant={plant} actions={actions} editor={editor} sqlMode isTrash={showTrash} isPending={pending.has(plant.id)} onAcquired={() => setFeedback('Перемещение выполнено.')} runAction={work => run(plant.id, work)} /> : <PlantCard key={plant.id} plant={plant} actions={actions} editor={editor} sqlMode notesPanel={<Notes plant={plant} readOnly={showSold || showTrash} />} isTrash={showTrash} noteText='' onNoteTextChange={() => {}} isPending={pending.has(plant.id)} onSale={() => { if (store.hasPending('plant:' + plant.id)) setError('Сначала повторите незавершённое действие.'); else setSellingPlant(plant); }} runAction={work => run(plant.id, work)} />)}
     </div>
     {state.moreError && <p className='formError' role='alert'>{plantError(state.moreError)}</p>}
     {!state.loading && state.nextOffset < state.total && <button className='btn' disabled={state.loadingMore} onClick={() => { void store.load(true); }}>{state.loadingMore ? 'Загружаем…' : state.moreError ? 'Повторить дозагрузку' : 'Показать ещё'}</button>}

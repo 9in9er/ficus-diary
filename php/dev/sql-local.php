@@ -55,6 +55,17 @@ try{
                 $file=$this->directory.'/mail-'.bin2hex(random_bytes(8)).'.json';file_put_contents($file,json_encode($message,JSON_THROW_ON_ERROR));chmod($file,0600);
             }
         },100);
+    }elseif(in_array($command,['seed-lifecycle-reference','seed-lifecycle-pages'],true)){
+        $db=new AuthRepository($pdo);$owner=$db->byEmail('local@example.invalid');if(!$owner)throw new RuntimeException('Synthetic operator required');
+        if($command==='seed-lifecycle-reference'){
+            $id=getenv('FICUS_LOCAL_PLANT_ID')?:'';if(!preg_match('/^p_[a-f0-9]{64}$/D',$id))throw new RuntimeException('Synthetic plant ID required');
+            $changed=$db->execute('UPDATE plants SET photo_key=?,photo_thumb_key=?,photo_generation=9,care_state=?,revision=revision+1 WHERE user_id=? AND id=?',['synthetic/lifecycle.webp','synthetic/lifecycle-thumb.webp','{"wateringLog":["2026-03-28"],"fertilizingLog":[],"soilCheckLog":[]}',$owner['id'],$id]);if($changed->rowCount()!==1)throw new RuntimeException('Synthetic parent missing');
+        }else{
+            $repo=new PlantRepository($pdo);foreach(['wishlist','trash','sold']as $state)for($i=0;$i<5;$i++){
+                $id='life_measure_'.$state.'_'.$i;$repo->create($owner['id'],$id,'Lifecycle measure '.$state.' '.$i,'0.10','2026-03-29');
+                $db->execute('UPDATE plants SET is_wishlisted=?,sold_at=?,sale_price=?,deleted_at=? WHERE user_id=? AND id=?',[(int)($state==='wishlist'),$state==='sold'?'2026-03-30':null,$state==='sold'?'0.30':null,$state==='trash'?'2026-03-31 00:00:00':null,$owner['id'],$id]);
+            }
+        }
     }elseif($command==='seed-collection'){
         $size=(int)getenv('FICUS_LOCAL_COLLECTION_SIZE');if(!in_array($size,[100,500,1000],true))throw new RuntimeException('Bounded synthetic size required');
         $db=new AuthRepository($pdo);$owner=$db->byEmail('local@example.invalid');if(!$owner)throw new RuntimeException('Synthetic operator required');
