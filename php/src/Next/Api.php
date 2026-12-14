@@ -3,15 +3,21 @@ declare(strict_types=1);
 namespace Ficus\Next;
 final class Api
 {
-    public function __construct(private AuthMiddleware $auth,private PlantService $plants,private RateLimiter $rates,private \Closure $logger,private ?AuthApi $authApi=null,private ?DomainApi $domainApi=null) {}
+    public function __construct(private AuthMiddleware $auth,private PlantService $plants,private RateLimiter $rates,private \Closure $logger,private ?AuthApi $authApi=null,private ?DomainApi $domainApi=null,private ?PhotoApi $photoApi=null) {}
     /** Pure HTTP adapter; no superglobal access and no production routing registration. */
     public function handle(string $method,string $path,array $headers,array $cookies,array $query=[],string $body='',string $peer='127.0.0.1'): array
     {
-        $requestId=bin2hex(random_bytes(16));$started=microtime(true);$route='unmatched';
+        $requestId=bin2hex(random_bytes(16));$started=microtime(true);$route='unmatched';$stream=null;
         $responseHeaders=['Content-Type'=>'application/json; charset=utf-8','Cache-Control'=>'no-store','Referrer-Policy'=>'no-referrer','X-Content-Type-Options'=>'nosniff','X-Request-ID'=>$requestId];
         try {
-            if (strlen($body)>262144 || strlen($path)>2048) throw new HttpError(413,'request_too_large');
-            if($this->domainApi?->handles($path)){
+            $limit=$this->photoApi&&$path==='/api/v1/photo-files'&&$method==='PUT'?\Ficus\LocalFiles::MAX_BYTES:262144;
+            if (strlen($body)>$limit || strlen($path)>2048) throw new HttpError(413,'request_too_large');
+            if($this->photoApi?->handles($path)){
+                $route='/api/v1/photo-domain';$reply=$this->photoApi->dispatch($method,$path,array_change_key_case($headers,CASE_LOWER),$cookies,$query,$body);
+                $status=$reply['status']??200;
+                if(isset($reply['stream'])){$stream=$reply['stream'];$responseHeaders=array_replace($responseHeaders,$reply['headers'],['Content-Length'=>(string)$reply['length']]);$payload=null;}
+                else $payload=['data'=>$reply['data'],'meta'=>['requestId'=>$requestId]];
+            } elseif($this->domainApi?->handles($path)){
                 $route='/api/v1/plant-domain';$reply=$this->domainApi->dispatch($method,$path,array_change_key_case($headers,CASE_LOWER),$cookies,$query,$body);
                 $status=$reply['status']??200;$payload=['data'=>$reply['data'],'meta'=>['requestId'=>$requestId]];
             } elseif($this->authApi?->handles($path)){
@@ -36,12 +42,12 @@ final class Api
             if($e->errorCode==='collection_period_max_365_days')$payload['error']['message']='Collection care statistics supports periods up to 365 calendar days. Select 30, 90 or 365 days.';
             if($e->errorCode==='collection_actual_care_only')$payload['error']['message']='Collection statistics supports watering and fertilizing activity.';
             if ($status===429&&$e->retryAfter!==null) $responseHeaders['Retry-After']=(string)$e->retryAfter;
-            if ($status===405) $responseHeaders['Allow']='GET';
+            if ($status===405) $responseHeaders['Allow']=$this->photoApi?->handles($path)?implode(', ',$this->photoApi->allowed($path)):'GET';
         } catch (\Throwable) {
             $status=503;$payload=['error'=>['code'=>'service_unavailable','message'=>'Service temporarily unavailable'],'requestId'=>$requestId];
         }
         // Whitelist only: no URL/query/body/cookie/upstream exception ever enters logs.
         try { ($this->logger)(['requestId'=>$requestId,'route'=>$route,'status'=>$status,'durationMs'=>(int)((microtime(true)-$started)*1000)]); } catch (\Throwable) { /* response must not expose logger failure */ }
-        return ['status'=>$status,'headers'=>$responseHeaders,'body'=>$payload];
+        return $stream===null?['status'=>$status,'headers'=>$responseHeaders,'body'=>$payload]:['status'=>$status,'headers'=>$responseHeaders,'stream'=>$stream];
     }
 }

@@ -27,6 +27,7 @@ $revision=2;foreach([
 $dashboard=httpAuth($port,'GET','/api/v1/care?mode=all&search=Synthetic%20HTTP',[],$sid);check($dashboard['status']===200&&$dashboard['body']['data']['total']===1,'HTTP care dashboard global search');
 $item=$dashboard['body']['data']['items'][0];check(!array_intersect(['description','notes','source_data','user_id'],array_keys($item))&&isset($item['revision'],$item['forecast'],$item['actions']),'HTTP dashboard compact DTO whitelist');
 $b=['operationId'=>bin2hex(random_bytes(16)),'ids'=>['http_care'],'kind'=>'water','at'=>'2026-01-05T12:00:00.000Z'];check(httpAuth($port,'POST','/api/v1/care/bulk',$b,$sid,$csrf,$config->origin)['body']['data']['complete']===true,'HTTP bulk completes through shared auth');
-$db->execute('DELETE FROM rate_buckets');$limited=false;for($i=0;$i<65;$i++){$r=httpAuth($port,'POST',$carePath,['kind'=>'invalid'],$sid,$csrf,$config->origin,['Idempotency-Key: '.bin2hex(random_bytes(16)),'If-Match: '.$revision]);if($r['status']===429){$limited=true;break;}}
-check($limited,'HTTP care enforces write rate limit');$db->execute('DELETE FROM rate_buckets');
+require_once __DIR__.'/http-rate-limit.php';
+$limited=httpWriteRateFixture($db,$security,'domain_owner',fn()=>httpAuth($port,'POST',$carePath,['kind'=>'invalid'],$sid,$csrf,$config->origin,['Idempotency-Key: '.bin2hex(random_bytes(16)),'If-Match: '.$revision]));
+check($limited['status']===429&&$limited['retry']>0,'HTTP care enforces write rate limit');$db->execute('DELETE FROM rate_buckets');
 $logs=file_get_contents($log);check(!str_contains($logs,$sid)&&!str_contains($logs,$csrf)&&!str_contains($logs,'Synthetic HTTP care'),'HTTP care logs omit session CSRF and plant text');

@@ -1,0 +1,1424 @@
+openapi: 3.0.3
+info:
+  title: Ficus Diary SQL photo HTTP API
+  version: 6A.6
+  description: >-
+    Session-cookie SQL backend only. Production Firebase remains separate. No cleanup or frontend activation. Request
+    bodies are bounded; JSON 256 KiB, PUT 5 MiB. Default upload TTL 300s, read 600s, draft 86400s; quotas 60/hour,
+    200/day, 2 active tickets/drafts. See photo-domain.md for client recovery, no-op/replay and deployment privacy
+    requirements.
+  license:
+    name: Private project
+servers:
+  - url: /api/v1
+security:
+  - session: []
+tags:
+  - name: Photos
+    description: Authenticated private photo operations
+paths:
+  /photo-drafts:
+    post:
+      operationId: photoOperation1
+      summary: Create unpublished local-photo form; 24-hour default TTL
+      tags:
+        - Photos
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/Key'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Form'
+      responses:
+        '201':
+          description: Successful operation; see replay semantics in photo-domain.md
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DraftEnvelope'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '405':
+          $ref: '#/components/responses/E405'
+        '409':
+          $ref: '#/components/responses/E409'
+        '410':
+          $ref: '#/components/responses/E410'
+        '413':
+          $ref: '#/components/responses/E413'
+        '415':
+          $ref: '#/components/responses/E415'
+        '416':
+          $ref: '#/components/responses/E416'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+  '/photo-drafts/{id}':
+    parameters:
+      - $ref: '#/components/parameters/Plant'
+    get:
+      operationId: photoOperation2
+      summary: 'Recover own draft, or current published result'
+      tags:
+        - Photos
+      parameters: []
+      responses:
+        '200':
+          description: Successful operation; see replay semantics in photo-domain.md
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DraftEnvelope'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '405':
+          $ref: '#/components/responses/E405'
+        '409':
+          $ref: '#/components/responses/E409'
+        '410':
+          $ref: '#/components/responses/E410'
+        '413':
+          $ref: '#/components/responses/E413'
+        '415':
+          $ref: '#/components/responses/E415'
+        '416':
+          $ref: '#/components/responses/E416'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+    delete:
+      operationId: photoOperation3
+      summary: Logically cancel draft; retain all files
+      tags:
+        - Photos
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/Key'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+      responses:
+        '200':
+          description: Successful operation; see replay semantics in photo-domain.md
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CancelEnvelope'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '405':
+          $ref: '#/components/responses/E405'
+        '409':
+          $ref: '#/components/responses/E409'
+        '410':
+          $ref: '#/components/responses/E410'
+        '413':
+          $ref: '#/components/responses/E413'
+        '415':
+          $ref: '#/components/responses/E415'
+        '416':
+          $ref: '#/components/responses/E416'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+  '/photo-drafts/{id}/photo-uploads':
+    parameters:
+      - $ref: '#/components/parameters/Plant'
+    post:
+      operationId: photoOperation4
+      summary: Issue/renew draft ticket; old active tickets retired atomically
+      tags:
+        - Photos
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/Key'
+        - $ref: '#/components/parameters/Revision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketInput'
+      responses:
+        '200':
+          description: Successful operation; see replay semantics in photo-domain.md
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketEnvelope'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '405':
+          $ref: '#/components/responses/E405'
+        '409':
+          $ref: '#/components/responses/E409'
+        '410':
+          $ref: '#/components/responses/E410'
+        '413':
+          $ref: '#/components/responses/E413'
+        '415':
+          $ref: '#/components/responses/E415'
+        '416':
+          $ref: '#/components/responses/E416'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+  '/plants/{id}/photo-uploads':
+    parameters:
+      - $ref: '#/components/parameters/Plant'
+    post:
+      operationId: photoOperation5
+      summary: Issue existing-plant upload ticket; maximum 5 MiB
+      tags:
+        - Photos
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/Key'
+        - $ref: '#/components/parameters/Revision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketInput'
+      responses:
+        '200':
+          description: Successful operation; see replay semantics in photo-domain.md
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketEnvelope'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '405':
+          $ref: '#/components/responses/E405'
+        '409':
+          $ref: '#/components/responses/E409'
+        '410':
+          $ref: '#/components/responses/E410'
+        '413':
+          $ref: '#/components/responses/E413'
+        '415':
+          $ref: '#/components/responses/E415'
+        '416':
+          $ref: '#/components/responses/E416'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+  '/plants/{id}/photo-uploads/{uploadId}/prepare':
+    parameters:
+      - $ref: '#/components/parameters/Plant'
+      - $ref: '#/components/parameters/Upload'
+    post:
+      operationId: photoOperation6
+      summary: 'Prepare immutable original/thumb, replay by uploadId'
+      tags:
+        - Photos
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+      responses:
+        '200':
+          description: Successful operation; see replay semantics in photo-domain.md
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadStateEnvelope'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '405':
+          $ref: '#/components/responses/E405'
+        '409':
+          $ref: '#/components/responses/E409'
+        '410':
+          $ref: '#/components/responses/E410'
+        '413':
+          $ref: '#/components/responses/E413'
+        '415':
+          $ref: '#/components/responses/E415'
+        '416':
+          $ref: '#/components/responses/E416'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+  '/plants/{id}/photo-uploads/{uploadId}/commit':
+    parameters:
+      - $ref: '#/components/parameters/Plant'
+      - $ref: '#/components/parameters/Upload'
+    post:
+      operationId: photoOperation7
+      summary: Commit existing photo or atomically publish draft; return current DTO
+      tags:
+        - Photos
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/Key'
+        - $ref: '#/components/parameters/Revision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+      responses:
+        '200':
+          description: Successful operation; see replay semantics in photo-domain.md
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommitEnvelope'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '405':
+          $ref: '#/components/responses/E405'
+        '409':
+          $ref: '#/components/responses/E409'
+        '410':
+          $ref: '#/components/responses/E410'
+        '413':
+          $ref: '#/components/responses/E413'
+        '415':
+          $ref: '#/components/responses/E415'
+        '416':
+          $ref: '#/components/responses/E416'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+  /plants/external-photo:
+    post:
+      operationId: photoOperation8
+      summary: Create published plant/wishlist with HTTPS URL; no download or draft
+      tags:
+        - Photos
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/Key'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExternalCreate'
+      responses:
+        '201':
+          description: Successful operation; see replay semantics in photo-domain.md
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptEnvelope'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '405':
+          $ref: '#/components/responses/E405'
+        '409':
+          $ref: '#/components/responses/E409'
+        '410':
+          $ref: '#/components/responses/E410'
+        '413':
+          $ref: '#/components/responses/E413'
+        '415':
+          $ref: '#/components/responses/E415'
+        '416':
+          $ref: '#/components/responses/E416'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+  '/plants/{id}/photo':
+    parameters:
+      - $ref: '#/components/parameters/Plant'
+    get:
+      operationId: photoOperation9
+      summary: Issue current local link or external/none status
+      tags:
+        - Photos
+      parameters:
+        - name: variant
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - original
+              - thumbnail
+            default: original
+        - name: photoGeneration
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+      responses:
+        '200':
+          description: Successful operation; see replay semantics in photo-domain.md
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadResultEnvelope'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '405':
+          $ref: '#/components/responses/E405'
+        '409':
+          $ref: '#/components/responses/E409'
+        '410':
+          $ref: '#/components/responses/E410'
+        '413':
+          $ref: '#/components/responses/E413'
+        '415':
+          $ref: '#/components/responses/E415'
+        '416':
+          $ref: '#/components/responses/E416'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+    put:
+      operationId: photoOperation10
+      summary: Replace none/local/external with validated HTTPS reference
+      tags:
+        - Photos
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/Key'
+        - $ref: '#/components/parameters/Revision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExternalInput'
+      responses:
+        '200':
+          description: Successful operation; see replay semantics in photo-domain.md
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeEnvelope'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '405':
+          $ref: '#/components/responses/E405'
+        '409':
+          $ref: '#/components/responses/E409'
+        '410':
+          $ref: '#/components/responses/E410'
+        '413':
+          $ref: '#/components/responses/E413'
+        '415':
+          $ref: '#/components/responses/E415'
+        '416':
+          $ref: '#/components/responses/E416'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+    delete:
+      operationId: photoOperation11
+      summary: Logical detach; absent-photo no-op does not increment counters
+      tags:
+        - Photos
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/Key'
+        - $ref: '#/components/parameters/Revision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DetachInput'
+      responses:
+        '200':
+          description: Successful operation; see replay semantics in photo-domain.md
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeEnvelope'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '405':
+          $ref: '#/components/responses/E405'
+        '409':
+          $ref: '#/components/responses/E409'
+        '410':
+          $ref: '#/components/responses/E410'
+        '413':
+          $ref: '#/components/responses/E413'
+        '415':
+          $ref: '#/components/responses/E415'
+        '416':
+          $ref: '#/components/responses/E416'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+  /photo-links:
+    post:
+      operationId: photoOperation12
+      summary: 'Issue 1–30 links; duplicates preserved, unavailable items do not fail valid ones'
+      tags:
+        - Photos
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchInput'
+      responses:
+        '200':
+          description: Successful operation; see replay semantics in photo-domain.md
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchEnvelope'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '405':
+          $ref: '#/components/responses/E405'
+        '409':
+          $ref: '#/components/responses/E409'
+        '410':
+          $ref: '#/components/responses/E410'
+        '413':
+          $ref: '#/components/responses/E413'
+        '415':
+          $ref: '#/components/responses/E415'
+        '416':
+          $ref: '#/components/responses/E416'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+  /photo-files:
+    parameters:
+      - $ref: '#/components/parameters/Token'
+    put:
+      operationId: photoBinaryPut
+      tags:
+        - Photos
+      summary: 'Exact WebP upload, <=5 MiB and <=1600 px per side; CSRF even with capability'
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          image/webp:
+            schema:
+              type: string
+              format: binary
+              maxLength: 5242880
+      responses:
+        '200':
+          description: Successful operation; see replay semantics in photo-domain.md
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadStateEnvelope'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '405':
+          $ref: '#/components/responses/E405'
+        '409':
+          $ref: '#/components/responses/E409'
+        '410':
+          $ref: '#/components/responses/E410'
+        '413':
+          $ref: '#/components/responses/E413'
+        '415':
+          $ref: '#/components/responses/E415'
+        '416':
+          $ref: '#/components/responses/E416'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+    get:
+      operationId: photoBinaryGet
+      tags:
+        - Photos
+      summary: 'Stream current authorized WebP; no mutation CSRF, HEAD/Range unsupported'
+      responses:
+        '200':
+          description: Authorized current original/thumbnail; already-open bytes cannot be recalled
+          headers:
+            Content-Length:
+              schema:
+                type: integer
+                minimum: 12
+                maximum: 5242880
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - 'private, no-store'
+            X-Content-Type-Options:
+              schema:
+                type: string
+                enum:
+                  - nosniff
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '405':
+          $ref: '#/components/responses/E405'
+        '409':
+          $ref: '#/components/responses/E409'
+        '410':
+          $ref: '#/components/responses/E410'
+        '413':
+          $ref: '#/components/responses/E413'
+        '415':
+          $ref: '#/components/responses/E415'
+        '416':
+          $ref: '#/components/responses/E416'
+        '422':
+          $ref: '#/components/responses/E422'
+        '429':
+          $ref: '#/components/responses/E429'
+        '503':
+          $ref: '#/components/responses/E503'
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-ficus_session
+  parameters:
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uri
+        description: Exact configured FICUS_API_ORIGIN
+    Csrf:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      schema:
+        type: string
+    Key:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+        pattern: '^[A-Za-z0-9._:-]+$'
+    Revision:
+      name: If-Match
+      in: header
+      required: true
+      schema:
+        type: string
+        description: 'Current revision, decimal or quoted decimal.'
+    Plant:
+      name: id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    Upload:
+      name: uploadId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Token:
+      name: token
+      in: query
+      required: true
+      schema:
+        type: string
+        maxLength: 4096
+        description: Sensitive capability. Exclude query from access/error/analytics logs.
+  responses:
+    E400:
+      description: Malformed or interrupted request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E401:
+      description: Session/account unavailable
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E403:
+      description: CSRF/Origin or capability rejected
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E404:
+      description: Missing/foreign/unpublished/current file unavailable
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E405:
+      description: Method unsupported (HEAD also unsupported)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E409:
+      description: Revision/generation/state or idempotency conflict
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E410:
+      description: Ticket or draft expired/cancelled
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E413:
+      description: Body limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E415:
+      description: Unsupported content type/encoding
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E416:
+      description: Range unsupported
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E422:
+      description: 'Invalid fields, URL, quota request or batch shape'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E429:
+      description: Upload/draft/plant/rate quota
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+          description: Present when the rate limiter supplies a retry interval.
+    E503:
+      description: Temporary SQL/storage failure; no internal details
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Id:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{1,128}$'
+    Url:
+      type: string
+      format: uri
+      maxLength: 2048
+      pattern: '^[Hh][Tt][Tt][Pp][Ss]://'
+      description: 'HTTPS host required; no credentials, controls, backslashes or whitespace. Never fetched by the server.'
+    Form:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          nullable: true
+        links:
+          type: array
+          maxItems: 30
+          items:
+            type: string
+        acquiredAt:
+          type: string
+          format: date
+          nullable: true
+        price:
+          type: string
+          nullable: true
+        isWishlisted:
+          type: boolean
+        wateringSettings:
+          type: object
+          additionalProperties: true
+    Plant:
+      type: object
+      required:
+        - id
+        - name
+        - revision
+        - photoGeneration
+        - isWishlisted
+        - photoKey
+        - photoThumbKey
+        - photo
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        links:
+          type: array
+          items:
+            type: string
+        price:
+          type: string
+          nullable: true
+        acquiredAt:
+          type: string
+          nullable: true
+        isWishlisted:
+          type: boolean
+        photoKey:
+          type: string
+          nullable: true
+        photoThumbKey:
+          type: string
+          nullable: true
+        photo:
+          type: string
+          nullable: true
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+        photoGeneration:
+          type: integer
+          format: int64
+          minimum: 0
+        wateringSettings:
+          type: object
+          nullable: true
+        wateringLog:
+          type: array
+          items:
+            type: string
+        fertilizingLog:
+          type: array
+          items:
+            type: string
+        soilCheckLog:
+          type: array
+          items:
+            type: object
+        notes:
+          type: array
+          items:
+            type: object
+        hidden:
+          type: boolean
+        pinned:
+          type: boolean
+        replanted:
+          type: boolean
+    Draft:
+      type: object
+      additionalProperties: false
+      required:
+        - plant
+        - state
+        - expiresAt
+      properties:
+        plant:
+          $ref: '#/components/schemas/Plant'
+        state:
+          type: string
+          enum:
+            - draft
+            - published
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+    Ticket:
+      type: object
+      additionalProperties: false
+      required:
+        - uploadId
+        - url
+        - expiresIn
+      properties:
+        uploadId:
+          type: string
+          format: uuid
+        url:
+          type: string
+          description: Relative PUT /api/v1/photo-files?token=... capability; sensitive.
+        expiresIn:
+          type: integer
+          minimum: 1
+          maximum: 300
+    TicketInput:
+      type: object
+      additionalProperties: false
+      required:
+        - size
+      properties:
+        size:
+          type: integer
+          minimum: 1
+          maximum: 5242880
+    Receipt:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - revision
+        - photoGeneration
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+        photoGeneration:
+          type: integer
+          format: int64
+          minimum: 0
+    Change:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - revision
+        - photoGeneration
+        - changed
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+        photoGeneration:
+          type: integer
+          format: int64
+          minimum: 0
+        changed:
+          type: boolean
+    UploadReceipt:
+      type: object
+      additionalProperties: false
+      required:
+        - uploadId
+        - revision
+        - photoGeneration
+      properties:
+        uploadId:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+        photoGeneration:
+          type: integer
+          format: int64
+          minimum: 0
+    Commit:
+      type: object
+      additionalProperties: false
+      required:
+        - receipt
+        - plant
+      properties:
+        receipt:
+          $ref: '#/components/schemas/UploadReceipt'
+        plant:
+          $ref: '#/components/schemas/Plant'
+    UploadState:
+      type: object
+      additionalProperties: false
+      required:
+        - uploadId
+        - state
+      properties:
+        uploadId:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum:
+            - uploaded
+            - prepared
+    Cancel:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - state
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        state:
+          type: string
+          enum:
+            - cancelled
+    ReadItem:
+      type: object
+      additionalProperties: false
+      required:
+        - plantId
+        - variant
+        - photoGeneration
+      properties:
+        plantId:
+          $ref: '#/components/schemas/Id'
+        variant:
+          type: string
+          enum:
+            - original
+            - thumbnail
+        photoGeneration:
+          type: integer
+          format: int64
+          minimum: 0
+    ReadResult:
+      type: object
+      additionalProperties: false
+      required:
+        - plantId
+        - variant
+        - photoGeneration
+        - state
+      properties:
+        plantId:
+          $ref: '#/components/schemas/Id'
+        variant:
+          type: string
+          enum:
+            - original
+            - thumbnail
+        photoGeneration:
+          type: integer
+          format: int64
+          minimum: 0
+        state:
+          type: string
+          enum:
+            - local
+            - external
+            - none
+            - stale_generation
+            - unavailable
+        key:
+          type: string
+        url:
+          type: string
+          description: 'Relative read capability; sensitive, never persist or log.'
+        expiresIn:
+          type: integer
+          enum:
+            - 600
+        photo:
+          type: string
+          nullable: true
+    BatchInput:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 30
+          items:
+            $ref: '#/components/schemas/ReadItem'
+    Batch:
+      type: object
+      additionalProperties: false
+      required:
+        - owner
+        - items
+      properties:
+        owner:
+          type: string
+        items:
+          type: array
+          minItems: 1
+          maxItems: 30
+          items:
+            $ref: '#/components/schemas/ReadResult'
+    ExternalCreate:
+      type: object
+      additionalProperties: false
+      required:
+        - plant
+        - photo
+      properties:
+        plant:
+          $ref: '#/components/schemas/Form'
+        photo:
+          $ref: '#/components/schemas/Url'
+    ExternalInput:
+      type: object
+      additionalProperties: false
+      required:
+        - photo
+        - photoGeneration
+      properties:
+        photo:
+          $ref: '#/components/schemas/Url'
+        photoGeneration:
+          type: integer
+          format: int64
+          minimum: 0
+    DetachInput:
+      type: object
+      additionalProperties: false
+      required:
+        - photoGeneration
+      properties:
+        photoGeneration:
+          type: integer
+          format: int64
+          minimum: 0
+    Empty:
+      type: object
+      additionalProperties: false
+      required: []
+      properties: {}
+    Error:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+        - requestId
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+        requestId:
+          type: string
+    DraftEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/Draft'
+        meta:
+          type: object
+          additionalProperties: false
+          required:
+            - requestId
+          properties:
+            requestId:
+              type: string
+    TicketEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/Ticket'
+        meta:
+          type: object
+          additionalProperties: false
+          required:
+            - requestId
+          properties:
+            requestId:
+              type: string
+    ReceiptEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/Receipt'
+        meta:
+          type: object
+          additionalProperties: false
+          required:
+            - requestId
+          properties:
+            requestId:
+              type: string
+    ChangeEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/Change'
+        meta:
+          type: object
+          additionalProperties: false
+          required:
+            - requestId
+          properties:
+            requestId:
+              type: string
+    CommitEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/Commit'
+        meta:
+          type: object
+          additionalProperties: false
+          required:
+            - requestId
+          properties:
+            requestId:
+              type: string
+    UploadStateEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/UploadState'
+        meta:
+          type: object
+          additionalProperties: false
+          required:
+            - requestId
+          properties:
+            requestId:
+              type: string
+    CancelEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/Cancel'
+        meta:
+          type: object
+          additionalProperties: false
+          required:
+            - requestId
+          properties:
+            requestId:
+              type: string
+    ReadResultEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/ReadResult'
+        meta:
+          type: object
+          additionalProperties: false
+          required:
+            - requestId
+          properties:
+            requestId:
+              type: string
+    BatchEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/Batch'
+        meta:
+          type: object
+          additionalProperties: false
+          required:
+            - requestId
+          properties:
+            requestId:
+              type: string

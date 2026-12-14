@@ -1,6 +1,6 @@
-# SQL photo domain: internal service contracts
+# SQL photo domain: HTTP and service contracts
 
-This is an incomplete stage 6A checkpoint. No SQL photo HTTP routes are registered.
+The SQL photo HTTP API is registered in the SQL backend factory and separate next-public entry.
 Production continues using the existing Firebase photo API. React is unchanged.
 
 ## Reuse and compatibility
@@ -15,7 +15,7 @@ No existing files or keys need renaming or reprocessing.
 `SignedLinks` retains its relative capability format and 300/600 second lifetimes.
 The SQL ticket module derives a domain-separated signing key and uses a separate URL
 namespace. A capability is never a substitute for ticket/session/owner checks at the
-future file endpoint. No signing keys are stored in SQL receipts or frontend config.
+registered file endpoint. No signing keys are stored in SQL receipts or frontend config.
 
 ## Implemented internal service
 
@@ -30,7 +30,7 @@ Receipts store only uploadId, allowing a bounded capability to be reissued separ
 `capability(sid, uploadId)` checks current account/session, issuing session, ticket state
 and remaining lifetime. Expired tickets return 410; inaccessible tickets return 404.
 `verifyUpload(token)` validates the signature and claim shape only. It does not read or
-write a file. The returned relative URL is preparatory data, not a registered route.
+write a file. The returned relative URL is served by the registered GET/PUT photo-files route.
 
 Schema 7 adds `plants.photo_generation`, `photo_uploads` with composite parent FK and
 `photo_file_jobs` retaining immutable keys for later lifecycle work. Migrations 001–006
@@ -67,19 +67,18 @@ Current session/account and issuing-session checks still apply to every replay.
 
 Migration 009 adds the input checksum, prepared manifest and committed receipt to
 `photo_uploads`. Migrations 001–008 are unchanged. Apply only through the versioned
-migration runner. The runtime compatibility check now expects schema 9.
+migration runner. The runtime compatibility check expects schema 10 after migration 010.
 
 Run the isolated, synthetic SQL photo suite with `php php/tests/sql-photo.php` using
 the same loopback-only test environment as `sql-integration.php`. It reuses ticket/PUT
 fixtures and tests file/SQL failures, concurrent tickets and process interruption.
 
-## Remaining before stage 6A completion
+## Integration status
 
-The reference mutations, draft publication, signed reads, batch issuance and authorized
-stream opening are implemented as internal services. Stage 6A.6 must wire SQL
-session/CSRF/Origin middleware, photo HTTP routes and the capability file handler,
-finalize the HTTP/OpenAPI contract and run the complete final regression set. The
-contracts below do not register routes or switch React/Firebase production traffic.
+PhotoApi is registered before generic plant routing, with session/CSRF/Origin middleware,
+bounded binary PUT and authorized WebP streams. The dev router and separate next-public
+front controller share next-http.php. Production Firebase routing and React are unchanged.
+The HTTP contract is in photo-domain.openapi.yaml; rollout requires the hosting checks below.
 
 Retain superseded/uncommitted keys for stage 6B. Do not perform filesystem cleanup in a
 SQL transaction. Do not enable permanent plant deletion, cron or an account deletion worker.
@@ -87,7 +86,7 @@ SQL transaction. Do not enable permanent plant deletion, cron or an account dele
 ## Unpublished creation contract (stage 6A.4)
 
 The internal `PhotoDrafts` service coordinates creation with a local photo. These
-operations describe the future HTTP/React contract; no photo routes are registered.
+service operations back the registered HTTP routes; React integration remains future work.
 One Save action in the future client retains the draft ID and operation keys while
 performing create, ticket, PUT, prepare and publish. Only publish produces a normal
 collection/wishlist item. Creation without a photo still uses the ordinary create API.
@@ -169,9 +168,9 @@ permanent deletion, frontend integration or real-data migration is enabled here.
 ## Reference mutations (stage 6A.5)
 
 `PhotoReferences` uses the existing `DomainMutations` owner/session fence and parent
-row locks. No HTTP endpoints or logging are introduced. New external URLs must be
+row locks. PhotoApi delegates to this service without logging input. New external URLs must be
 valid HTTPS URLs, at most 2048 Unicode characters, with a host and no credentials,
-backslashes, whitespace, raw Unicode/control characters or percent-encoded C0/DEL.
+backslashes, whitespace, raw control/format characters or percent-encoded C0/DEL.
 The URL is stored as supplied after validation. The service never performs DNS, HEAD,
 GET, server downloads, image probing or proxying. It never logs URL values. Future
 migration validation must separately report nonconforming legacy references without
@@ -249,7 +248,7 @@ Replacement, detach, revocation and account blocking therefore prevent new opens
 through earlier links. Draft/prepared-only, staging and superseded files are denied.
 
 The internal result contains `{stream, length, contentType: "image/webp", headers}`.
-`stream` is an open resource positioned at byte zero. The future GET adapter owns it:
+`stream` is an open resource positioned at byte zero. ResponseEmitter owns it:
 set Content-Length from `length`, send the fixed safe headers, stream bytes and close
 the resource in a finally block. Never JSON-serialize the resource, inspect/expose its
 filesystem URI or use an unchecked path/sendfile redirect. Headers include WebP type,
@@ -275,3 +274,110 @@ ticket-derived partial-output keys and expiry/cancellation state. Cancel/renewal
 registers uncommitted keys; the future expiry collector must discover expired tickets
 and drafts and register any remaining keys before physical cleanup. This stage neither
 executes jobs nor cleans expired drafts or files, and never reuses old immutable keys.
+
+## Registered HTTP routes (6A.6)
+
+All paths below start with `/api/v1`. JSON uses the existing `data`/`meta.requestId`
+envelope; errors use `error.code`, `error.message`, `requestId`. Exact request/response
+schemas are in [photo-domain.openapi.yaml](photo-domain.openapi.yaml).
+
+| Method and path | Request / result |
+|---|---|
+| POST `/photo-drafts` | Ordinary create form → 201 `{plant,state,expiresAt}`. |
+| GET `/photo-drafts/{id}` | Recover own form/current published result. |
+| DELETE `/photo-drafts/{id}` | `{}` → logical cancellation receipt. |
+| POST `/photo-drafts/{id}/photo-uploads` | `{size}` → new/renewed ticket. |
+| POST `/plants/{id}/photo-uploads` | `{size}` → existing-parent ticket. |
+| PUT `/photo-files?token=...` | Exact raw `image/webp` bytes → uploaded state. |
+| POST `/plants/{id}/photo-uploads/{uploadId}/prepare` | `{}` → prepared state. |
+| POST `/plants/{id}/photo-uploads/{uploadId}/commit` | `{}` → `{receipt,plant}`; also atomically publishes draft. |
+| POST `/plants/external-photo` | `{plant: <ordinary create form>, photo: <HTTPS URL>}` → 201 ID/revision/generation receipt. |
+| PUT `/plants/{id}/photo` | `{photo,photoGeneration}` → external reference receipt. |
+| DELETE `/plants/{id}/photo` | `{photoGeneration}` → detach/no-op receipt. |
+| GET `/plants/{id}/photo?variant=thumbnail&photoGeneration=G` | Signed item; original is the default variant. |
+| POST `/photo-links` | `{items:[{plantId,variant,photoGeneration}]}` → ordered batch. |
+| GET `/photo-files?token=...` | Current authorized WebP stream; no JSON resource serialization. |
+
+Every request requires the SQL session cookie. Every non-GET mutation, binary PUT and
+POST batch requires exact configured Origin and X-CSRF-Token. GET file reads require
+the bound session/capability without a mutation CSRF token. No owner/session/path input
+is trusted, method overrides are rejected, and unsupported methods return 405/Allow.
+HEAD is unsupported (405); Range is unsupported (416). There is no public caching.
+Photo requests share the configured domain read/write rate buckets with other plant
+operations; batch POST uses the read quota but retains POST CSRF protection.
+
+Idempotency-Key is required for create, cancel, ticket issuance, commit and reference
+mutations. Prepare and binary PUT replay by uploadId/identical bytes; signed issuance
+does not persist a receipt. If-Match is required for ticket/commit/reference mutations.
+The URL/detach body and read requests additionally carry the expected photoGeneration.
+Ticket binds its own generation/revision at issue; clients cannot choose storage keys.
+
+JSON bodies are read at most 256 KiB + one overflow byte. Only exact binary PUT uses
+the 5 MiB + one overflow-byte limit. Actual size is checked even without Content-Length;
+when supplied, Content-Length must match. MIME must be image/webp, encoding wrappers
+are rejected, and the existing decoder validates actual WebP content/dimensions. Empty,
+corrupt, oversized and interrupted PUT never publish partial staging. PHP/webserver
+request limits must be set high enough for this bounded application contract at rollout.
+
+ResponseEmitter reads authorized streams in 64 KiB chunks, sends Content-Type/Length,
+nosniff, private/no-store and no-referrer, and closes in finally even after client abort.
+The configured storage root must be private and outside both legacy/SQL/frontend public
+directories. Missing storage is a sanitized temporary failure; missing current file is
+a controlled 404. SQL HTTP initialization verifies schema 10 and never applies migrations.
+
+## Frontend call sequences
+
+The session is bootstrapped/logged in through the existing SQL auth API. Retain the
+create key, draft ID, ticket and operation keys across network retries. In these
+sequences R/G mean the current DTO revision/photoGeneration, not client-created values.
+
+1. **No photo:** POST `/plants` with the ordinary form and creation key; no draft required.
+2. **Local photo:** POST `/photo-drafts`; POST its `/photo-uploads` with size, If-Match1
+   and a ticket key; PUT the returned URL with WebP/session/CSRF/Origin; POST plant/upload
+   `/prepare` with `{}`; POST `/commit` with If-Match1 and commit key. Use returned plant.
+3. **Wishlist local:** the same sequence with `isWishlisted:true` in the initial form.
+4. **External:** POST `/plants/external-photo` with `{plant,photo}` and creation key;
+   GET `/plants/{id}` for the complete DTO. No upload or server fetch.
+5. **Replace local:** POST `/plants/{id}/photo-uploads` with If-Match R, then PUT,
+   prepare, commit with the same expected R. Result increments R/G once.
+6. **Remove:** DELETE `/plants/{id}/photo` with `{photoGeneration:G}`, If-Match R and
+   detach key. Do not retry under a new key after a lost response; replay the same key.
+7. **Collection thumbnails:** POST `/photo-links` with at most30 thumbnail items and
+   current generations. Keep valid results even when other items are unavailable/stale.
+8. **Original:** GET `/plants/{id}/photo?variant=original&photoGeneration=G`, then GET
+   its relative URL with the session cookie. Never persist or send capability to analytics.
+9. **Expired upload:** GET own draft; if still draft, request a new ticket with a new
+   ticket key and existing form/ID/revision. Do not recreate the plant or lose the form.
+10. **Cancel:** DELETE `/photo-drafts/{id}` with `{}` and a cancel key. Outstanding
+    tickets become unusable; files/reservations remain for stage6B.
+
+External images should use `referrerPolicy="no-referrer"` in the future frontend.
+Clear owner/session photo caches at logout/revocation. Capabilities, session/CSRF,
+external URLs with private parameters and form/photo content must never enter analytics,
+durable user data or diagnostic logs. React has not been integrated in this stage.
+
+## Deployment checks and deferred work
+
+Application logs contain only request ID, a fixed route category, status and elapsed
+time. Real HTTP tests inspect application/native PHP dev access logs, including signed
+GET, malformed/interrupted upload and error paths. Exception display/logging is disabled
+in the shared entry; no raw request URI, capability, cookie, form or filesystem URI is logged.
+
+Before any REG.RU rollout, the owner must verify Apache/nginx/proxy/PHP access and error
+log formats exclude capability query strings and sensitive request fields, including
+rejected/oversized requests handled before PHP. This hosting configuration cannot be
+proved locally and is not declared solved. Also verify the selected next-public document
+root, private storage placement/permissions, TLS/session cookies, Origin, body/time/memory
+limits, WebP/GD support, streaming abort behavior and nonpublic backups/configuration.
+The old production Firebase entry is unchanged; no deployment/traffic switch is performed.
+
+No usable local Linux environment was present; no WSL/container infrastructure was installed.
+Linux CI now runs a mandatory symlink preflight and the full SQL file/directory escape
+branches; missing Linux symlink support fails rather than skips. Local Windows junction
+protection was tested; real file-symlink validation remains mandatory before rollout.
+
+Stage6B must implement authorized cleanup scheduling/worker, safe current-reference
+checks, grace/retention and backup pinning, expired/cancelled draft and staging/partial
+file discovery, reservation release, permanent deletion/account-file lifecycle and
+operational recovery. None is enabled by completing the HTTP adapter. Real migration
+and frontend activation require separate instructions.
