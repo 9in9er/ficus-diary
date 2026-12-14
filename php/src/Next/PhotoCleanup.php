@@ -80,7 +80,7 @@ final class PhotoCleanup
             || (!LocalFiles::owns($owner,$plant,$base) && !LocalFiles::owns($owner,$plant,$base,'uploads'))
             || ($job['reason']!=='uncommitted' && !LocalFiles::owns($owner,$plant,$base))) return $this->finish($job,'diagnostic','identity_conflict',$apply);
         // Global indexed lookups also catch corrupted cross-owner references.
-        $refs=$this->db->execute('SELECT user_id,id FROM plants WHERE photo_key=? UNION ALL SELECT user_id,id FROM plants WHERE photo_thumb_key=?',[$base,$base])->fetchAll();
+        $refs=$this->db->execute('SELECT user_id,id FROM plants WHERE photo_key=? UNION ALL SELECT user_id,id FROM plants WHERE photo_thumb_key=?',[$job['storage_key'],$job['storage_key']])->fetchAll();
         foreach ($refs as $ref) if ($ref['user_id']!==$owner || $ref['id']!==$plant) return $this->finish($job,'diagnostic','reference_conflict',$apply);
         if ($refs) return $this->finish($job,'protected_references','current_reference',$apply);
         $foreign=$this->db->execute('SELECT user_id,plant_id FROM photo_uploads WHERE upload_key=? UNION ALL SELECT user_id,plant_id FROM photo_uploads WHERE prepared_key=? UNION ALL SELECT user_id,plant_id FROM photo_uploads WHERE prepared_thumb_key=?',[$base,$base,$base])->fetchAll();

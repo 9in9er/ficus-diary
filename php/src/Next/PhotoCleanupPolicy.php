@@ -30,6 +30,6 @@ final readonly class PhotoCleanupPolicy
     {
         $seconds=self::environment()->seconds($reason);
         // A pre-existing erroneous job must not shorten grace after a real mutation.
-        $db->execute("INSERT INTO photo_file_jobs(user_id,plant_id,storage_key,reason,source_upload_id,eligible_at) VALUES (?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL ? SECOND) ON DUPLICATE KEY UPDATE reason=VALUES(reason),source_upload_id=VALUES(source_upload_id),created_at=UTC_TIMESTAMP(6),eligible_at=VALUES(eligible_at),state='pending',attempts=0,lease_token=NULL,lease_until=NULL,next_attempt_at=UTC_TIMESTAMP(6),last_error=NULL,completed_at=NULL",[$owner,$plant,$key,$reason,$uploadId,$seconds]);
+        $db->execute("INSERT INTO photo_file_jobs(user_id,plant_id,storage_key,reason,source_upload_id,eligible_at) VALUES (?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL ? SECOND) ON DUPLICATE KEY UPDATE reason=VALUES(reason),source_upload_id=VALUES(source_upload_id),created_at=UTC_TIMESTAMP(6),eligible_at=GREATEST(eligible_at,VALUES(eligible_at)),state='pending',attempts=0,lease_token=NULL,lease_until=NULL,next_attempt_at=UTC_TIMESTAMP(6),last_error=NULL,completed_at=NULL",[$owner,$plant,$key,$reason,$uploadId,$seconds]);
     }
 }

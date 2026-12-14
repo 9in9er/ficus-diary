@@ -1,6 +1,6 @@
 # Photo cleanup jobs (6B.1)
 
-Schema 11 executes the existing `photo_file_jobs` queue. This is a local, manually
+Schema 12 executes and collects the existing `photo_file_jobs` queue. This is a local, manually
 invoked CLI implementation. It is **not ready for production** until 6B.3 implements
 and verifies backup generation/manifest pinning and the required Linux gates pass.
 No HTTP route, cron, frontend switch or production migration is introduced.
@@ -101,9 +101,117 @@ Cleanup is also part of `sql-photo.php` and the full SQL suite. Linux CI's manda
 symlink preflight and cleanup file/directory symlink branches must pass. Windows
 directory junction tests do not substitute for Linux file-symlink validation.
 
-6B.2 must separately implement bounded discovery/retirement of expired tickets,
-unknown orphan/staging/partial files and expired/cancelled drafts, with reservation
-and receipt/ID-fence rules. 6B.3 must implement backup pins, copying/generation
-verification and restore rehearsal under the shared deletion fence. Do not collect
+6B.2 implements bounded lifecycle collection below. 6B.3 must implement backup pins,
+the full storage audit, copying/generation verification and restore rehearsal under
+the shared deletion fence. Do not collect
 job history without a separate replay analysis. Permanent plant/account deletion,
 cron, production migration and frontend activation require their own scope.
+
+## Lifecycle collection (6B.2)
+
+`PhotoLifecycle` shares `PhotoTickets::retire` and `cleanupKeys`; the deterministic
+prepared-key formula remains in PhotoTickets. Retirement and all base-key jobs are
+one SQL transaction under owner → parent → ticket → job locks. Expired tickets,
+stale revision/generation and unavailable parents make an unfinished operation
+irreversibly failed. A still-usable ticket is protected. Failed tickets can repair
+missing base jobs; committed tickets collect staging only, preserving receipts and
+current original/thumb. Repeated collection preserves existing jobs, leases, safe
+times and eligibility. A real new mutation cannot shorten an earlier deadline.
+
+Ticket sweeps use bounded, indexed primary-key pages, with an owner/id index for
+owner scope. They also inspect active tickets: continue the cursor to avoid starving
+later candidates. Finishing a sweep and restarting from its beginning discovers
+expiry/staleness that happened since an earlier page. A normal ticket collector
+never walks storage. It registers exact staging and shared deterministic base keys,
+including keys whose prepare metadata rolled back.
+
+`--operation=files` walks only the private plants namespace, reading metadata rather
+than image contents. Each page bounds all newly visited entries, including directories
+and invalid objects; directory depth is limited by the storage grammar. It never
+follows symlinks/junctions. Entries classify as current, protected unfinished
+operation, registered job, terminal leftover, unknown orphan candidate or unsafe.
+Only proven terminal-ticket leftovers can enqueue jobs. `.part` association requires
+an exact known base key plus LocalFiles' 24-hex suffix. A committed-output partial
+is distinct from its current base image: references protect the exact named file;
+unfinished tickets still protect the base and all its partials. The existing worker
+performs the final safety checks and unlink.
+
+Continuation is authenticated and encrypted using a domain-separated key from the
+private authentication key (`FICUS_AUTH_KEY_BASE64`), bound to root/owner/operation.
+Cursors disclose neither storage paths nor account identifiers. The diagnostic walk
+keeps directory offsets, not a consistent storage snapshot: namespace changes can
+invalidate positional continuity. Complete discovery before deletion, or start a
+fresh discovery pass after mutations/deletion. Resume may replay a page on deadline;
+registration is idempotent. Skipping an old directory offset uses constant memory,
+observes the deadline and does not read photo contents. A large offset may require
+a longer duration or a fresh pass. This is not the 6B.3 global audit.
+
+### Draft retirement and reservation release
+
+Expired/cancelled unpublished rows are checked for current photo/external references,
+photo generation, care state/revision, archive/retired events, notes, unexpected source
+data and ticket identity. Anomalies and active drafts remain untouched. Retirement
+sets cancelled plus `draft_cleanup_safe_at` once and atomically retires tickets and
+enqueues their outputs. Cancellation in PhotoDrafts records its safe time immediately.
+Legacy cancellation/confirmed expiry without a known safe time uses collector time,
+conservatively preserving a full new grace. The parent stays available to the worker.
+
+Finalization requires cancelled state, elapsed draft grace, terminal failed tickets,
+every required base job and all registered jobs done, a freshly empty plant namespace
+and the backup guard. Unknown files, unsafe entries, active tickets, missing/pending/
+diagnostic jobs and unexpected history block it. SQL and the plant file fence cover
+the final recheck and update. Deadline expiry rolls back the current draft operation;
+one parent with more than 1000 retained tickets needs manual analysis rather than an
+unbounded lock/scan. Raise duration or reduce page size for large supported drafts.
+
+The finalizer removes the form and releases its resource reservation by setting
+`draft_finalized_at`. It deliberately retains a minimal cancelled parent identity
+fence, rather than physically deleting the parent. This smaller alternative preserves
+the existing composite owner/parent ticket FKs and worker ownership evidence without
+another table, cascading deletion or weaker missing-parent checks. The permanent
+plant primary key prevents reuse. All ticket/operation/job receipts remain; no TTL
+or history purge is added. Ordinary resource quota excludes only finalized fences.
+A schema CHECK restricts that exemption to cancelled, reference-free, retired drafts.
+Published plants, including trash/sold/hidden/wishlist, keep their existing behavior.
+All old create/ticket/PUT/prepare/commit/publish requests stay fenced from resurrection.
+Normal backup protection blocks finalization as well as file deletion until 6B.3.
+
+Schema 12 adds draft safe/finalization timestamps, candidate indexes and the finalized
+fence CHECK; ticket owner/id index; job key capacity 320 for full-length partial keys.
+Migrations 001–011 and all composite FKs/cascade behavior are unchanged. No table is
+added and no committed metadata is deleted.
+
+### Lifecycle CLI and checks
+
+```sh
+php php/bin/photo-lifecycle.php --operation=tickets --all --batch=100 --seconds=30
+php php/bin/photo-lifecycle.php --operation=drafts --owner=synthetic_owner --apply
+php php/bin/photo-lifecycle.php --operation=files --owner=synthetic_owner --apply --files=100
+php php/bin/photo-lifecycle.php --operation=execute --owner=synthetic_owner --apply
+php php/bin/photo-lifecycle.php --operation=finalize --owner=synthetic_owner --apply
+```
+
+All commands default to dry-run and require one owner/all scope. `execute` delegates
+to PhotoCleanup, rather than implementing unlink again. `--batch` (1–500) bounds
+ticket/draft/entry candidates; `--files` (1–500, default500) also caps file discovery.
+`--seconds` is 1–300 (default30). Pass the returned opaque `--cursor` for the same
+operation/root/scope to continue; execute does not accept a cursor. Complete a fresh
+files pass before finalizing. File registration establishes a new full grace, so
+execute/finalize can legitimately wait for a later run. No cron or HTTP route exists.
+
+Aggregates describe the inspected page only: tickets checked, expired/stale,
+terminal transitions, drafts checked, expired/cancelled, jobs registered/existing,
+grace/protection/waiting cleanup, finalizations/reservations released, file categories,
+unknown/unsafe/contradictions/diagnostics and continuation/complete. Dry-run uses
+retirable/jobs_to_register/finalizable for projected changes; actual release counts
+remain zero. No SQL/file/state/quota/lease/lock artifact is changed in dry-run.
+Exit0 is success or a pending protected/grace page,1 configuration/execution failure,
+2 invalid CLI controls,3 manual diagnostic,4 delegated worker retry. Raw SQL errors,
+private paths, credentials, capabilities, owner IDs and form/photo content are omitted.
+
+`sql-lifecycle.php` is a dedicated loopback/disposable-DB target. Both `sql-photo.php`
+and the full SQL suite include lifecycle and existing cleanup tests. They cover real
+process interruption, SQL rollback, concurrent collectors/photo operations/worker,
+quota and replay fences, exact grace boundaries, unknown/unsafe files and continuation.
+Linux preflight and mandatory file/directory symlink branches remain release gates;
+Windows junction success is not a Linux file-symlink result.

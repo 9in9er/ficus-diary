@@ -51,7 +51,7 @@ final class PhotoDrafts
             if(!$p)throw new HttpError(404,'not_found');
             if($p['publication_state']==='published')throw new HttpError(409,'photo_draft_published');
             if($p['publication_state']!=='cancelled'){
-                $this->db->execute("UPDATE plants SET publication_state='cancelled',revision=revision+1 WHERE user_id=? AND id=?",[$owner,$id]);
+                $this->db->execute("UPDATE plants SET publication_state='cancelled',draft_cleanup_safe_at=UTC_TIMESTAMP(6),revision=revision+1 WHERE user_id=? AND id=?",[$owner,$id]);
                 // Parent lock precedes every ticket lock, matching prepare/commit.
                 $this->photos->retireTickets($owner,$id);
             }

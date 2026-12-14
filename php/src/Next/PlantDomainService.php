@@ -71,8 +71,8 @@ final class PlantDomainService
     {
         if(!$this->db->pdo->inTransaction())throw new \LogicException('Creation requires transaction');
         $fields=PlantFields::creation($input);
-        // Every retained row reserves storage capacity, including expired/cancelled drafts.
-        $used=(int)$this->db->execute('SELECT COUNT(*) FROM plants WHERE user_id=?',[$owner])->fetchColumn();
+        // Unfinished drafts reserve capacity; finalized identity fences do not.
+        $used=(int)$this->db->execute('SELECT COUNT(*) FROM plants WHERE user_id=? AND draft_finalized_at IS NULL',[$owner])->fetchColumn();
         if($used>=(int)($user['plant_limit_override']??$this->config->plantLimit))throw new HttpError(429,'plant_quota');
         $new='p_'.Tokens::generate();$this->plants->create($owner,$new,$fields['name']);
         $fields+=['created_at'=>$this->now(),'care_history_version'=>1,'care_state'=>'{"wateringLog":[],"fertilizingLog":[],"soilCheckLog":[]}'];

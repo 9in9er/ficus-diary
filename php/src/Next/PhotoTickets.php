@@ -133,11 +133,21 @@ final class PhotoTickets
     {
         if(!$this->db->pdo->inTransaction())throw new \LogicException('Ticket retirement requires transaction');
         $tickets=$this->db->execute("SELECT * FROM photo_uploads WHERE user_id=? AND plant_id=? AND state IN ('issued','uploaded','prepared') ORDER BY id FOR UPDATE",[$owner,$plant])->fetchAll();
-        foreach($tickets as $t){
-            $this->db->execute("UPDATE photo_uploads SET state='failed',cleanup_safe_at=UTC_TIMESTAMP(6) WHERE id=?",[$t['id']]);
-            $keys=[$t['upload_key'],$t['prepared_key'],$t['prepared_thumb_key'],...array_values(self::preparedKeys($owner,$plant,$t['id']))];
-            foreach(array_unique(array_filter($keys)) as $key)PhotoCleanupPolicy::enqueue($this->db,$owner,$plant,$key,'uncommitted',$t['id']);
-        }
+        foreach($tickets as $t)self::retire($this->db,$t);
+    }
+
+    public static function cleanupKeys(array $ticket):array
+    {
+        return array_values(array_unique(array_filter([$ticket['upload_key'],$ticket['prepared_key'],$ticket['prepared_thumb_key'],...array_values(self::preparedKeys($ticket['user_id'],$ticket['plant_id'],$ticket['id']))])));
+    }
+
+    /** Caller holds owner/parent/ticket locks. Terminal transitions and jobs are atomic. */
+    public static function retire(AuthRepository $db,array $ticket):void
+    {
+        if(!$db->pdo->inTransaction())throw new \LogicException('Retirement requires transaction');
+        if(!in_array($ticket['state'],['issued','uploaded','prepared'],true))return;
+        $db->execute("UPDATE photo_uploads SET state='failed',cleanup_safe_at=UTC_TIMESTAMP(6) WHERE id=?",[$ticket['id']]);
+        foreach(self::cleanupKeys($ticket) as $key)PhotoCleanupPolicy::enqueue($db,$ticket['user_id'],$ticket['plant_id'],$key,'uncommitted',$ticket['id']);
     }
 
     private function verifyPrepared(LocalFiles $files,string $owner,string $plant,array $ticket):void
