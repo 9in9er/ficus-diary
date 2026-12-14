@@ -116,7 +116,7 @@ final class PhotoTickets
         if($parent['deleted_at']!==null)throw new HttpError(409,'photo_unavailable');
     }
 
-    private function preparedKeys(string $owner,string $plant,string $id):array
+    public static function preparedKeys(string $owner,string $plant,string $id):array
     {
         $keys=[];
         foreach(['photoKey','photoThumbKey'] as $variant){
@@ -134,9 +134,9 @@ final class PhotoTickets
         if(!$this->db->pdo->inTransaction())throw new \LogicException('Ticket retirement requires transaction');
         $tickets=$this->db->execute("SELECT * FROM photo_uploads WHERE user_id=? AND plant_id=? AND state IN ('issued','uploaded','prepared') ORDER BY id FOR UPDATE",[$owner,$plant])->fetchAll();
         foreach($tickets as $t){
-            $this->db->execute("UPDATE photo_uploads SET state='failed' WHERE id=?",[$t['id']]);
-            $keys=[$t['upload_key'],$t['prepared_key'],$t['prepared_thumb_key'],...array_values($this->preparedKeys($owner,$plant,$t['id']))];
-            foreach(array_unique(array_filter($keys)) as $key)$this->db->execute("INSERT INTO photo_file_jobs(user_id,plant_id,storage_key,reason) VALUES (?,?,?,'uncommitted') ON DUPLICATE KEY UPDATE storage_key=photo_file_jobs.storage_key",[$owner,$plant,$key]);
+            $this->db->execute("UPDATE photo_uploads SET state='failed',cleanup_safe_at=UTC_TIMESTAMP(6) WHERE id=?",[$t['id']]);
+            $keys=[$t['upload_key'],$t['prepared_key'],$t['prepared_thumb_key'],...array_values(self::preparedKeys($owner,$plant,$t['id']))];
+            foreach(array_unique(array_filter($keys)) as $key)PhotoCleanupPolicy::enqueue($this->db,$owner,$plant,$key,'uncommitted',$t['id']);
         }
     }
 
@@ -166,7 +166,7 @@ final class PhotoTickets
                 else{
                     $path=$files->path($ticket['upload_key']);
                     if(!is_file($path)||$ticket['upload_sha256']===null||!hash_equals($ticket['upload_sha256'],hash_file('sha256',$path)))throw new HttpError(409,'photo_upload_integrity');
-                    $keys=$this->preparedKeys($owner,$plant,$ticket['id']);
+                    $keys=self::preparedKeys($owner,$plant,$ticket['id']);
                     try{$files->versions($owner,$plant,$ticket['upload_key'],(int)$ticket['byte_size'],$keys);}
                     catch(\Ficus\ApiError $e){throw new HttpError($e->status,'invalid_photo_upload');}
                     $metadata=$files->metadata($owner,$plant,$keys);
@@ -197,14 +197,14 @@ final class PhotoTickets
                 $this->verifyPrepared($files,$owner,$plant,$ticket);
                 $receipt=['uploadId'=>$ticket['id'],'revision'=>(int)$parent['revision']+1,'photoGeneration'=>(int)$parent['photo_generation']+1];
                 $this->db->execute("UPDATE plants SET photo_key=?,photo_thumb_key=?,external_photo_url=NULL,publication_state='published',draft_expires_at=NULL,revision=revision+1,photo_generation=photo_generation+1 WHERE user_id=? AND id=?",[$ticket['prepared_key'],$ticket['prepared_thumb_key'],$owner,$plant]);
-                $this->db->execute("UPDATE photo_uploads SET state='committed',committed_receipt=? WHERE id=?",[Validation::json($receipt),$ticket['id']]);
+                $this->db->execute("UPDATE photo_uploads SET state='committed',cleanup_safe_at=UTC_TIMESTAMP(6),committed_receipt=? WHERE id=?",[Validation::json($receipt),$ticket['id']]);
                 foreach(array_unique([$parent['photo_key'],$parent['photo_thumb_key']]) as $key){
                     if($key===null)continue;
                     if(!LocalFiles::owns($owner,$plant,$key))throw new HttpError(409,'photo_integrity_conflict');
-                    $this->db->execute("INSERT INTO photo_file_jobs(user_id,plant_id,storage_key,reason) VALUES (?,?,?,'superseded')",[$owner,$plant,$key]);
+                    PhotoCleanupPolicy::enqueue($this->db,$owner,$plant,$key,'superseded');
                 }
                 // Retain staging keys for the future cleanup worker as well.
-                $this->db->execute("INSERT INTO photo_file_jobs(user_id,plant_id,storage_key,reason) VALUES (?,?,?,'uncommitted')",[$owner,$plant,$ticket['upload_key']]);
+                PhotoCleanupPolicy::enqueue($this->db,$owner,$plant,$ticket['upload_key'],'uncommitted',$ticket['id']);
                 return ['data'=>$receipt];
             });
         });

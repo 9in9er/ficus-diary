@@ -376,8 +376,9 @@ Linux CI now runs a mandatory symlink preflight and the full SQL file/directory 
 branches; missing Linux symlink support fails rather than skips. Local Windows junction
 protection was tested; real file-symlink validation remains mandatory before rollout.
 
-Stage6B must implement authorized cleanup scheduling/worker, safe current-reference
-checks, grace/retention and backup pinning, expired/cancelled draft and staging/partial
-file discovery, reservation release, permanent deletion/account-file lifecycle and
-operational recovery. None is enabled by completing the HTTP adapter. Real migration
-and frontend activation require separate instructions.
+Stage6B.1 implements manual execution of registered cleanup jobs, current-reference
+checks, grace/retention, leases and crash recovery; see [photo cleanup](photo-cleanup.md).
+Production execution remains blocked pending 6B.3 backup pinning. Expired/cancelled
+draft and staging/partial discovery, reservation release, permanent deletion/account
+lifecycle and cron remain separate work. Real migration and frontend activation
+require separate instructions.

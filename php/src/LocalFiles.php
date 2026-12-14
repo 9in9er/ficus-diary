@@ -54,7 +54,7 @@ final class LocalFiles
         return $path;
     }
 
-    public function locked(string $uid, string $plantId, callable $callback): mixed
+    public function locked(string $uid, string $plantId, callable $callback, ?float $deadline = null): mixed
     {
         $directory = $this->root.DIRECTORY_SEPARATOR.'.locks';
         if (is_link($directory)) throw new \RuntimeException('Unsafe lock path');
@@ -65,7 +65,14 @@ final class LocalFiles
         if ($handle === false) throw new \RuntimeException('Lock failed');
         chmod($path, 0600);
         try {
-            if (!flock($handle, LOCK_EX)) throw new \RuntimeException('Lock failed');
+            if ($deadline===null) {
+                if (!flock($handle, LOCK_EX)) throw new \RuntimeException('Lock failed');
+            } else {
+                while (!flock($handle, LOCK_EX|LOCK_NB)) {
+                    if (microtime(true)>=$deadline) throw new \RuntimeException('Lock deadline');
+                    usleep(10000);
+                }
+            }
             return $callback();
         } finally { flock($handle, LOCK_UN); fclose($handle); }
     }
@@ -266,6 +273,35 @@ final class LocalFiles
             $result[$variant] = ['key' => $key, 'size' => strlen($bytes), 'sha256' => hash('sha256', $bytes), 'width' => $info[0], 'height' => $info[1]];
         }
         return $result;
+    }
+
+    /** Caller holds the plant lock and SQL deletion fence. Never recurse or follow links. */
+    public function cleanupFile(string $key, bool $apply): array
+    {
+        clearstatcache();
+        if (!is_dir($this->root) || !is_readable($this->root) || realpath($this->root)!==$this->root) throw new \RuntimeException('file_unavailable');
+        // A registered partial must name one exact immutable-write output.
+        $base=preg_replace('/\.[a-f0-9]{24}\.part$/D','',$key);
+        if (!self::validKey($base)) throw new \RuntimeException('unsafe_file');
+        try { $path=$this->path($base).substr($key,strlen($base)); }
+        catch (\Throwable) { throw new \RuntimeException('unsafe_file'); }
+        clearstatcache();
+        if (is_link($path)) throw new \RuntimeException('unsafe_file');
+        $stat=@lstat($path);
+        if ($stat===false) {
+            // Missing is success only if all existing ancestors are traversable.
+            $ancestor=dirname($path);
+            while (!file_exists($ancestor)) $ancestor=dirname($ancestor);
+            if (!is_dir($ancestor) || !is_readable($ancestor) || (PHP_OS_FAMILY!=='Windows'&&!is_executable($ancestor)) || realpath($ancestor)!==$ancestor) throw new \RuntimeException('file_unavailable');
+            return ['missing'=>true,'bytes'=>0];
+        }
+        if (($stat['mode']&0170000)!==0100000 || realpath($path)!==$path || $stat['nlink']!==1) throw new \RuntimeException('unsafe_file');
+        // Revalidate the full directory chain and named object immediately before unlink.
+        try { $this->path($base); } catch (\Throwable) { throw new \RuntimeException('unsafe_file'); }
+        clearstatcache(true,$path); $again=@lstat($path);
+        if (!$again || $again['dev']!==$stat['dev'] || $again['ino']!==$stat['ino'] || $again['mode']!==$stat['mode'] || realpath($path)!==$path) throw new \RuntimeException('unsafe_file');
+        if ($apply && !@unlink($path)) throw new \RuntimeException('file_unavailable');
+        return ['missing'=>false,'bytes'=>(int)$stat['size']];
     }
 
     public function deletePlant(string $uid, string $plantId): void

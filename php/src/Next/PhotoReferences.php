@@ -50,7 +50,7 @@ final class PhotoReferences
                 foreach(array_unique([$p['photo_key'],$p['photo_thumb_key']]) as $old){
                     if($old===null)continue;
                     if(!LocalFiles::owns($owner,$plant,$old))throw new HttpError(409,'photo_integrity_conflict');
-                    $this->db->execute('INSERT INTO photo_file_jobs(user_id,plant_id,storage_key,reason) VALUES (?,?,?,?)',[$owner,$plant,$old,$url===null?'detached':'superseded']);
+                    PhotoCleanupPolicy::enqueue($this->db,$owner,$plant,$old,$url===null?'detached':'superseded');
                 }
                 $this->db->execute('UPDATE plants SET photo_key=NULL,photo_thumb_key=NULL,external_photo_url=?,revision=revision+1,photo_generation=photo_generation+1 WHERE user_id=? AND id=?',[$url,$owner,$plant]);
             }

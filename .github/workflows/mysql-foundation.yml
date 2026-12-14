@@ -30,7 +30,7 @@ jobs:
           coverage: none
           tools: composer:v2
       - run: composer install --working-dir=php --no-interaction --prefer-dist --no-dev
-      - run: find php/src/Next php/dev php/next-public php/next-http.php php/next-bootstrap.php -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: find php/src/Next php/src/LocalFiles.php php/bin/photo-cleanup.php php/tests/photo-cleanup*.php php/tests/sql-cleanup.php php/dev php/next-public php/next-http.php php/next-bootstrap.php -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: php php/tests/photo-symlink-preflight.php
       - run: php php/tests/sql-integration.php
         env:
