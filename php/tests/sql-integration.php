@@ -121,6 +121,7 @@ try {
     require __DIR__.'/photo-tickets.php';
     require __DIR__.'/photo-preparation.php';
     require __DIR__.'/photo-drafts.php';
+    require __DIR__.'/photo-references.php';
     require __DIR__.'/statistics-performance.php';
     require __DIR__.'/plant-domain-http.php';
     // Exercise a genuinely interrupted DDL sequence in an isolated migration directory.

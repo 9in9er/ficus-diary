@@ -70,6 +70,23 @@ final class LocalFiles
         } finally { flock($handle, LOCK_UN); fclose($handle); }
     }
 
+    /** Private regular-file stream, never decode or read the entire image into memory. */
+    public function openRead(string $key): array
+    {
+        if(!self::validKey($key)||(explode('/',$key)[3]??null)!=='photos')throw new \RuntimeException('Photo file unavailable');
+        $path=$this->path($key);clearstatcache(true,$path);
+        if(!is_file($path)||realpath($path)!==$path)throw new \RuntimeException('Photo file unavailable');
+        $stream=@fopen($path,'rb');if($stream===false)throw new \RuntimeException('Photo file unavailable');
+        try{
+            $stat=fstat($stream);$this->path($key);clearstatcache(true,$path);$named=lstat($path);
+            if(!$stat||!$named||($stat['mode']&0170000)!==0100000||$stat['dev']!==$named['dev']||$stat['ino']!==$named['ino']
+                ||realpath($path)!==$path||$stat['size']<12||$stat['size']>self::MAX_BYTES)throw new \RuntimeException('Photo file unavailable');
+            $header=fread($stream,12);
+            if(strlen($header)!==12||substr($header,0,4)!=='RIFF'||substr($header,8,4)!=='WEBP'||unpack('V',substr($header,4,4))[1]+8!==$stat['size']||fseek($stream,0)!==0)throw new \RuntimeException('Photo file unavailable');
+            return ['stream'=>$stream,'length'=>$stat['size']];
+        }catch(\Throwable $e){fclose($stream);throw $e;}
+    }
+
     // Called with a per-plant lock. Uploads are write-once; replay can only reuse identical bytes.
     public function accept(string $key, string $bytes, int $size): void
     {

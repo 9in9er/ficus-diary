@@ -27,6 +27,7 @@ try{
     require __DIR__.'/photo-tickets.php';
     require __DIR__.'/photo-preparation.php';
     require __DIR__.'/photo-drafts.php';
+    require __DIR__.'/photo-references.php';
     echo "SQL photo: $count assertions passed.\n";
 }finally{
     if(isset($pdo)&&$pdo->inTransaction())$pdo->rollBack();

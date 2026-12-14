@@ -3,7 +3,7 @@ declare(strict_types=1);
 namespace Ficus\Next;
 final class PlantRepository
 {
-    public const COLUMNS='id,name,description,links,price,price_raw,sale_price,acquired_at,sold_at,deleted_at,created_at,is_wishlisted,hidden,pinned,replanted,watering_settings,watering_check_override,care_state,care_history_version,care_history_revision,photo_key,photo_thumb_key,external_photo_url,revision';
+    public const COLUMNS='id,name,description,links,price,price_raw,sale_price,acquired_at,sold_at,deleted_at,created_at,is_wishlisted,hidden,pinned,replanted,watering_settings,watering_check_override,care_state,care_history_version,care_history_revision,photo_key,photo_thumb_key,external_photo_url,photo_generation,revision';
     public function __construct(private \PDO $pdo) {}
     public function create(string $owner, string $id, string $name, ?string $price = null, ?string $acquired = null, array $source = []): void
     {
@@ -47,7 +47,7 @@ final class PlantRepository
             'trash'=>'deleted_at IS NOT NULL', 'all'=>'1=1'];
         $sorts=['name'=>'name,id','newest'=>'created_at DESC,id','price'=>'price,id'];
         if (!isset($scopes[$state],$sorts[$sort])) throw new HttpError(422,'invalid_filter');
-        $columns='id,name,description,links,price,price_raw,sale_price,acquired_at,sold_at,deleted_at,created_at,is_wishlisted,hidden,pinned,replanted,watering_settings,watering_check_override,care_state,care_history_version,care_history_revision,photo_key,photo_thumb_key,external_photo_url,revision';
+        $columns='id,name,description,links,price,price_raw,sale_price,acquired_at,sold_at,deleted_at,created_at,is_wishlisted,hidden,pinned,replanted,watering_settings,watering_check_override,care_state,care_history_version,care_history_revision,photo_key,photo_thumb_key,external_photo_url,photo_generation,revision';
         $q=$this->pdo->prepare('SELECT '.$columns." FROM plants WHERE publication_state='published' AND user_id=? AND ".$scopes[$state]." AND name LIKE ? ESCAPE '!' ORDER BY ".$sorts[$sort].' LIMIT ? OFFSET ?');
         $q->bindValue(1,$owner);$q->bindValue(2,'%'.str_replace(['!','%','_'],['!!','!%','!_'],$search).'%');$q->bindValue(3,$limit,\PDO::PARAM_INT);$q->bindValue(4,$offset,\PDO::PARAM_INT);$q->execute();$rows=$q->fetchAll();
         return $this->hydrate($owner,$rows);
@@ -72,7 +72,7 @@ final class PlantRepository
                 'wateringSettings'=>$p['watering_settings']===null?null:json_decode($p['watering_settings'],true,512,JSON_THROW_ON_ERROR),
                 'wateringCheckOverride'=>$p['watering_check_override']===null?null:json_decode($p['watering_check_override'],true,512,JSON_THROW_ON_ERROR),
                 'careHistoryVersion'=>$p['care_history_version'],'careHistoryRevision'=>$p['care_history_revision'],
-                'photoKey'=>$p['photo_key'],'photoThumbKey'=>$p['photo_thumb_key'],'photo'=>$p['external_photo_url'],'revision'=>$p['revision']];
+                'photoKey'=>$p['photo_key'],'photoThumbKey'=>$p['photo_thumb_key'],'photo'=>$p['external_photo_url'],'photoGeneration'=>(int)$p['photo_generation'],'revision'=>$p['revision']];
         },$rows);
     }
     private static function iso(?string $value): ?string { return $value===null?null:(new \DateTimeImmutable($value,new \DateTimeZone('UTC')))->format('Y-m-d\TH:i:s.u\Z'); }

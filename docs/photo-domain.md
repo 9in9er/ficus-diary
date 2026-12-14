@@ -1,4 +1,4 @@
-# SQL photo domain: local photos and unpublished creation
+# SQL photo domain: internal service contracts
 
 This is an incomplete stage 6A checkpoint. No SQL photo HTTP routes are registered.
 Production continues using the existing Firebase photo API. React is unchanged.
@@ -75,10 +75,11 @@ fixtures and tests file/SQL failures, concurrent tickets and process interruptio
 
 ## Remaining before stage 6A completion
 
-Implement external HTTPS photo links, logical detach, owner-scoped
-batch read links and current-reference/generation checks. Wire SQL session/CSRF/Origin
-middleware and the capability file handler only after these flows have integration tests.
-Finalize OpenAPI then; this checkpoint is not a public HTTP contract.
+The reference mutations, draft publication, signed reads, batch issuance and authorized
+stream opening are implemented as internal services. Stage 6A.6 must wire SQL
+session/CSRF/Origin middleware, photo HTTP routes and the capability file handler,
+finalize the HTTP/OpenAPI contract and run the complete final regression set. The
+contracts below do not register routes or switch React/Firebase production traffic.
 
 Retain superseded/uncommitted keys for stage 6B. Do not perform filesystem cleanup in a
 SQL transaction. Do not enable permanent plant deletion, cron or an account deletion worker.
@@ -164,3 +165,113 @@ publication, a lost response can be replayed safely. Old create/ticket/commit op
 cannot revive a cancelled, expired or missing parent. Future cleanup must retain the
 required receipts/fences and must not reuse permanent plant IDs. No worker, cron,
 permanent deletion, frontend integration or real-data migration is enabled here.
+
+## Reference mutations (stage 6A.5)
+
+`PhotoReferences` uses the existing `DomainMutations` owner/session fence and parent
+row locks. No HTTP endpoints or logging are introduced. New external URLs must be
+valid HTTPS URLs, at most 2048 Unicode characters, with a host and no credentials,
+backslashes, whitespace, raw Unicode/control characters or percent-encoded C0/DEL.
+The URL is stored as supplied after validation. The service never performs DNS, HEAD,
+GET, server downloads, image probing or proxying. It never logs URL values. Future
+migration validation must separately report nonconforming legacy references without
+rewriting or deleting them; new URL validation is not a migration repair operation.
+
+| Service operation | Input and result |
+|---|---|
+| `create(sid, key, form, url)` | Existing ordinary create form, separate external URL. Atomically creates a published collection/wishlist item with URL and no local keys. Returns 201 with `{id, revision: 1, photoGeneration: 1}`; obtain the current DTO through `PlantDomainService::get`. No draft or upload ticket. |
+| `external(sid, key, plantId, url, expectedRevision, expectedGeneration)` | Replaces none/local/external with external. Returns `{id, revision, photoGeneration, changed}`. |
+| `detach(sid, key, plantId, expectedRevision, expectedGeneration)` | Replaces local/external with none without deleting the plant. Returns the same minimal receipt shape. |
+
+All mutation inputs are server-validated. Existing mutations require a published,
+owned parent, active account/session and current revision/generation. Trash mutation
+restrictions match the upload pipeline. Wishlist/sold parents retain ordinary photo
+mutation rules. The receipt contains neither a URL nor a capability. A changed photo
+increments revision and generation once; a checked detach on none, or setting the
+identical external URL, is a no-op with `changed: false` and unchanged counters.
+The no-op still requires matching revision/generation and records an idempotency receipt.
+Same-key replay returns the prior receipt without touching later photographs.
+
+The three reference states are mutually exclusive in new service writes: local has
+both original/thumbnail keys and no URL; external has a URL and no keys; none has no
+photo references. Local → external registers both old keys as `superseded`; local →
+none registers both as `detached`. External resources produce no file jobs. SQL
+rollback preserves the old references, counters and jobs. All local transitions reuse
+`PhotoTickets` upload/prepare/commit: its commit clears a previous external URL. Old
+pending tickets conflict after replacement/detach because both revision and generation
+change. Completed upload replay returns its receipt without restoring old references.
+
+Schema remains 10; migrations 001–010 are unchanged and migration 011 is unnecessary.
+Existing file-key formats, WebP processing, upload limits, private storage and draft
+rules remain applicable. Plant/card/detail and care dashboard DTOs additionally expose
+integer `photoGeneration`; the external URL remains in the existing `photo` field.
+
+## Signed read and batch contract
+
+`PhotoReads::signed(sid, plantId, variant, photoGeneration)` returns `data` for one item.
+`PhotoReads::batch(sid, items)` accepts a list of 1–30 objects, each exactly
+`{plantId, variant, photoGeneration}`. Variant is `original` or `thumbnail`, and
+generation is a nonnegative integer. Clients cannot submit file keys. Structurally
+invalid requests fail with 422. Duplicate items count toward 30 and remain in order.
+
+Batch uses exactly two SELECTs: one session/account resolution and one owner-scoped
+published-parent query for all unique IDs. It does not stat, open, hash or decode image
+files. One inaccessible item does not fail other items. The response is
+`data: {owner, items}`, with one item per input, preserving the three input fields:
+
+| `state` | Additional fields and meaning |
+|---|---|
+| `local` | `key`, relative `url`, `expiresIn: 600`. Exact current original/thumbnail pair, owner/parent-bound keys and requested generation verified. |
+| `external` | `photo`, the existing external URL; no local capability or proxy. Legacy values are preserved. |
+| `none` | No photo references; no URL. |
+| `stale_generation` | Owned published parent has changed generation. No current key or capability is disclosed. |
+| `unavailable` | Identical result for missing, foreign, unpublished or incoherent local reference state. No key or capability. |
+
+Single issuance maps unavailable to 404 and stale generation to 409, otherwise returns
+the corresponding item. Published trash, wishlist and sold plants may read current
+photographs. Cache identity is `(owner, key, variant, photoGeneration)`; the future
+client must clear account/session caches on logout or session invalidation.
+
+Links use the existing `SignedLinks`, SQL-separated `sql-photo-v1` key derivation and
+read purpose. The relative preparatory namespace remains `/api/v1/photo-files?token=...`.
+Claims bind owner, plant, exact key, variant, generation, issuing-session digest and
+expiry. They contain no raw session token. Capabilities are response data, never
+durable receipts. Production Firebase capabilities and upload capabilities are invalid
+for SQL reads. Issuance is advisory: current authorization is checked again at open.
+
+## Authorized file stream contract
+
+`PhotoReads::open(sid, token, LocalFiles)` verifies signature/domain/purpose/expiry,
+claim shape and exact session digest, resolves the current session/account, then locks
+owner → session → published parent → filesystem plant lock. It checks the current
+generation, exact key and variant, complete local pair and owner/plant namespace.
+Replacement, detach, revocation and account blocking therefore prevent new opens
+through earlier links. Draft/prepared-only, staging and superseded files are denied.
+
+The internal result contains `{stream, length, contentType: "image/webp", headers}`.
+`stream` is an open resource positioned at byte zero. The future GET adapter owns it:
+set Content-Length from `length`, send the fixed safe headers, stream bytes and close
+the resource in a finally block. Never JSON-serialize the resource, inspect/expose its
+filesystem URI or use an unchecked path/sendfile redirect. Headers include WebP type,
+`nosniff` and `Cache-Control: private, no-store`. The service does not load the complete
+image, decode it or regenerate versions. It opens only regular files in the photos
+namespace, checks size and bounded RIFF/WebP framing and verifies the path/descriptor
+identity through the existing private LocalFiles path and symlink protections.
+
+Malformed capabilities return 403; invalid sessions/accounts 401; no longer current
+references 404; missing/unsafe files 404 `photo_file_unavailable` without an internal
+exception or absolute path; other internal open failures return sanitized 503.
+An authorization already used to open a stream is linearized before a subsequent
+replacement/revocation. Locks are released after opening; already delivered bytes
+cannot be recalled. The storage root must remain private to trusted application code,
+and the future cleanup worker must use the same lock order. No worker exists here.
+
+## Metadata retained for stage 6B
+
+No schema extension to `photo_file_jobs` is needed. It retains owner/parent, immutable
+key, reason (`superseded`, `detached`, `uncommitted`) and creation time. Existing ticket
+and draft metadata retains staging keys, durable prepared keys/manifests, stable
+ticket-derived partial-output keys and expiry/cancellation state. Cancel/renewal already
+registers uncommitted keys; the future expiry collector must discover expired tickets
+and drafts and register any remaining keys before physical cleanup. This stage neither
+executes jobs nor cleans expired drafts or files, and never reuses old immutable keys.

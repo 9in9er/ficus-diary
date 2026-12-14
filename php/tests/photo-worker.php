@@ -13,6 +13,10 @@ try{
     if($job['action']==='draft-create'){
         $mutations=new DomainMutations($db,$sessions);$plants=new \Ficus\Next\PlantDomainService($db,new \Ficus\Next\PlantRepository($pdo),$mutations,$config,new \Ficus\Next\DomainConfig());
         $result=(new \Ficus\Next\PhotoDrafts($db,$sessions,$mutations,$plants,$tickets))->create($job['sid'],$job['requestKey'],$job['input']);
+    }elseif(in_array($job['action'],['external','detach'],true)){
+        $mutations=new DomainMutations($db,$sessions);$repository=new \Ficus\Next\PlantRepository($pdo);$plants=new \Ficus\Next\PlantDomainService($db,$repository,$mutations,$config,new \Ficus\Next\DomainConfig());
+        $references=new \Ficus\Next\PhotoReferences($db,$mutations,$plants,$repository);
+        $result=$job['action']==='external'?$references->external($job['sid'],$job['requestKey'],$job['plant'],$job['url'],$job['revision'],$job['generation']):$references->detach($job['sid'],$job['requestKey'],$job['plant'],$job['revision'],$job['generation']);
     }else $result=$job['action']==='prepare'?$tickets->prepare($job['sid'],$job['plant'],$job['uploadId'],$files):$tickets->commit($job['sid'],$job['requestKey'],$job['plant'],$job['uploadId'],$job['revision'],$files);
     echo json_encode(['status'=>$result['status']??200,'data'=>$result['data']],JSON_THROW_ON_ERROR);
 }catch(Throwable $e){echo json_encode(['status'=>$e instanceof HttpError?$e->status:503]);}
