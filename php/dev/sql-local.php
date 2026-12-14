@@ -2,7 +2,7 @@
 declare(strict_types=1);
 // CLI-only synthetic fixture; never expose php/dev as a public webroot.
 require dirname(__DIR__).'/vendor/autoload.php';
-use Ficus\Next\{AuthConfig,AuthRepository,Config,Connection,MailQueue,MailTransport,Migrations,UserRepository};
+use Ficus\Next\{AuthConfig,AuthRepository,Config,Connection,MailQueue,MailTransport,Migrations,PlantRepository,UserRepository};
 if(PHP_SAPI!=='cli')exit(1);
 ini_set('display_errors','0');ini_set('log_errors','0');
 try{
@@ -55,6 +55,12 @@ try{
                 $file=$this->directory.'/mail-'.bin2hex(random_bytes(8)).'.json';file_put_contents($file,json_encode($message,JSON_THROW_ON_ERROR));chmod($file,0600);
             }
         },100);
+    }elseif($command==='seed-collection'){
+        $size=(int)getenv('FICUS_LOCAL_COLLECTION_SIZE');if(!in_array($size,[100,500,1000],true))throw new RuntimeException('Bounded synthetic size required');
+        $db=new AuthRepository($pdo);$owner=$db->byEmail('local@example.invalid');if(!$owner)throw new RuntimeException('Synthetic operator required');
+        $count=(int)$db->execute('SELECT COUNT(*) FROM plants WHERE user_id=?',[$owner['id']])->fetchColumn();
+        $repo=new PlantRepository($pdo);
+        $pdo->beginTransaction();try{for($i=$count;$i<$size;$i++)$repo->create($owner['id'],'measure_'.str_pad((string)$i,4,'0',STR_PAD_LEFT),'Контроль '.str_pad((string)$i,4,'0',STR_PAD_LEFT),'0.00','2026-03-29');$pdo->commit();}catch(Throwable $error){$pdo->rollBack();throw $error;}
     }elseif($command==='serve'){
         $cmd=[PHP_BINARY];if(PHP_OS_FAMILY==='Windows')array_push($cmd,'-d','extension=pdo_mysql');
         array_push($cmd,'-S','127.0.0.1:8086',__DIR__.'/next-router.php');

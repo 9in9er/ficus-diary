@@ -36,12 +36,12 @@ async function main() {
   function wire(url, options = {}) {
     return new Promise((resolve, reject) => {
       assert.equal(new URL(url).origin, 'https://localhost:3443');
-      const request = https.request(url, { agent, method: options.method || 'GET', signal: options.signal, headers: { Origin: 'https://localhost:3443', ...(cookie ? { Cookie: cookie } : {}), ...options.headers } }, response => {
+      const request = https.request(url, { agent, method: options.method || 'GET', signal: options.signal, headers: { Origin: 'https://localhost:3443', ...(cookie ? { Cookie: cookie } : {}), ...options.headers, ...(options.body ? { 'Content-Length': Buffer.byteLength(options.body) } : {}) } }, response => {
         for (const value of response.headers['set-cookie'] || []) {
           assert.match(value, /^__Host-ficus_session=/); assert.match(value, /; Secure/i); assert.match(value, /; HttpOnly/i); assert.match(value, /; SameSite=Lax/i); assert.match(value, /; Path=\//i); assert.doesNotMatch(value, /; Domain=/i);
           cookie = value.split(';')[0]; cookieVerified = true;
         }
-        const chunks = []; response.on('data', chunk => chunks.push(chunk)); response.on('end', () => { const body = Buffer.concat(chunks).toString(); resolve({ ok: response.statusCode < 400, status: response.statusCode, headers: { get: name => response.headers[name.toLowerCase()] ?? null }, json: async () => JSON.parse(body), text: async () => body }); });
+        const chunks = []; response.on('data', chunk => chunks.push(chunk)); response.on('end', () => { const raw = Buffer.concat(chunks), body = raw.toString(); resolve({ ok: response.statusCode < 400, status: response.statusCode, byteLength: raw.length, headers: { get: name => response.headers[name.toLowerCase()] ?? null }, json: async () => JSON.parse(body), text: async () => body }); });
       }); request.on('error', reject); request.end(options.body);
     });
   }
@@ -64,6 +64,7 @@ async function main() {
     const csrfDenied = await wire('https://localhost:3443/api/v1/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); check(csrfDenied.status === 403, 'gateway preserves missing-CSRF rejection');
     const originDenied = await wire('https://localhost:3443/api/v1/auth/logout', { method: 'POST', headers: { Origin: 'https://foreign.invalid', 'Content-Type': 'application/json', 'X-CSRF-Token': login.csrfToken }, body: '{}' }); check(originDenied.status === 403, 'gateway preserves exact Origin rejection');
     const reauth = await api.reauth(password); client.setCsrf(reauth.csrfToken); check(reauth.reauthenticated, 'reauth rotation through HTTPS');
+    if (process.env.FICUS_SQL_COLLECTION_SMOKE === '1') await require('./sql-collection-smoke.cjs')({ loadTs, client, wire, fixture, check });
     await api.logout(); const anon = await api.session(); client.setCsrf(anon.csrfToken); check(anon.user === null, 'logout clears protected identity');
     await api.post('password/forgot', { email: 'local@example.invalid' }); const reset = proof('reset_password', 'local@example.invalid'); const nextPassword = require('node:crypto').randomBytes(24).toString('hex');
     await api.post('password/reset', { token: reset, newPassword: nextPassword }); fs.writeFileSync(path.join(directory, 'account.txt'), nextPassword); check(true, 'password reset consumes isolated outbox proof without SMTP');
@@ -78,4 +79,4 @@ async function main() {
     console.log(`PASS ${checks} HTTPS frontend-client smoke assertions`);
   } finally { agent.destroy(); gateway.closeAllConnections(); gateway.close(); backend.kill(); fs.closeSync(phpLog); }
 }
-main().catch(() => { console.error('HTTPS synthetic smoke failed; sensitive details suppressed.'); process.exitCode = 1; });
+main().catch(error => { console.error('HTTPS synthetic smoke failed; HTTP status: ' + (Number.isInteger(error.status) ? error.status : 'unavailable') + '; sensitive details suppressed.'); process.exitCode = 1; });

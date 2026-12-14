@@ -13,12 +13,15 @@ export default function SqlAuthProvider({ children }) {
     ref.current = session;
     const unsubscribe = session.subscribe(setState);
     if (channel) channel.onmessage = event => { if (['logout', 'changed'].includes(event.data?.type)) session.externalChange(); };
-    const focus = () => session.externalChange();
+    const focus = () => { void session.check(true); };
     window.addEventListener('focus', focus);
+    window.addEventListener('online', focus);
     void session.check();
-    return () => { unsubscribe(); session.dispose(); channel?.close(); window.removeEventListener('focus', focus); ref.current = null; };
+    return () => { unsubscribe(); session.dispose(); channel?.close(); window.removeEventListener('focus', focus); window.removeEventListener('online', focus); ref.current = null; };
   }, []);
   const value = { user: state.user, authLoading: state.status === 'checking', authError: state.error,
+    retainGuardState: true,
+    apiClient: ref.current?.api.client,
     retrySession: () => ref.current?.retry(), login: (email, password) => ref.current.login(email, password),
     logout: () => ref.current.logout(), reauth: password => ref.current.reauth(password),
     authAction: (route, body) => ref.current.api.post(route, body),

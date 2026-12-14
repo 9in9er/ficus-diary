@@ -24,11 +24,11 @@ import CardSavingOverlay from './CardSavingOverlay';
 import PlantName from './PlantName';
 import ModalDialog from './ModalDialog';
 import SoilCheckDialog from './SoilCheckDialog';
-import PlantCareStatistics from './CareStatistics';
 import saleIcon from '../i/icons/circle-dollar-sign.svg';
 import { isSold, purchasePriceText, formatMoney, priceDifference, formatDifference, parsePrice, saleFields } from '../utils/plantSales';
+const PlantCareStatistics = process.env.REACT_APP_BACKEND === 'sql-local' ? () => null : require('./CareStatistics').default;
 
-function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash = false, isPending, runAction, onSale, wateringForecast }) {
+function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash = false, isPending, runAction, onSale, wateringForecast, sqlMode = false, notesPanel }) {
   const {
     handleWaterPlant, handleFertilizePlant, deleteWateringEntry, deleteFertilizingEntry,
     handleDeletePlant, toggleNeedReplant, togglePinPlant, toggleHidePlant,
@@ -41,7 +41,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
   const [soilDialog, setSoilDialog] = useState(null);
   const [statisticsOpen, setStatisticsOpen] = useState(false);
   const sold = isSold(plant);
-  const difference = priceDifference(plant);
+  const difference = sqlMode ? null : priceDifference(plant);
   const isEditing = editingId === plant.id;
   const noteInputRef = useAutoResizeTextarea(noteText, isEditing, isTrash);
 
@@ -77,7 +77,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
     }
     setEditError('');
     try {
-      parsePrice(editPlant.price);
+      if (!sqlMode) parsePrice(editPlant.price);
       if (sold) saleFields(editPlant);
       if (!sold && !isTrash && editPlant.wateringSettings !== undefined) validateWateringSettings(editPlant.wateringSettings);
     } catch (error) { setEditError(error.message); return; }
@@ -142,6 +142,9 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
       <div className='plantInfo'>
         {isEditing ? (
           <PlantForm
+            photosEnabled={!sqlMode}
+            showDetails={sqlMode}
+            fieldsDisabled={sqlMode && editor.locked}
             photoForm={editor}
             showWateringSettings={!isTrash && isActivePlant(plant)}
             name={editPlant.name}
@@ -184,7 +187,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                     actionClassName='btnWatering'
                     listClassName='wateringList'
                     isTrash={isTrash}
-                    isPending={isPending}
+                    isPending={isPending || sqlMode}
                     onAction={() => runAction(
                       () => handleWaterPlant(plant.id, wateringLog),
                       'Не удалось сохранить полив. Попробуйте ещё раз.'
@@ -205,7 +208,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                     actionClassName='btnFertilizing'
                     listClassName='fertilizingList'
                     isTrash={isTrash}
-                    isPending={isPending}
+                    isPending={isPending || sqlMode}
                     onAction={() => runAction(
                       () => handleFertilizePlant(plant.id, fertilizingLog),
                       'Не удалось сохранить удобрение. Попробуйте ещё раз.'
@@ -219,10 +222,10 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                 <div className='textInfos'>
                   <p className='dateOfAppearance'>
                     <strong>Дата появления: </strong>
-                    {plant.acquiredAt ? formatDate(plant.acquiredAt) : 'неизвестно'}
+                    {plant.acquiredAt ? (sqlMode && /^\d{4}-\d{2}-\d{2}$/.test(plant.acquiredAt) ? plant.acquiredAt.split('-').reverse().join('.') : formatDate(plant.acquiredAt)) : 'неизвестно'}
                   </p>
 
-                  <p className='purchasePrice'>Цена покупки: {purchasePriceText(plant.price)}</p>
+                  <p className='purchasePrice'>Цена покупки: {sqlMode ? (plant.price === null ? 'не указана' : `${plant.price} ₽`) : purchasePriceText(plant.price)}</p>
                   {sold && <>
                     <p className='saleDate'>Дата продажи: {formatDate(plant.soldAt)}</p>
                     <p className='salePrice'>Цена продажи: {formatMoney(plant.salePrice ?? 0)}</p>
@@ -238,7 +241,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                     </details>
                   </>}
 
-                  {!sold && <div className='notesBlock'>
+                  {notesPanel || (!sold && <div className='notesBlock'>
                     {!isTrash && (
                       <div className='notesAdd'>
                         <textarea
@@ -284,7 +287,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                         )}
                       </>
                     )}
-                  </div>}
+                  </div>)}
 
                   {isTrash && (
                     <div className="trashInfo">
@@ -304,7 +307,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                 <div className='btnsWrap cardBtns'>
                   {isDotsMenuOpen && (
                     <>
-                      <button className='btn' disabled={isPending} onClick={() => { setIsDotsMenuOpen(false); setStatisticsOpen(true); }}>Статистика ухода</button>
+                      <button className='btn' disabled={isPending || sqlMode} title={sqlMode ? 'Будет доступно на следующем этапе' : undefined} onClick={() => { setIsDotsMenuOpen(false); setStatisticsOpen(true); }}>Статистика ухода</button>
                       <button
                         className='btn btnEdit'
                         aria-label={sold ? 'Редактировать' : undefined}

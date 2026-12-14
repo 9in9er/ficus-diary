@@ -174,3 +174,123 @@ MySQL environment. Они создают и удаляют собственну�
 отмена запросов, отсутствие подписок предыдущего аккаунта и соответствующие
 OpenAPI regressions. Здесь эти разделы не переносились. Node/Vercel/Firebase
 dependencies сохранены; production activation, cleanup и migration не выполняются.
+
+## Этап 7Б: основная коллекция
+
+После входа `/` перенаправляет на `/plants`. SQL composition переиспользует
+PlantCard, PlantForm, WateringSettingsForm, PlantsToolbar, Header/navigation,
+ModalDialog, grid layout, иконки и SCSS. Firebase PlantsPage/usePlants сохранены.
+`useSqlPlants` предоставляет account-scoped PlantStore, единственный API client
+берётся из SqlAuthProvider. Новых endpoints, migrations и dependencies нет.
+
+`src/api/plants.ts` содержит Plant/Note/Settings/Quota DTO, PlantApi и PlantStore.
+DECIMAL strings, calendar days, photo references/generation и operative care
+сохраняются; SQL source envelopes исключены. PATCH включает только изменённые
+пользовательские поля и захваченную при открытии revision. При 409 поля формы
+сохраняются. Явная загрузка новой версии переносит только пользовательские
+изменения поверх актуальной базы, сохраняя остальные изменения другой вкладки.
+Owner/photo/archive/revision не включаются в generic PATCH.
+
+Используются GET/POST `/plants`, GET/PATCH `/plants/{id}`, GET `/plants/quota`,
+GET/POST `/plants/{id}/notes`, PATCH/DELETE одной заметки и GET/PATCH `/settings`
+под `/api/v1`. Quota уже приходит в list, отдельный GET доступен domain client.
+Клиент 7А уточнён для существующего settings contract: If-Match 0 допустим при
+первом сохранении, отрицательные/дробные revisions остаются запрещены.
+
+API использует offset/limit. Загружаются 50 карточек, остальные — кнопкой
+«Показать ещё». Поиск (debounce 250 мс), date/name/watering/check, скрытые,
+пересадка и due filter выполняются сервером до пагинации. Изменение query
+отменяет старую страницу и сбрасывает offset. ID страниц дедуплицируются;
+старый DTO/settings GET не заменяет более новую revision. Обновление выборки
+начинается с первой страницы, без автоматической загрузки всей коллекции.
+
+Список содержит последние три заметки и operative care, без N+1 HTTP/истории.
+Полные заметки открываются явно, страницами по 100 в исходном ordinal порядке.
+CRUD меняет одну запись с её revision. Legacy-текст не обрезается; network/409
+сохраняют текст редактора. После mutation обновляются карточка и открытые notes.
+Обычный PATCH требует mutation + GET одной карточки. Изменения membership/order
+обновляют текущую первую страницу; settings/полная история заново не читаются.
+
+Create без фотографии использует прежний idempotency key/payload до получения
+определённого результата. После потерянного ответа/5xx повторяет именно тот же
+запрос; изменение payload до разрешения неизвестного результата блокируется.
+Первый подтверждённый 4xx позволяет исправить поля. При неизвестном результате
+auth/rate rejection повтора не меняет прежний key; поля временно блокируются,
+а повтор сохранения остаётся доступен. Неудачный последующий refresh
+показывается отдельно и не превращает подтверждённый create в новую mutation.
+Pin/hidden/replanted используют существующие boolean fields; скрытие не удаляет.
+Smart/fixed/off сохраняются только кнопкой формы, fixed interval 1–365;
+существующий расчёт полива переиспользован, care mutations не подключены.
+
+SQL preferences: plantsSortMode, plantsGridColumns (2/3/4/5/8), plantsMobileCompact;
+общий layer также поддерживает wishlistSortMode/wishlistGridColumns. UI применяет
+их только после server success, сохраняет остальные keys и обрабатывает 409.
+Коллекция и account preferences не пишутся в localStorage/IDB.
+
+registerCache очищает entities/pagination/preferences/attempts при logout,
+смене аккаунта и подтверждённом отзыве. Generation отменяет запросы/старые ответы.
+На focus/online сначала подтверждается session. Подтверждение того же аккаунта
+сохраняет черновики и неизвестный create; другая identity очищает всё. Ошибка
+фоновой проверки скрывает защищённый SQL UI, сохраняя свои поля в памяти до retry.
+Первичный bootstrap по-прежнему ждёт проверки; Firebase guard сохраняет прежнее
+поведение. Фоновое обновление коллекции отложено, пока есть открытый редактор
+или текст черновика, и выполняется после сохранения/отмены. Polling нет.
+
+Фото — placeholder в прежнем месте карточки. FirebasePlantPhoto вызывается
+только Firebase-сборкой; photo keys остаются в DTO и не отправляются редактором.
+Upload/read фото, запись ухода, статистика, wishlist, продажи и корзина недоступны.
+Уход/statistics/корзина отключены с пояснением; другие неподключённые команды
+показывают сообщение без запроса и ложного успеха. CSS/размеры/иконки не менялись.
+
+### Коллекционный smoke и замеры
+
+На новом fixture по инструкции 7А задать `FICUS_SQL_COLLECTION_SMOKE=1`, затем
+запустить `node scripts/sql-smoke.cjs`. Harness использует тот же HTTPS gateway,
+PHP, реальные PlantApi/PlantStore/SqlSession и disposable MySQL. Проверяет lost
+create reply с подтверждением той же session, notes, pin/hide/replant, watering
+settings, preferences, глобальный поиск/пагинацию и очистку logout.
+
+`php ... php/dev/sql-local.php seed-collection` разрешён только CLI isolated
+fixture с `FICUS_LOCAL_COLLECTION_SIZE=100`, `500` или `1000`. Он добавляет
+synthetic plants local account без фотографий/истории. Smoke использует его
+для ограниченных замеров и печатает только размеры/счётчики. Масштабная SQL
+performance matrix не запускается. Fixture остаётся в ignored .tools.
+Целевые regressions: `php -d extension=pdo_mysql php/tests/sql-collection.php`
+с прежним isolated MySQL environment; собственная ficus_test_ БД удаляется
+finally, permanent delete и SMTP выключены.
+
+### Ручная проверка коллекции
+
+1. Войти в свежий synthetic fixture, открыть `/plants`: loading, затем пустой
+   список. Создать растение без фото, с 0 ценой и календарной датой, отдельно
+   без цены. Обновить страницу и проверить значения.
+2. Открыть редактор: имя/дата/цена/описание/ссылки/полив. Отмена не делает PATCH.
+   Сохранить fixed 1/365, off/smart. Upload отсутствует, photo refs сохраняются.
+3. Из меню закрепить, скрыть, найти через «Скрытые», вернуть видимость,
+   поменять пересадку и её фильтр. Неперенесённые команды не меняют данные.
+4. Добавить четыре заметки: на карточке три. Открыть все, изменить/удалить одну,
+   проверить порядок. При network/409 текст редактора должен остаться;
+   legacy-текст не обрезается. Explicit reload сохраняет введённый текст.
+5. Создать dataset через seed-collection/smoke. Дозагрузить страницу кнопкой.
+   Найти незагруженное растение, сменить сортировки и комбинировать фильтры:
+   результаты должны относиться ко всей коллекции.
+6. Проверить regular/compact desktop grid, mobile width ≤480 и mobile compact.
+   Поменять доступные колонки, обновить страницу: SQL preferences сохраняются.
+7. В двух вкладках открыть одну карточку. В первой изменить описание, во второй
+   имя со старой revision: получить 409, сохранить имя в форме. Нажать загрузку
+   актуальной версии: описание первой вкладки сохраняется. Проверить поля,
+   повторить save. Аналогично проверить notes и preferences conflicts.
+8. На медленном соединении сменить поиск/фильтр: старые ответы не появляются.
+   Остановить PHP: initial/load-more errors имеют retry; уже загруженные
+   страницы при ошибке дозагрузки сохраняются.
+9. Проверить focus/online без черновиков (session, затем settings/первая страница)
+   и с несохранённой заметкой (текст остаётся, refresh отложен). При ошибке session
+   защищённый UI скрыт до retry. После подтверждённого отзыва данных нет.
+10. Выйти во время загрузки/сохранения, войти другим synthetic account: старые
+    карточки/формы/notes/prefs и поздние ответы не показываются. В Network только
+    localhost `/api/v1`, нет Firebase, `/api/photos`, внешних фото и полной истории
+    для каждой карточки.
+
+HTTP smoke и jsdom/component tests не являются визуальной браузерной проверкой.
+Если browser access host недоступен, сценарий выполняет владелец с доверенным
+локальным TLS; тяжёлый browser stack не требуется.

@@ -63,7 +63,7 @@ export class SqlApiClient {
       headers['Idempotency-Key'] = options.idempotencyKey;
     }
     if (options.revision !== undefined) {
-      if (!Number.isSafeInteger(options.revision) || options.revision < 1) throw new ApiError(0, 'invalid_revision');
+      if (!Number.isSafeInteger(options.revision) || options.revision < 0) throw new ApiError(0, 'invalid_revision');
       headers['If-Match'] = String(options.revision);
     }
     const epoch = this.epoch; const controller = new AbortController(); let timedOut = false;

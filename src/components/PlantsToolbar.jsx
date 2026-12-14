@@ -70,6 +70,7 @@ export default function PlantsToolbar({
     setGridColumns,
     mobileCompact,
     setMobileCompact,
+    archiveAvailable = true,
 }) {
     const showAll = !showOnlyCheckDue && !showOnlyHidden && !showOnlyNeedReplant && !showTrash && !showArchive;
     return (
@@ -113,8 +114,8 @@ export default function PlantsToolbar({
                     Пора проверить грунт
                 </button></>}
                 <div className='trashFilter'>
-                    <button className={`btn filterChip ${(setShowArchive ? showArchive : showTrash) ? 'filterChip--active' : ''}`} type='button' aria-pressed={setShowArchive ? showArchive : showTrash} onClick={() => setShowArchive ? setShowArchive(!showArchive) : setShowTrash(!showTrash)}>
-                        <img className='filterIcon' src={trashIcon} alt='' />{setShowArchive ? 'Архив' : `Корзина · ${trashCount}`}
+                    <button className={`btn filterChip ${(setShowArchive ? showArchive : showTrash) ? 'filterChip--active' : ''}`} type='button' disabled={!archiveAvailable} title={!archiveAvailable ? 'Будет доступно на следующем этапе' : undefined} aria-pressed={setShowArchive ? showArchive : showTrash} onClick={() => setShowArchive ? setShowArchive(!showArchive) : setShowTrash(!showTrash)}>
+                        <img className='filterIcon' src={trashIcon} alt='' />{!archiveAvailable ? 'Корзина (позже)' : setShowArchive ? 'Архив' : `Корзина · ${trashCount}`}
                     </button>
                 </div>
             </div>

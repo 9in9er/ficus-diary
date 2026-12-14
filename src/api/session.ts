@@ -19,21 +19,28 @@ export class SqlSession {
     if (user && (typeof user.id !== 'string' || typeof user.email !== 'string' || typeof user.emailVerified !== 'boolean' || !['member', 'admin'].includes(user.role) || !Number.isSafeInteger(user.revision) || user.revision < 1 || user.status !== 'active')) throw new ApiError(0, 'invalid_response');
     this.publish({ status: user ? 'authenticated' : 'anonymous', user, error: null });
   }
-  async check(): Promise<void> {
+  async check(background = false): Promise<void> {
     if (this.disposed || this.busy) return;
-    const epoch = ++this.epoch; this.api.client.invalidate(); this.publish({ status: 'checking', user: null, error: null });
+    const previousUser = this.state.user;
+    const retain = background && (previousUser !== null || this.state.status === 'anonymous');
+    const epoch = ++this.epoch;
+    if (!retain) { this.api.client.invalidate(); this.publish({ status: 'checking', user: null, error: null }); }
     try {
       let data: SessionData;
       try { data = await this.api.session(); }
       catch (error) {
         if (!(error instanceof ApiError) || error.status !== 401) throw error;
         if (epoch !== this.epoch || this.disposed) return;
+        if (retain) { this.api.client.invalidate(); this.publish({ status: 'checking', user: null, error: null }); }
         // Server contract: only this Origin-checked expired logout may clear an
         // invalid cookie. A changed active cookie rejects missing CSRF with403.
         await this.api.logout(); data = await this.api.session();
       }
-      if (epoch === this.epoch && !this.disposed) this.install(data);
-    } catch (error) { if (epoch === this.epoch && !this.disposed) this.publish({ status: 'error', user: null, error: error as ApiError }); }
+      if (epoch === this.epoch && !this.disposed) {
+        if (retain && previousUser?.id !== data.user?.id) this.api.client.invalidate();
+        this.install(data);
+      }
+    } catch (error) { if (epoch === this.epoch && !this.disposed) this.publish({ status: 'error', user: retain ? this.state.user : null, error: error as ApiError }); }
   }
   async login(email: string, password: string): Promise<void> {
     if (this.busy) throw new ApiError(0, 'auth_busy');
@@ -53,7 +60,7 @@ export class SqlSession {
     } catch (error) { if (epoch === this.epoch && !this.disposed) this.publish({ status: 'error', user: null, error: error as ApiError }); }
     finally { this.finish(); }
   }
-  retry(): Promise<void> { return this.pendingLogout ? this.logout() : this.check(); }
+  retry(): Promise<void> { return this.pendingLogout ? this.logout() : this.check(this.state.status === 'error' && this.state.user !== null); }
   externalChange(): void { ++this.epoch; this.api.client.invalidate(); this.publish({ status: 'checking', user: null, error: null }); if (this.busy) this.refreshAfterBusy = true; else void this.check(); }
   async reauth(password: string): Promise<void> {
     if (this.busy) throw new ApiError(0, 'auth_busy');

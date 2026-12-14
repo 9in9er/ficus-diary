@@ -14,7 +14,11 @@ function PlantForm({
   isProcessingPhoto = false,
   error = '',
   showWateringSettings = false,
+  photosEnabled = true,
+  showDetails = false,
+  fieldsDisabled = false,
 }) {
+  const locked = isSubmitting || fieldsDisabled;
   return (
     <form className='mainForm' onSubmit={(event) => {
       if (!photoForm.isPhotoReady) { event.preventDefault(); return; }
@@ -31,7 +35,7 @@ function PlantForm({
               value={name}
               onChange={(e) => onNameChange(e.target.value)}
               required
-              disabled={isSubmitting}
+              disabled={locked}
             />
           </label>
           <label className='dateLabel'>
@@ -41,7 +45,7 @@ function PlantForm({
               type='date'
               value={acquiredAt}
               onChange={(e) => onDateChange(e.target.value)}
-              disabled={isSubmitting}
+              disabled={locked}
             />
           </label>
         </div>
@@ -50,23 +54,28 @@ function PlantForm({
       <label className='moneyLabel'>
         Цена покупки, ₽
         <input className='input' type='number' min='0' max='1000000000000' step='0.01'
-          value={photoForm.draft.price ?? ''} disabled={isSubmitting}
+          value={photoForm.draft.price ?? ''} disabled={locked}
           onChange={(event) => photoForm.setField('price', event.target.value)} />
       </label>
       {photoForm.draft.hasSale && <div className='saleFields'>
         <label className='moneyLabel'>Цена продажи, ₽
           <input className='input' type='number' min='0' max='1000000000000' step='0.01' required
-            value={photoForm.draft.salePrice ?? ''} disabled={isSubmitting}
+            value={photoForm.draft.salePrice ?? ''} disabled={locked}
             onChange={(event) => photoForm.setField('salePrice', event.target.value)} />
         </label>
         <label className='moneyLabel'>Дата продажи
-          <input className='plantDate' type='date' required value={photoForm.draft.soldAt} disabled={isSubmitting}
+          <input className='plantDate' type='date' required value={photoForm.draft.soldAt} disabled={locked}
             onChange={(event) => photoForm.setField('soldAt', event.target.value)} />
         </label>
       </div>}
 
-      <PlantPhotoInput form={photoForm} disabled={isSubmitting} />
-      {showWateringSettings && <WateringSettingsForm form={photoForm} disabled={isSubmitting} />}
+      {showDetails && <>
+        <label>Описание<textarea className='input' value={photoForm.draft.description ?? ''} disabled={locked} onChange={event => photoForm.setField('description', event.target.value)} /></label>
+        <label>Ссылки, по одной в строке<textarea className='input' value={photoForm.draft.links ?? ''} disabled={locked} onChange={event => photoForm.setField('links', event.target.value)} /></label>
+      </>}
+      {photosEnabled ? <PlantPhotoInput form={photoForm} disabled={locked} /> : <small>Фотографии будут подключены на следующем этапе. Существующие фотографии сохраняются.</small>}
+      {showWateringSettings && <WateringSettingsForm form={photoForm} disabled={locked} />}
+      {fieldsDisabled && <small>Результат сохранения неизвестен. Повторите сохранение с прежними данными.</small>}
       {error && <p className='formError' role='alert'>{error}</p>}
       <div className='modalButtons'>
         <button className='btn btnSubmit' type='submit' disabled={isSubmitting || isProcessingPhoto || !photoForm.isPhotoReady}>
@@ -76,7 +85,7 @@ function PlantForm({
           className='btn btnCancel'
           type='button'
           onClick={onCancel}
-          disabled={isSubmitting}
+          disabled={locked}
         >
           Отмена
         </button>
