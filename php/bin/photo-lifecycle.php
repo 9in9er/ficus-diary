@@ -16,7 +16,7 @@ try{
 }catch(Throwable){echo '{"error":"invalid_lifecycle_arguments"}'."\n";exit(2);}
 try{
     $config=Config::environment();$pdo=Connection::open($config);(new Migrations($pdo,dirname(__DIR__).'/migrations'))->assertCompatible();
-    $files=new \Ficus\LocalFiles(getenv('FICUS_PHOTO_STORAGE_ROOT')?:'');$backup=PhotoBackupProtection::unavailable();
+    $files=new \Ficus\LocalFiles(getenv('FICUS_PHOTO_STORAGE_ROOT')?:'');$backup=PhotoBackupProtection::environment();
     if(getenv('FICUS_SQL_TESTS')==='isolated'){
         if(!in_array($config->host,['127.0.0.1','localhost'],true)||!preg_match('/^ficus_test_[a-f0-9]+$/D',$config->database))throw new RuntimeException();
         $backup=PhotoBackupProtection::isolated($files);

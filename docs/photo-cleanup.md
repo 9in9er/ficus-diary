@@ -1,8 +1,9 @@
 # Photo cleanup jobs (6B.1)
 
-Schema 12 executes and collects the existing `photo_file_jobs` queue. This is a local, manually
-invoked CLI implementation. It is **not ready for production** until 6B.3 implements
-and verifies backup generation/manifest pinning and the required Linux gates pass.
+Schema13 executes and collects the existing `photo_file_jobs` queue. Backup pinning,
+snapshot/copy/restore contracts and final maintenance commands are documented in
+[photo backups](photo-backups.md). Production destruction remains disabled until
+the required Linux/hosting/restore gates and an explicit activation instruction.
 No HTTP route, cron, frontend switch or production migration is introduced.
 
 ## Retention and queue
@@ -60,8 +61,9 @@ errors use at most five attempts with exponential backoff (60/120/240/480 second
 bounded at 3600); exhaustion becomes diagnostic. Protected-reference/operation/grace
 checks do not consume the failure budget and defer at least 60 seconds.
 
-`PhotoBackupProtection` is the single deletion guard. Its normal implementation
-blocks deletion until backup pinning exists. The test exemption requires explicit
+`PhotoBackupProtection` is the single deletion guard. It checks SQL pins inside the
+shared deletion fence and blocks normal deletion until operational permission is
+explicitly configured after production gates. The test exemption requires explicit
 isolated test mode and a canonical, randomly named direct child of the system temp
 directory. The CLI additionally requires a loopback disposable test database.
 It is not a switch for bypassing production backup protection.
@@ -101,9 +103,9 @@ Cleanup is also part of `sql-photo.php` and the full SQL suite. Linux CI's manda
 symlink preflight and cleanup file/directory symlink branches must pass. Windows
 directory junction tests do not substitute for Linux file-symlink validation.
 
-6B.2 implements bounded lifecycle collection below. 6B.3 must implement backup pins,
-the full storage audit, copying/generation verification and restore rehearsal under
-the shared deletion fence. Do not collect
+6B.2 implements bounded lifecycle collection below. 6B.3 implements backup pins,
+the diagnostic storage audit, copying/generation verification and isolated restore
+rehearsal under the shared deletion fence. Production gates remain separate. Do not collect
 job history without a separate replay analysis. Permanent plant/account deletion,
 cron, production migration and frontend activation require their own scope.
 
@@ -174,7 +176,8 @@ or history purge is added. Ordinary resource quota excludes only finalized fence
 A schema CHECK restricts that exemption to cancelled, reference-free, retired drafts.
 Published plants, including trash/sold/hidden/wishlist, keep their existing behavior.
 All old create/ticket/PUT/prepare/commit/publish requests stay fenced from resurrection.
-Normal backup protection blocks finalization as well as file deletion until 6B.3.
+Normal operational permission blocks finalization as well as file deletion until
+explicit production activation; active backup pins are additionally protected.
 
 Schema 12 adds draft safe/finalization timestamps, candidate indexes and the finalized
 fence CHECK; ticket owner/id index; job key capacity 320 for full-length partial keys.

@@ -100,8 +100,9 @@ final class PhotoCleanup
         $retention=$this->policy->seconds($job['reason']);
         $grace=$this->db->execute('SELECT UTC_TIMESTAMP(6)>=GREATEST(?,CAST(? AS DATETIME(6))+INTERVAL ? SECOND)',[$job['eligible_at'],$safe,$retention])->fetchColumn();
         if (!(bool)$grace) return $this->finish($job,'grace','grace_period',$apply);
-        if ($this->backup->protected()) return $this->finish($job,'protected_backup','backup_unavailable',$apply);
         $operation=function()use($job,$apply,$deadline){
+            return PhotoBackupProtection::fence($this->db,function()use($job,$apply,$deadline){
+            if($this->backup->protected($this->db,$job['storage_key']))return $this->finish($job,'protected_backup','backup_protected',$apply);
             // Renew and verify the SQL fence only after all blocking locks. The job row
             // remains locked through unlink and acknowledgement; expiry cannot steal it.
             if (microtime(true)>=$deadline) return $this->finish($job,'retry','run_deadline',$apply);
@@ -114,6 +115,7 @@ final class PhotoCleanup
             if (!$apply) return ['kind'=>'ready','bytes'=>0];
             $result=$this->finish($job,$file['missing']?'missing':'deleted',null,true);
             return $result+['ready'=>true,'bytes'=>$file['bytes']];
+            },fn()=>$this->finish($job,'protected_backup','backup_fence_busy',$apply));
         };
         return $apply?$this->files->locked($owner,$plant,$operation,$deadline):$operation();
     }

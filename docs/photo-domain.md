@@ -380,6 +380,8 @@ Stages6B.1/6B.2 implement manual execution and bounded collection of photo clean
 jobs, current-reference checks, grace/retention, leases, crash recovery and draft
 reservation release with permanent identity fences; see [photo cleanup](photo-cleanup.md).
 Unknown orphan candidates remain diagnostic only. Production deletion/finalization
-remain blocked pending 6B.3 backup pinning and Linux gates. The full storage audit,
-permanent deletion/account lifecycle and cron remain separate work. Real migration
-and frontend activation require separate instructions.
+remain disabled by default after 6B.3 pinning and diagnostic reconciliation; see
+[backup/maintenance contracts](photo-backups.md). Linux/hosting/restore gates and
+explicit activation remain mandatory. Permanent deletion/account lifecycle, real
+cron, full application backup (stage10), migration and frontend activation require
+separate instructions.

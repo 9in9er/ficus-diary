@@ -118,11 +118,13 @@ final class PhotoLifecycle
             foreach(PhotoTickets::cleanupKeys($t) as $key){$j=$this->db->execute('SELECT state,user_id,plant_id FROM photo_file_jobs WHERE storage_key=? FOR UPDATE',[$key])->fetch();if(!$j||$j['state']!=='done'||$j['user_id']!==$p['user_id']||$j['plant_id']!==$p['id']){$out['waiting_cleanup']++;return;}}}
         if($this->db->execute("SELECT 1 FROM photo_file_jobs WHERE user_id=? AND plant_id=? AND state<>'done' LIMIT 1 FOR UPDATE",[$p['user_id'],$p['id']])->fetchColumn()!==false){$out['waiting_cleanup']++;return;}
         if(!(bool)$this->db->execute('SELECT UTC_TIMESTAMP(6)>=CAST(? AS DATETIME(6))+INTERVAL ? SECOND',[$p['draft_cleanup_safe_at'],$this->policy->uncommitted])->fetchColumn()){$out['grace']++;return;}
-        if($this->backup->protected()){$out['waiting_cleanup']++;return;}
         $operation=function()use($p,$apply,$fileLimit,$deadline,&$out){
+            PhotoBackupProtection::fence($this->db,function()use($p,$apply,$fileLimit,$deadline,&$out){
+            if($this->backup->protected($this->db,null,$p['user_id'],$p['id'])){$out['waiting_cleanup']++;return;}
             if(!$this->inventory->emptyPlant($p['user_id'],$p['id'],$fileLimit,$deadline)){$out['waiting_cleanup']++;return;}
             if($apply)$this->db->execute("UPDATE plants SET name='',description=NULL,links='[]',price=NULL,price_raw=NULL,sale_price=NULL,acquired_at=NULL,created_at=NULL,watering_settings=NULL,watering_check_override=NULL,care_state='{}',source_data='{}',is_wishlisted=0,pinned=0,replanted=0,draft_finalized_at=UTC_TIMESTAMP(6),revision=revision+1 WHERE user_id=? AND id=? AND draft_finalized_at IS NULL",[$p['user_id'],$p['id']]);
             if($apply){$out['finalized']++;$out['reservations_released']++;}else $out['finalizable']++;
+            },function()use(&$out){$out['waiting_cleanup']++;});
         };
         if($apply)$this->files->locked($p['user_id'],$p['id'],$operation,$deadline);else $operation();
     }
