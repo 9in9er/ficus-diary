@@ -82,8 +82,104 @@ final class PhotoTickets
                     LocalFiles::normalize($bytes);
                     $files->accept($ticket['upload_key'],$bytes,(int)$ticket['byte_size']);
                 }catch(\Ficus\ApiError $e){throw new HttpError($e->status,'invalid_photo_upload');}
-                $this->db->execute("UPDATE photo_uploads SET state='uploaded' WHERE id=?",[$ticket['id']]);
+                $this->db->execute("UPDATE photo_uploads SET state='uploaded',upload_sha256=? WHERE id=?",[hash('sha256',$bytes),$ticket['id']]);
                 return ['data'=>['uploadId'=>$ticket['id'],'state'=>'uploaded']];
+            });
+        });
+    }
+
+    private function ticket(string $sid,string $owner,string $plant,string $id,bool $lock=true):array
+    {
+        $t=$this->db->execute('SELECT *,expires_at>UTC_TIMESTAMP(6) valid FROM photo_uploads WHERE user_id=? AND plant_id=? AND id=?'.($lock?' FOR UPDATE':''),[$owner,$plant,$id])->fetch();
+        if(!$t||!hash_equals($t['session_hash'],Tokens::digest($sid)))throw new HttpError(404,'not_found');
+        return $t;
+    }
+
+    private function current(array $parent,array $ticket):void
+    {
+        if(!(bool)$ticket['valid'])throw new HttpError(410,'photo_ticket_expired');
+        if($parent['deleted_at']!==null)throw new HttpError(409,'photo_unavailable');
+        if((int)$parent['revision']!==(int)$ticket['expected_revision']||(int)$parent['photo_generation']!==(int)$ticket['expected_generation'])throw new HttpError(409,'revision_conflict');
+    }
+
+    private function preparedKeys(string $owner,string $plant,string $id):array
+    {
+        $keys=[];
+        foreach(['photoKey','photoThumbKey'] as $variant){
+            // Stable, domain-separated keys let retries reuse files even after SQL rollback.
+            $h=substr(hash('sha256','sql-photo-prepared-v1:'.$id.':'.$variant),0,32);
+            $uuid=substr($h,0,8).'-'.substr($h,8,4).'-'.substr($h,12,4).'-'.substr($h,16,4).'-'.substr($h,20);
+            $keys[$variant]=LocalFiles::prefix($owner,$plant).'photos/'.$uuid.'.webp';
+        }
+        return $keys;
+    }
+
+    private function verifyPrepared(LocalFiles $files,string $owner,string $plant,array $ticket):void
+    {
+        if($ticket['prepared_metadata']===null)throw new HttpError(409,'photo_not_prepared');
+        $metadata=json_decode($ticket['prepared_metadata'],true,16,JSON_THROW_ON_ERROR);
+        $actual=$files->metadata($owner,$plant,['photoKey'=>$ticket['prepared_key'],'photoThumbKey'=>$ticket['prepared_thumb_key']]);
+        if($actual!=$metadata)throw new HttpError(409,'photo_integrity_conflict');
+    }
+
+    /** No references become visible here. A failed SQL transaction leaves reusable private files. */
+    public function prepare(string $sid,string $plant,string $id,LocalFiles $files):array
+    {
+        Validation::id($plant);
+        $owner=$this->sessions->resolve($sid)['user_id'];
+        return Connection::transaction($this->db->pdo,function()use($sid,$owner,$plant,$id,$files){
+            $user=$this->db->user($owner,true);$this->sessions->resolve($sid,false,true);
+            if(!$user||$user['status']!=='active')throw new HttpError(401,'unauthorized');
+            $parent=(new PlantRepository($this->db->pdo))->get($owner,$plant,true);
+            if(!$parent)throw new HttpError(404,'not_found');
+            $ticket=$this->ticket($sid,$owner,$plant,$id);
+            $this->current($parent,$ticket);
+            if(!in_array($ticket['state'],['uploaded','prepared'],true))throw new HttpError(409,'photo_ticket_state');
+            return $files->locked($owner,$plant,function()use($files,$owner,$plant,$ticket){
+                if($ticket['state']==='prepared')$this->verifyPrepared($files,$owner,$plant,$ticket);
+                else{
+                    $path=$files->path($ticket['upload_key']);
+                    if(!is_file($path)||$ticket['upload_sha256']===null||!hash_equals($ticket['upload_sha256'],hash_file('sha256',$path)))throw new HttpError(409,'photo_upload_integrity');
+                    $keys=$this->preparedKeys($owner,$plant,$ticket['id']);
+                    try{$files->versions($owner,$plant,$ticket['upload_key'],(int)$ticket['byte_size'],$keys);}
+                    catch(\Ficus\ApiError $e){throw new HttpError($e->status,'invalid_photo_upload');}
+                    $metadata=$files->metadata($owner,$plant,$keys);
+                    $this->db->execute("UPDATE photo_uploads SET state='prepared',prepared_key=?,prepared_thumb_key=?,prepared_metadata=? WHERE id=?",[$keys['photoKey'],$keys['photoThumbKey'],Validation::json($metadata),$ticket['id']]);
+                }
+                return ['data'=>['uploadId'=>$ticket['id'],'state'=>'prepared']];
+            });
+        });
+    }
+
+    /** Internal service only. Owner/session -> parent -> ticket -> filesystem lock. */
+    public function commit(string $sid,string $requestKey,string $plant,string $id,?int $revision,LocalFiles $files):array
+    {
+        Validation::id($plant);
+        // Check issuing-session binding even when DomainMutations returns a durable replay.
+        $owner=$this->sessions->resolve($sid)['user_id'];
+        $this->ticket($sid,$owner,$plant,$id,false);
+        return $this->mutations->run($sid,'photo-commit:'.$plant,$requestKey,['uploadId'=>$id],$revision,function($owner)use($sid,$plant,$id,$revision,$files){
+            $parent=(new PlantRepository($this->db->pdo))->get($owner,$plant,true);
+            if(!$parent)throw new HttpError(404,'not_found');
+            $ticket=$this->ticket($sid,$owner,$plant,$id);
+            if($revision===null||$revision!==(int)$ticket['expected_revision'])throw new HttpError(409,'revision_conflict');
+            // A completed ticket is a receipt, never an instruction to restore old references.
+            if($ticket['state']==='committed')return ['data'=>json_decode($ticket['committed_receipt'],true,16,JSON_THROW_ON_ERROR)];
+            $this->current($parent,$ticket);
+            if($ticket['state']!=='prepared')throw new HttpError(409,'photo_not_prepared');
+            return $files->locked($owner,$plant,function()use($files,$owner,$plant,$parent,$ticket){
+                $this->verifyPrepared($files,$owner,$plant,$ticket);
+                $receipt=['uploadId'=>$ticket['id'],'revision'=>(int)$parent['revision']+1,'photoGeneration'=>(int)$parent['photo_generation']+1];
+                $this->db->execute('UPDATE plants SET photo_key=?,photo_thumb_key=?,external_photo_url=NULL,revision=revision+1,photo_generation=photo_generation+1 WHERE user_id=? AND id=?',[$ticket['prepared_key'],$ticket['prepared_thumb_key'],$owner,$plant]);
+                $this->db->execute("UPDATE photo_uploads SET state='committed',committed_receipt=? WHERE id=?",[Validation::json($receipt),$ticket['id']]);
+                foreach(array_unique([$parent['photo_key'],$parent['photo_thumb_key']]) as $key){
+                    if($key===null)continue;
+                    if(!LocalFiles::owns($owner,$plant,$key))throw new HttpError(409,'photo_integrity_conflict');
+                    $this->db->execute("INSERT INTO photo_file_jobs(user_id,plant_id,storage_key,reason) VALUES (?,?,?,'superseded')",[$owner,$plant,$key]);
+                }
+                // Retain staging keys for the future cleanup worker as well.
+                $this->db->execute("INSERT INTO photo_file_jobs(user_id,plant_id,storage_key,reason) VALUES (?,?,?,'uncommitted')",[$owner,$plant,$ticket['upload_key']]);
+                return ['data'=>$receipt];
             });
         });
     }

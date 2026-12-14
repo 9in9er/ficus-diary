@@ -96,6 +96,7 @@ final class LocalFiles
                 $offset += $written;
             }
             if (!fflush($handle)) throw new \RuntimeException('File flush failed');
+            if (!fsync($handle)) throw new \RuntimeException('File sync failed');
             fclose($handle);
             $handle = null;
             if (file_exists($path) || !rename($temp, $path)) throw new \RuntimeException('Immutable publish failed');
@@ -107,10 +108,16 @@ final class LocalFiles
 
     public static function normalize(string $bytes): string
     {
+        if (strlen($bytes) > self::MAX_BYTES) throw new ApiError(400, 'Image exceeds byte limit');
         $info = @getimagesizefromstring($bytes);
         // Animation is rejected before decoding; bound decoded pixels and dimensions.
         if (!$info || ($info[2] ?? null) !== IMAGETYPE_WEBP || $info[0] < 1 || $info[1] < 1
             || max($info[0], $info[1]) > 1600 || self::animated($bytes)) throw new ApiError(400, 'Некорректное изображение WebP.');
+        // Bound simultaneous GD buffers, encoded strings and rotation/resampling scratch space.
+        $budget = $info[0] * $info[1] * 24 + 16 * 1024 * 1024;
+        $limit = ini_get('memory_limit');
+        $available = $limit === '-1' ? PHP_INT_MAX : self::memoryBytes($limit) - memory_get_usage(true);
+        if ($budget > 80 * 1024 * 1024 || $budget > $available) throw new ApiError(400, 'Image exceeds memory budget');
         $image = @imagecreatefromstring($bytes);
         if (!$image) throw new ApiError(400, 'Некорректное изображение WebP.');
         try {
@@ -188,7 +195,13 @@ final class LocalFiles
         } finally { ob_end_clean(); }
     }
 
-    public function versions(string $uid, string $plantId, string $key, int $size): array
+    private static function memoryBytes(string $limit): int
+    {
+        return (int)$limit * match (strtolower(substr($limit, -1))) { 'g' => 1073741824, 'm' => 1048576, 'k' => 1024, default => 1 };
+    }
+
+    /** Caller holds the plant lock. SQL callers supply stable keys for crash recovery. */
+    public function versions(string $uid, string $plantId, string $key, int $size, ?array $keys = null): array
     {
         if (!self::owns($uid, $plantId, $key, 'uploads')) throw new ApiError(409, 'Некорректный ключ загрузки.');
         $path = $this->path($key);
@@ -208,11 +221,34 @@ final class LocalFiles
             } finally { imagedestroy($thumb); }
         } finally { imagedestroy($image); }
         $prefix = self::prefix($uid, $plantId).'photos/';
-        $keys = ['photoKey' => $prefix.self::uuid().'.webp', 'photoThumbKey' => $prefix.self::uuid().'.webp'];
+        $keys ??= ['photoKey' => $prefix.self::uuid().'.webp', 'photoThumbKey' => $prefix.self::uuid().'.webp'];
+        foreach (['photoKey', 'photoThumbKey'] as $variant) {
+            if (!self::owns($uid, $plantId, $keys[$variant] ?? null)) throw new \RuntimeException('Unsafe prepared key');
+        }
+        if ($keys['photoKey'] === $keys['photoThumbKey']) throw new \RuntimeException('Duplicate prepared key');
         // Orphans after failures are safe and removed only by permanent deletion.
-        $this->immutableWrite($this->path($keys['photoKey'], true), $normalized);
-        $this->immutableWrite($this->path($keys['photoThumbKey'], true), $thumbnail);
+        $this->accept($keys['photoKey'], $normalized, strlen($normalized));
+        $this->accept($keys['photoThumbKey'], $thumbnail, strlen($thumbnail));
         return $keys;
+    }
+
+    /** Integrity manifest contains no paths outside the immutable storage namespace. */
+    public function metadata(string $uid, string $plantId, array $keys): array
+    {
+        $result = [];
+        foreach (['photoKey' => 1600, 'photoThumbKey' => 300] as $variant => $bound) {
+            $key = $keys[$variant] ?? null;
+            if (!self::owns($uid, $plantId, $key)) throw new \RuntimeException('Unsafe prepared key');
+            $path = $this->path($key);
+            clearstatcache(true, $path);
+            if (!is_file($path)) throw new \RuntimeException('Prepared image missing');
+            $bytes = file_get_contents($path, false, null, 0, self::MAX_BYTES + 1);
+            $info = $bytes === false ? false : @getimagesizefromstring($bytes);
+            if (!$info || strlen($bytes) > self::MAX_BYTES || $info[2] !== IMAGETYPE_WEBP
+                || min($info[0], $info[1]) < 1 || max($info[0], $info[1]) > $bound || self::animated($bytes)) throw new \RuntimeException('Prepared image invalid');
+            $result[$variant] = ['key' => $key, 'size' => strlen($bytes), 'sha256' => hash('sha256', $bytes), 'width' => $info[0], 'height' => $info[1]];
+        }
+        return $result;
     }
 
     public function deletePlant(string $uid, string $plantId): void

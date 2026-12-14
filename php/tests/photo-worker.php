@@ -1,0 +1,15 @@
+<?php
+declare(strict_types=1);
+require dirname(__DIR__).'/vendor/autoload.php';
+use Ficus\Next\{AuthConfig,AuthRepository,Config,Connection,DomainMutations,HttpError,PhotoTickets,SessionRepository};
+ini_set('display_errors','0');ini_set('log_errors','0');
+try{
+    $job=json_decode(stream_get_contents(STDIN),true,32,JSON_THROW_ON_ERROR);
+    if(PHP_SAPI!=='cli'||getenv('FICUS_SQL_TESTS')!=='isolated'||!preg_match('/^ficus_test_[a-f0-9]+$/D',$job['database']))throw new RuntimeException('Not isolated');
+    $host=getenv('FICUS_TEST_HOST')?:'127.0.0.1';if(!in_array($host,['127.0.0.1','localhost'],true))throw new RuntimeException('Not loopback');
+    $config=new Config($host,(int)(getenv('FICUS_TEST_PORT')?:3306),$job['database'],getenv('FICUS_TEST_USER')?:'root',getenv('FICUS_TEST_PASSWORD'));
+    $pdo=Connection::open($config);$db=new AuthRepository($pdo);$sessions=new SessionRepository($pdo,$config,new AuthConfig(base64_decode($job['key'],true)));
+    $tickets=new PhotoTickets($db,$sessions,new DomainMutations($db,$sessions),str_repeat('x',32),'https://localhost');$files=new \Ficus\LocalFiles($job['root']);
+    $result=$job['action']==='prepare'?$tickets->prepare($job['sid'],$job['plant'],$job['uploadId'],$files):$tickets->commit($job['sid'],$job['requestKey'],$job['plant'],$job['uploadId'],$job['revision'],$files);
+    echo json_encode(['status'=>$result['status']??200,'data'=>$result['data']],JSON_THROW_ON_ERROR);
+}catch(Throwable $e){echo json_encode(['status'=>$e instanceof HttpError?$e->status:503]);}

@@ -1,4 +1,4 @@
-# SQL photo domain: ticket foundation checkpoint
+# SQL photo domain: existing-plant prepare and commit
 
 This is an incomplete stage 6A checkpoint. No SQL photo HTTP routes are registered.
 Production continues using the existing Firebase photo API. React is unchanged.
@@ -36,10 +36,46 @@ Schema 7 adds `plants.photo_generation`, `photo_uploads` with composite parent F
 `photo_file_jobs` retaining immutable keys for later lifecycle work. Migrations 001–006
 are unchanged. Jobs have no worker and no physical deletion is enabled.
 
+## Existing-plant upload service
+
+`upload(sid, capability, bytes, files)` validates the issuing session, live ticket,
+owner, revision/generation and exact byte size before accepting private staging bytes.
+It stores the input SHA-256 with the uploaded state. The body limit is 5 MiB and the
+existing WebP decoder remains bounded to 1600 pixels per side. Its memory estimate
+must fit both an 80 MiB processing budget and the remaining PHP memory limit.
+
+`prepare(sid, plantId, uploadId, files)` checks the staging hash and reuses `LocalFiles`
+normalization/orientation and thumbnail encoding. Original WebP uses quality 80;
+thumbnail WebP uses quality 75 and at most 300 pixels per side, without upscaling.
+Metadata is stripped. Stable ticket-derived keys preserve the existing key format
+and let a retry reuse partial immutable output after a process interruption or SQL
+rollback. Prepared state stores both keys and a manifest of sizes, dimensions and
+SHA-256 hashes. It publishes no plant references. Prepared replay verifies the files.
+Individual files are flushed and synced before rename; this is process crash recovery,
+not a claim of atomic SQL/filesystem durability across hardware or filesystem failure.
+
+`commit(sid, requestKey, plantId, uploadId, expectedRevision, files)` reuses
+`DomainMutations` owner/session fencing and durable receipts. The lock order is owner,
+session, parent, ticket, then the per-plant filesystem lock. It checks ticket binding,
+state, expiry, revision/generation and both files against the durable manifest. In one
+SQL transaction it publishes both references, increments revision and generation,
+marks the ticket committed, records a minimal receipt, registers superseded keys and
+retains the staging key in file jobs. SQL failure preserves the previous references.
+No physical file cleanup occurs. Completed ticket replay returns its original receipt,
+even under a new request key or after a later replacement, without restoring old refs.
+Current session/account and issuing-session checks still apply to every replay.
+
+Migration 009 adds the input checksum, prepared manifest and committed receipt to
+`photo_uploads`. Migrations 001–008 are unchanged. Apply only through the versioned
+migration runner. The runtime compatibility check now expects schema 9.
+
+Run the isolated, synthetic SQL photo suite with `php php/tests/sql-photo.php` using
+the same loopback-only test environment as `sql-integration.php`. It reuses ticket/PUT
+fixtures and tests file/SQL failures, concurrent tickets and process interruption.
+
 ## Remaining before stage 6A completion
 
-Implement the complete upload/prepare/commit transaction boundary and crash recovery,
-unpublished draft creation, external HTTPS photo links, logical detach, owner-scoped
+Implement unpublished draft creation, external HTTPS photo links, logical detach, owner-scoped
 batch read links and current-reference/generation checks. Wire SQL session/CSRF/Origin
 middleware and the capability file handler only after these flows have integration tests.
 Finalize OpenAPI then; this checkpoint is not a public HTTP contract.
