@@ -1,0 +1,65 @@
+import { ApiError, SessionData, SqlAuthApi, SqlUser } from './client';
+export interface AuthState { status: 'checking' | 'authenticated' | 'anonymous' | 'error'; user: SqlUser | null; error: ApiError | null; }
+/** Context owns no bearer/CSRF. This coordinator suppresses late account responses. */
+export class SqlSession {
+  private epoch = 0; private disposed = false; private busy = false; private pendingLogout = false;
+  private listeners = new Set<(s: AuthState) => void>();
+  private state: AuthState = { status: 'checking', user: null, error: null };
+  private refreshAfterBusy = false;
+  private finish(): void { this.busy = false; if (this.refreshAfterBusy && !this.disposed) { this.refreshAfterBusy = false; void this.check(); } }
+  constructor(public readonly api: SqlAuthApi, private broadcast: (type: 'logout' | 'changed') => void = () => {}) {
+    api.client.onUnauthorized = () => { this.broadcast('logout'); this.externalChange(); };
+  }
+  subscribe(fn: (s: AuthState) => void): () => void { this.listeners.add(fn); fn(this.state); return () => this.listeners.delete(fn); }
+  private publish(state: AuthState): void { if (!this.disposed) { this.state = state; this.listeners.forEach(fn => fn(state)); } }
+  private install(data: SessionData): void {
+    this.api.client.setCsrf(data.csrfToken);
+    const value = data.user;
+    const user = value === null ? null : { id: value.id, email: value.email, emailVerified: value.emailVerified, role: value.role, status: value.status, revision: value.revision };
+    if (user && (typeof user.id !== 'string' || typeof user.email !== 'string' || typeof user.emailVerified !== 'boolean' || !['member', 'admin'].includes(user.role) || !Number.isSafeInteger(user.revision) || user.revision < 1 || user.status !== 'active')) throw new ApiError(0, 'invalid_response');
+    this.publish({ status: user ? 'authenticated' : 'anonymous', user, error: null });
+  }
+  async check(): Promise<void> {
+    if (this.disposed || this.busy) return;
+    const epoch = ++this.epoch; this.api.client.invalidate(); this.publish({ status: 'checking', user: null, error: null });
+    try {
+      let data: SessionData;
+      try { data = await this.api.session(); }
+      catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 401) throw error;
+        if (epoch !== this.epoch || this.disposed) return;
+        // Server contract: only this Origin-checked expired logout may clear an
+        // invalid cookie. A changed active cookie rejects missing CSRF with403.
+        await this.api.logout(); data = await this.api.session();
+      }
+      if (epoch === this.epoch && !this.disposed) this.install(data);
+    } catch (error) { if (epoch === this.epoch && !this.disposed) this.publish({ status: 'error', user: null, error: error as ApiError }); }
+  }
+  async login(email: string, password: string): Promise<void> {
+    if (this.busy) throw new ApiError(0, 'auth_busy');
+    this.busy = true; const epoch = ++this.epoch;
+    try { const data = await this.api.login(email, password); if (epoch !== this.epoch || this.disposed) throw new ApiError(0, 'stale_response'); this.api.client.invalidate(); this.install(data); this.broadcast('changed'); }
+    finally { this.finish(); }
+  }
+  async logout(): Promise<void> {
+    if (this.busy) throw new ApiError(0, 'auth_busy');
+    this.busy = true; this.pendingLogout = true; const epoch = ++this.epoch; this.api.client.invalidate(); this.publish({ status: 'checking', user: null, error: null });
+    try {
+      try { const data = await this.api.session(); if (epoch !== this.epoch || this.disposed) return; this.api.client.setCsrf(data.csrfToken); } catch (e) { if (!(e instanceof ApiError) || e.status !== 401) throw e; }
+      if (epoch !== this.epoch || this.disposed) return;
+      await this.api.logout(); if (epoch !== this.epoch || this.disposed) return;
+      this.api.client.invalidate(); this.pendingLogout = false; this.broadcast('logout');
+      const data = await this.api.session(); if (epoch === this.epoch && !this.disposed) this.install(data);
+    } catch (error) { if (epoch === this.epoch && !this.disposed) this.publish({ status: 'error', user: null, error: error as ApiError }); }
+    finally { this.finish(); }
+  }
+  retry(): Promise<void> { return this.pendingLogout ? this.logout() : this.check(); }
+  externalChange(): void { ++this.epoch; this.api.client.invalidate(); this.publish({ status: 'checking', user: null, error: null }); if (this.busy) this.refreshAfterBusy = true; else void this.check(); }
+  async reauth(password: string): Promise<void> {
+    if (this.busy) throw new ApiError(0, 'auth_busy');
+    this.busy = true; const epoch = ++this.epoch;
+    try { const data = await this.api.reauth(password); if (epoch !== this.epoch || this.disposed) throw new ApiError(0, 'stale_response'); this.api.client.invalidate(); this.api.client.setCsrf(data.csrfToken); this.broadcast('changed'); }
+    finally { this.finish(); }
+  }
+  dispose(): void { this.disposed = true; ++this.epoch; this.api.client.invalidate(); this.api.client.onUnauthorized = null; this.listeners.clear(); }
+}

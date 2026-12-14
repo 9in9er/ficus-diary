@@ -1,8 +1,9 @@
 // CRA loads this file only in its Node development server, never in the browser.
 const express = require('express');
-const photos = require('../server/photos.cjs');
 
 module.exports = function setupProxy(app) {
+  if (process.env.REACT_APP_BACKEND === 'sql-local') return; // HTTPS gateway owns /api/v1.
+  const photos = require('../server/photos.cjs');
   app.all('/api/photos',
     express.text({ type: 'application/json', limit: '32kb' }),
     photos.createHandler(),

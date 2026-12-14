@@ -1,0 +1,33 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { AuthContext } from '../contexts/AuthContext';
+import AuthGuard from '../components/AuthGuard';
+import { SqlAuthScreen, errorText } from './SqlApp';
+import { captureAction, takeAction } from './action';
+jest.mock('../firebase', () => { throw Error('SQL must not initialize Firebase'); });
+jest.mock('firebase/auth', () => { throw Error('SQL must not load Firebase auth'); });
+jest.mock('../components/YandexMetrika', () => { throw Error('SQL must not initialize analytics'); });
+const token = 'c'.repeat(64);
+function setup(action, overrides = {}) {
+  const auth = { user: null, authLoading: false, authError: null, retrySession: jest.fn(), login: jest.fn().mockResolvedValue({}), authAction: jest.fn().mockResolvedValue({}), ...overrides };
+  render(<MemoryRouter><AuthContext.Provider value={auth}><SqlAuthScreen initialAction={action} /></AuthContext.Provider></MemoryRouter>); return auth;
+}
+test('default form has closed registration, no public registration button or Firebase imports', () => { setup(); expect(screen.getByText('Регистрация доступна только по приглашению.')).toBeInTheDocument(); expect(screen.queryByRole('button', { name: /регистрац/i })).toBeNull(); });
+test('login submits once and clears password', async () => { const auth = setup(); fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'local@example.invalid' } }); fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'ephemeral synthetic phrase' } }); const button = screen.getByRole('button', { name: 'Войти' }); fireEvent.click(button); fireEvent.click(button); await waitFor(() => expect(auth.login).toHaveBeenCalledTimes(1)); await waitFor(() => expect(screen.getByLabelText('Пароль')).toHaveValue('')); });
+test('blocked/invalid password presents generic server contract message', async () => { setup(null, { login: jest.fn().mockRejectedValue({ code: 'invalid_credentials', status: 401 }) }); fireEvent.submit(screen.getByRole('button', { name: 'Войти' }).closest('form')); expect(await screen.findByRole('alert')).toHaveTextContent('Проверьте данные и доступность аккаунта'); });
+test.each([
+  ['invitation', 'register', { invitationToken: token, email: '', password: '' }],
+  ['verify_email', 'email/verify', { token }],
+  ['reset_password', 'password/reset', { token, newPassword: '' }],
+  ['email_change', 'email-change/confirm', { token }],
+  ['activation_email', 'activation/finish', { grant: '', emailToken: token, newPassword: '' }],
+])('%s fragment invokes existing endpoint with proof in body only', async (purpose, route, body) => { const auth = setup({ purpose, token }); fireEvent.submit(screen.getByRole('button', { name: 'Продолжить' }).closest('form')); await waitFor(() => expect(auth.authAction).toHaveBeenCalledWith(route, body)); expect(await screen.findByRole('status')).toBeInTheDocument(); expect(window.location.href).not.toContain(token); });
+test('forgot password keeps generic accepted message', async () => { const auth = setup(); fireEvent.click(screen.getByRole('button', { name: 'Забыли пароль?' })); fireEvent.submit(screen.getByRole('button', { name: 'Продолжить' }).closest('form')); await waitFor(() => expect(auth.authAction).toHaveBeenCalledWith('password/forgot', { email: '' })); expect(await screen.findByRole('status')).toHaveTextContent('Если данные подходят'); });
+test('activation start uses owner grant and email', async () => { const auth = setup(); fireEvent.click(screen.getByRole('button', { name: 'Активация' })); fireEvent.submit(screen.getByRole('button', { name: 'Продолжить' }).closest('form')); await waitFor(() => expect(auth.authAction).toHaveBeenCalledWith('activation/start', { email: '', grant: '' })); });
+test('expired/used action link explains generic rejection', async () => { setup({ purpose: 'reset_password', token }, { authAction: jest.fn().mockRejectedValue({ status: 422, code: 'invalid_token' }) }); fireEvent.submit(screen.getByRole('button', { name: 'Продолжить' }).closest('form')); expect(await screen.findByRole('alert')).toHaveTextContent('Ссылка недействительна, использована'); });
+test('bootstrap error offers retry and does not display login form', () => { const auth = setup(null, { authError: new Error('network') }); expect(screen.queryByLabelText('Пароль')).toBeNull(); fireEvent.click(screen.getByRole('button', { name: 'Повторить проверку' })); expect(auth.retrySession).toHaveBeenCalledTimes(1); });
+test('guard never exposes protected account on network failure', () => { const retrySession = jest.fn(); render(<AuthContext.Provider value={{ user: null, authError: {}, retrySession }}><AuthGuard>private</AuthGuard></AuthContext.Provider>); expect(screen.queryByText('private')).toBeNull(); fireEvent.click(screen.getByRole('button')); expect(retrySession).toHaveBeenCalled(); });
+test('guard permits authenticated and waits while checking', () => { const view = render(<AuthContext.Provider value={{ user: null, authLoading: true }}><AuthGuard>private</AuthGuard></AuthContext.Provider>); expect(screen.queryByText('private')).toBeNull(); view.rerender(<AuthContext.Provider value={{ user: { id: 'local' }, authLoading: false }}><AuthGuard>private</AuthGuard></AuthContext.Provider>); expect(screen.getByText('private')).toBeInTheDocument(); });
+test('early fragment extraction is single-read and removes global vault', () => { const replaceState = jest.fn(); const surface = { location: { pathname: '/auth/action', search: '', hash: '' }, __ficusActionFragment: `#purpose=reset_password&token=${token}`, history: { replaceState } }; captureAction(surface); expect(replaceState).toHaveBeenCalledWith(null, '', '/auth/action'); expect(surface.__ficusActionFragment).toBeUndefined(); expect(takeAction()).toEqual({ purpose: 'reset_password', token }); expect(takeAction()).toBeNull(); });
+test('malformed fragments are scrubbed and rejected', () => { const surface = { location: { pathname: '/auth/action', search: '', hash: '#purpose=unknown&token=secret' }, history: { replaceState: jest.fn() } }; captureAction(surface); expect(takeAction()).toEqual({ purpose: 'invalid' }); expect(surface.history.replaceState).toHaveBeenCalled(); });
+test.each([403, 409, 422, 429, 503])('safe UI explains %s without reflecting private server messages', status => { expect(errorText({ status, message: token, retryAfter: 3 })).not.toContain(token); expect(errorText({ status, retryAfter: 3 }).length).toBeGreaterThan(10); });

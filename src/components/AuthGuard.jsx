@@ -4,7 +4,9 @@ import { Navigate } from 'react-router-dom';
 import leafPreloader from '../i/leaf.svg';
 
 function AuthGuard({ children }) {
-    const { user, authLoading } = useAuth();
+    const { user, authLoading, authError, retrySession } = useAuth();
+
+    if (authError) return <div role='alert'>Не удалось проверить сессию. <button onClick={retrySession}>Повторить проверку</button></div>;
 
     if (authLoading) {
         return (

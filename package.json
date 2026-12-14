@@ -40,7 +40,10 @@
     "backup:firestore": "node --env-file-if-exists=.env.local scripts/backup-firestore.cjs",
     "verify:firestore-backup": "node scripts/verify-firestore-backup.cjs",
     "lint": "eslint src --ext .js,.jsx,.ts",
-    "eject": "react-scripts eject"
+    "eject": "react-scripts eject",
+    "start:sql-local": "node scripts/sql-local.cjs start",
+    "build:sql-local": "node scripts/sql-local.cjs build",
+    "serve:sql-local": "node scripts/sql-gateway.cjs"
   },
   "eslintConfig": {
     "extends": [

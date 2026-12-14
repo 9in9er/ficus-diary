@@ -17,5 +17,5 @@
     "jsx": "react-jsx",
     "types": []
   },
-  "include": ["src/utils/smartWatering.ts"]
+  "include": ["src/utils/smartWatering.ts", "src/api/**/*.ts"]
 }

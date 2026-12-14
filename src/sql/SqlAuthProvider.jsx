@@ -1,0 +1,27 @@
+import { useEffect, useRef, useState } from 'react';
+import { AuthContext } from '../contexts/AuthContext';
+import { SqlApiClient, SqlAuthApi } from '../api/client';
+import { SqlSession } from '../api/session';
+
+export default function SqlAuthProvider({ children }) {
+  const [state, setState] = useState({ status: 'checking', user: null, error: null });
+  const ref = useRef(null);
+  useEffect(() => {
+    let channel;
+    try { channel = new BroadcastChannel('ficus-sql-session'); } catch { /* focus check below */ }
+    const session = new SqlSession(new SqlAuthApi(new SqlApiClient()), type => channel?.postMessage({ type }));
+    ref.current = session;
+    const unsubscribe = session.subscribe(setState);
+    if (channel) channel.onmessage = event => { if (['logout', 'changed'].includes(event.data?.type)) session.externalChange(); };
+    const focus = () => session.externalChange();
+    window.addEventListener('focus', focus);
+    void session.check();
+    return () => { unsubscribe(); session.dispose(); channel?.close(); window.removeEventListener('focus', focus); ref.current = null; };
+  }, []);
+  const value = { user: state.user, authLoading: state.status === 'checking', authError: state.error,
+    retrySession: () => ref.current?.retry(), login: (email, password) => ref.current.login(email, password),
+    logout: () => ref.current.logout(), reauth: password => ref.current.reauth(password),
+    authAction: (route, body) => ref.current.api.post(route, body),
+  };
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
