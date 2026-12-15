@@ -29,7 +29,7 @@ import { isSold, purchasePriceText, formatMoney, priceDifference, formatDifferen
 import { exactMoney, decimalDifference } from '../utils/decimalMoney';
 const PlantCareStatistics = process.env.REACT_APP_BACKEND === 'sql-local' ? () => null : require('./CareStatistics').default;
 
-function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash = false, isPending, runAction: executeAction, onSale, wateringForecast, sqlMode = false, notesPanel, timezone }) {
+function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash = false, isPending, runAction: executeAction, onSale, wateringForecast, sqlMode = false, notesPanel, timezone, onStatistics, onArchive }) {
   const {
     handleWaterPlant, handleFertilizePlant, deleteWateringEntry, deleteFertilizingEntry,
     handleDeletePlant, toggleNeedReplant, togglePinPlant, toggleHidePlant,
@@ -173,7 +173,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
 
                   {!sold && <><PlantCareHistory
                     plantId={plant.id}
-                    log={wateringLog} timezone={timezone}
+                    log={wateringLog} timezone={timezone} onArchive={onArchive ? () => onArchive(plant) : undefined}
                     forecast={forecast}
                     forecastVariant='card'
                     soilCheckLog={plant.soilCheckLog}
@@ -200,7 +200,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                   />
                   <PlantCareHistory
                     plantId={plant.id}
-                    log={fertilizingLog} timezone={timezone}
+                    log={fertilizingLog} timezone={timezone} onArchive={onArchive ? () => onArchive(plant) : undefined}
                     title='Удобрение'
                     historyTitle='История удобрения'
                     emptyMessage='Ещё не удобряли'
@@ -308,7 +308,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                 <div className='btnsWrap cardBtns'>
                   {isDotsMenuOpen && (
                     <>
-                      <button className='btn' disabled={isPending || sqlMode} title={sqlMode ? 'Будет доступно на следующем этапе' : undefined} onClick={() => { setIsDotsMenuOpen(false); setStatisticsOpen(true); }}>Статистика ухода</button>
+                      <button className='btn' disabled={isPending} onClick={() => { setIsDotsMenuOpen(false); if (onStatistics) onStatistics(plant); else setStatisticsOpen(true); }}>Статистика ухода</button>
                       <button
                         className='btn btnEdit'
                         aria-label={sold ? 'Редактировать' : undefined}

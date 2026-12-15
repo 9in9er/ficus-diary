@@ -64,7 +64,7 @@ function pluralizeDays(value) {
 export default function PlantCareHistory({
   plantId, log, title, historyTitle, emptyMessage, icon, iconAlt,
   actionClassName, actionLabel, listClassName, isTrash, isPending, onAction, onDelete, forecast,
-  soilCheckLog, onDeleteSoilCheck, onCheck, onPostpone, forecastVariant, timezone,
+  soilCheckLog, onDeleteSoilCheck, onCheck, onPostpone, forecastVariant, timezone, onArchive,
 }) {
   const popupId = useId();
   const anchorRef = useRef(null);
@@ -192,6 +192,7 @@ export default function PlantCareHistory({
           <small>По последним {rows.length} записям</small>
         </div>
       )}
+      {onArchive && <button className='btn' type='button' onClick={() => { close(); onArchive(); }}>Полная история ухода</button>}
     </div>,
     document.body
   );

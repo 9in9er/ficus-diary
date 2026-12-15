@@ -58,5 +58,13 @@ try{
     check(!Ficus\Next\DomainConfig::environment()->permanentDelete,'permanent delete gate stays off');
     if(getenv('FICUS_SQL_LIFECYCLE_TESTS')==='isolated')require __DIR__.'/plant-lifecycle-scenarios.php';
     if(getenv('FICUS_SQL_CARE_TESTS')==='isolated')require __DIR__.'/care-frontend-scenarios.php';
+    if(getenv('FICUS_SQL_ANALYTICS_TESTS')==='isolated'){
+        $second=Connection::open($config);
+        function rejects(callable $work,string $label,int $status):void {
+            try{$work();}catch(\Ficus\Next\HttpError $e){check($e->status===$status,$label);return;}
+            throw new RuntimeException($label);
+        }
+        require __DIR__.'/care-statistics.php';
+    }
     echo "PASS $count focused collection/domain assertions; HTTPS adapter separately covered by frontend smoke\n";
 }finally{$pdo=null;$admin->exec("DROP DATABASE `$database`");}

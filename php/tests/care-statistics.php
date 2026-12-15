@@ -54,6 +54,14 @@ $all=$stats->get($owner,['plantId'=>$target,'state'=>'all','period'=>'all']);$co
 check(closeStats($all['average'],$compressed['average'])&&closeStats($all['median'],$compressed['median'])&&$all['counts']===$compressed['counts'],'bounded chart compression preserves full weighted mean median and counts');
 $sqlBudget=new \Ficus\Next\StatisticsRead($db,5);rejects(fn()=>$sqlBudget->snapshot(fn()=>$sqlBudget->select('','SLEEP(0.02)')),'SQL execution deadline returns safe budget error',503);
 $first=$history->page($owner,['plantId'=>$target,'limit'=>'2']);
+$archiveRow=$first['items'][0];
+check($archiveRow['plantName']==='Synthetic statistics'&&$archiveRow['plantRevision']===1&&$archiveRow['canDelete']===false&&$first['historyIncomplete']===1,'archive exposes parent identity and revision and marks uninitialized history');
+$db->execute('UPDATE plants SET care_history_version=1 WHERE user_id=? AND id=?',[$owner,$target]);
+$activeArchive=$history->page($owner,['plantId'=>$target,'type'=>'watering','limit'=>'1']);
+check($activeArchive['items'][0]['canDelete']&&$activeArchive['historyIncomplete']===0,'initialized active watering archive supplies deletion metadata');
+$db->execute('UPDATE plants SET sold_at=? WHERE user_id=? AND id=?',['2026-12-01',$owner,$target]);
+check($history->page($owner,['plantId'=>$target,'type'=>'watering','limit'=>'1'])['items'][0]['canDelete']===false,'sold archive remains readable without deletion action');
+$db->execute('UPDATE plants SET sold_at=NULL WHERE user_id=? AND id=?',[$owner,$target]);
 (new \Ficus\Next\EventRepository($pdo))->create($owner,$target,'concurrent_history','watering','2026-12-14');
 $next=$history->page($owner,['plantId'=>$target,'limit'=>'100','cursor'=>$first['cursor']]);check(!in_array('concurrent_history',array_column($next['items'],'id'),true),'keyset continuation does not include insert ahead of cursor');
 (new \Ficus\Next\UserRepository($pdo))->create('money_owner','money@example.invalid');foreach(['0.10','0.20']as $i=>$amount){$repo->create('money_owner','cents_'.$i,'Synthetic cents','0','2026-01-01');$db->execute("UPDATE plants SET sold_at='2026-12-01',sale_price=? WHERE id=?",[$amount,'cents_'.$i]);}

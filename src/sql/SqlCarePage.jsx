@@ -8,6 +8,7 @@ import { CHECK_DELAYS } from '../utils/soilChecks';
 import { pluralizeDays } from '../utils/smartWatering';
 import { displayForecast, operativeDelete, useAccountDay } from './carePresentation';
 import { plantError, useSqlPlants } from './SqlPlantsPage';
+import { SqlHistory, SqlPlantAnalyticsDialog, SqlStatistics } from './SqlAnalytics';
 import '../styles/PlantsToolbar.scss';
 import '../styles/PlantCard.scss';
 import '../styles/CarePage.scss';
@@ -47,8 +48,10 @@ function BulkProgress({ care, bulk, actionBusy }) {
 }
 
 export default function SqlCarePage() {
-  const { store, care, state: plantState } = useSqlPlants();
+  const { store, care, analytics, state: plantState } = useSqlPlants();
   const [state, setState] = useState(null);
+  const [tab, setTab] = useState('tasks');
+  const [statisticsPlant, setStatisticsPlant] = useState(null);
   const [search, setSearch] = useState(care.query.search);
   const [selected, setSelected] = useState(new Set());
   const [dialog, setDialog] = useState(null);
@@ -61,10 +64,10 @@ export default function SqlCarePage() {
   useEffect(() => {
     store.pauseCollection();
     const unsubscribe = care.subscribe(setState);
-    care.enter();
+    if (tab === 'tasks') care.enter();
     return () => { unsubscribe(); care.leave(); };
-  }, [store, care]);
-  const dayRefresh = useCallback(() => { void care.load(); }, [care]);
+  }, [store, care, tab]);
+  const dayRefresh = useCallback(() => { analytics.invalidate({ kind: 'care' }); void care.load(); }, [analytics, care]);
   useAccountDay(plantState.settings ? null : state?.page?.timezone, dayRefresh);
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -140,9 +143,13 @@ export default function SqlCarePage() {
       timeZone: page.timezone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
     })}</time>}</div>
     <div className='careTabs' role='group' aria-label='Раздел ухода'>
-      <button className='btn' aria-pressed='true'>Задачи</button>
-      <button className='btn' disabled>Статистика</button>
+      <button className='btn' aria-pressed={tab === 'tasks'} onClick={() => setTab('tasks')}>Задачи</button>
+      <button className='btn' aria-pressed={tab === 'statistics'} disabled={busy} onClick={() => setTab('statistics')}>Статистика</button>
+      <button className='btn' aria-pressed={tab === 'history'} disabled={busy} onClick={() => setTab('history')}>История</button>
     </div>
+    {tab === 'statistics' && <SqlStatistics analytics={analytics} />}
+    {tab === 'history' && <SqlHistory analytics={analytics} store={store} care={care} timezone={page?.timezone || plantState.settings?.timezone} />}
+    {tab === 'tasks' && <>
     {page && <div className='careStats' role='group' aria-label='Быстрые фильтры'>{filters.map(([key, label, mode]) =>
       <button key={key} className='btn careStat' aria-pressed={care.query.filter === key} disabled={busy}
         onClick={() => changeQuery({ mode, filter: care.query.filter === key ? '' : key })}>
@@ -171,7 +178,7 @@ export default function SqlCarePage() {
       return rows.length > 0 && <section key={key} className='careGroup' aria-label={title}>
         <h3>{title} <span>{page.groups[key]}</span></h3>
         <div className='careGrid' role='list'>{rows.map(plant => <CareRow key={plant.id}
-          row={{ plant, forecast: displayForecast(plant) }} sqlMode timezone={page.timezone}
+          row={{ plant, forecast: displayForecast(plant) }} sqlMode timezone={page.timezone} onStatistics={plant => setStatisticsPlant({ plant, tab: 'statistics' })} onArchive={plant => setStatisticsPlant({ plant, tab: 'history' })}
           selected={selected.has(plant.id)} onSelect={() => toggle(plant.id)}
           busy={busy || state.loading} run={run} actions={actionsFor(plant)}
           onDialog={(target, kind) => setDialog({ plant: target, kind })} />)}</div>
@@ -189,6 +196,7 @@ export default function SqlCarePage() {
         onClick={() => { setDays(1); setConfirmation({ kind: 'postpone', tasks: selectedTasks, postponeCount }); }}>Отложить выбранные ({postponeCount})</button>
       <button className='btn' disabled={busy} onClick={() => setSelected(new Set())}>Снять выбор</button>
     </div>}
+    {statisticsPlant && <SqlPlantAnalyticsDialog plant={statisticsPlant.plant} initialTab={statisticsPlant.tab} analytics={analytics} store={store} care={care} timezone={page?.timezone} onClose={() => setStatisticsPlant(null)} />}
     {dialog && <SoilCheckDialog plant={dialog.plant} postpone={dialog.kind === 'postpone'} sqlMode
       isPending={busy} onClose={() => setDialog(null)}
       onSave={(action, revision) => run(dialog.plant, () => record(dialog.plant, action, revision))} />}
@@ -206,5 +214,6 @@ export default function SqlCarePage() {
         </button>
       </div>
     </ModalDialog>}
+    </>}
   </main><Footer /></>;
 }

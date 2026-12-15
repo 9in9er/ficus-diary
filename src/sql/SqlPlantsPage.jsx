@@ -16,7 +16,9 @@ import WishlistCard from '../components/WishlistCard';
 import WishlistForm from '../components/WishlistForm';
 import PlantSaleDialog from '../components/PlantSaleDialog';
 import SalesSummary from '../components/SalesSummary';
+import { DateRange, PeriodSelect, SqlPlantAnalyticsDialog, analyticsError } from './SqlAnalytics';
 import { PhotoApi } from '../api/photos';
+import { AnalyticsApi, AnalyticsStore } from '../api/analytics';
 import { SqlPhotos } from '../api/photoOperations';
 import { SqlPhotoContext } from './SqlPlantPhoto';
 import usePlantDraft from '../hooks/usePlantDraft';
@@ -32,21 +34,24 @@ function Provider({ children, client, identity, initialView = 'collection', init
   const [store] = useState(() => new PlantStore(new PlantApi(client), initialView, !initialCare));
   const [photos] = useState(() => new SqlPhotos(new PhotoApi(client, store.api), store, identity.id));
   const [startOnMount] = useState(!initialCare);
-  const [care] = useState(() => new CareStore(new CareApi(client), () => store.reconcileCare()));
+  const [care] = useState(() => new CareStore(new CareApi(client), ids => store.reconcileCare(ids)));
+  const [analytics] = useState(() => new AnalyticsStore(new AnalyticsApi(client, store.api)));
   const [state, setState] = useState(null);
   const [noteTexts, setNoteTexts] = useState({});
   const [accountGeneration, setAccountGeneration] = useState(0);
   const previous = useRef(identity);
   useEffect(() => {
     const unsubscribe = store.subscribe(setState);
+    const unsubscribeChanges = store.onChange(change => analytics.invalidate(change));
     if (startOnMount) void store.start();
-    return () => { unsubscribe(); photos.dispose(); care.dispose(); store.dispose(); };
-  }, [store, photos, care, startOnMount]);
+    return () => { unsubscribe(); unsubscribeChanges(); analytics.dispose(); photos.dispose(); care.dispose(); store.dispose(); };
+  }, [store, photos, care, analytics, startOnMount]);
   useEffect(() => client.registerCache(() => { setNoteTexts({}); setAccountGeneration(value => value + 1); }), [client]);
   const refresh = useCallback(() => { if (care.active) void care.load(); else void store.refresh(); }, [care, store]);
   useEffect(() => { if (previous.current !== identity) { previous.current = identity; refresh(); } }, [identity, refresh]);
-  useAccountDay(state?.settings?.timezone, refresh);
-  return <Context.Provider value={{ store, state, care, photos, noteTexts, setNoteTexts }}><SqlPhotoContext.Provider key={accountGeneration} value={photos.links}>{state ? children : <p>Загружаем коллекцию…</p>}</SqlPhotoContext.Provider></Context.Provider>;
+  const refreshDay = useCallback(() => { analytics.invalidate({ kind: 'care' }); refresh(); }, [analytics, refresh]);
+  useAccountDay(state?.settings?.timezone, refreshDay);
+  return <Context.Provider value={{ store, state, care, photos, analytics, noteTexts, setNoteTexts }}><SqlPhotoContext.Provider key={accountGeneration} value={photos.links}>{state ? children : <p>Загружаем коллекцию…</p>}</SqlPhotoContext.Provider></Context.Provider>;
 }
 export function SqlPlantDomain({ children }) {
   const { apiClient, user } = useAuth();
@@ -133,7 +138,7 @@ function Notes({ plant, readOnly = false }) {
   </div>;
 }
 function Collection({ isWishlist = false }) {
-  const { store, state, photos } = useSqlPlants(), add = useForm(isWishlist), editor = useForm(isWishlist); const layout = usePlantGridLayout();
+  const { store, state, photos, care, analytics } = useSqlPlants(), add = useForm(isWishlist), editor = useForm(isWishlist); const layout = usePlantGridLayout();
   const [showArchive, setShowArchive] = useState(false), [archiveTab, setArchiveTab] = useState('sold'), [wishTrash, setWishTrash] = useState(false), [sellingPlant, setSellingPlant] = useState(null), [feedback, setFeedback] = useState('');
   const view = isWishlist ? wishTrash ? 'wishlistTrash' : 'wishlist' : showArchive ? archiveTab === 'sold' ? 'sold' : 'trash' : 'collection';
   const showTrash = view === 'trash' || view === 'wishlistTrash', showSold = view === 'sold', query = store.queryFor(view), currentView = state.view === view;
@@ -145,6 +150,9 @@ function Collection({ isWishlist = false }) {
   // Settings may arrive during the first list request; they do not switch sections.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, store]);
+  const [statisticsPlant, setStatisticsPlant] = useState(null);
+  const [salesPeriod, setSalesPeriod] = useState(() => store.summaryDateFilter.period || (store.summaryDateFilter.from ? 'custom' : 'all'));
+  const [salesRange, setSalesRange] = useState(() => store.summaryDateFilter.from ? store.summaryDateFilter : null);
   const [search, setSearch] = useState(''), [addOpen, setAddOpen] = useState(false), [error, setError] = useState(''), [pending, setPending] = useState(new Set());
   const [conflict, setConflict] = useState(null); const busy = useRef(new Set()), draftId = useRef(idempotencyKey()), queryPatch = useRef(null);
   const createPhotoSlot = 'create-photo:' + (isWishlist ? 'wishlist' : 'collection');
@@ -218,7 +226,20 @@ function Collection({ isWishlist = false }) {
     showTrash={showTrash} setShowTrash={value => { if (isWishlist) setWishTrash(value); }}
     gridColumns={compact && layout.compactColumns ? 8 : visible} regularColumns={layout.regularColumns} compactColumns={layout.compactColumns} setGridColumns={value => preference(isWishlist ? { wishlistGridColumns: value } : { plantsGridColumns: value })} mobileCompact={!isWishlist && (prefs.plantsMobileCompact || false)} setMobileCompact={value => preference({ plantsMobileCompact: value })} />
     {!isWishlist && showArchive && <div className='archiveTabs' role='group' aria-label='Разделы архива'><button className='btn filterChip' aria-pressed={archiveTab === 'sold'} onClick={() => setArchiveTab('sold')}>Проданные</button><button className='btn filterChip' aria-pressed={archiveTab === 'trash'} onClick={() => setArchiveTab('trash')}>Корзина</button></div>}
-    {showSold && <SalesSummary sqlMode serverSummary={state.summary} loading={state.summaryLoading} error={state.summaryError ? plantError(state.summaryError) : ''} onRetry={() => { void store.loadSummary(); }} />}
+    {showSold && <>
+      <div className='careAnalyticsFilters'>
+        <PeriodSelect label='Период финансов' value={salesPeriod} options={['7', '30', '90', '365', 'all']} custom
+          onChange={value => {
+            setSalesPeriod(value);
+            if (value !== 'custom') { setSalesRange(null); void store.setSummaryFilter(value === 'all' ? {} : { period: value }); }
+          }} />
+        {salesPeriod === 'custom' && <DateRange initial={salesRange} onApply={range => { setSalesRange(range); void store.setSummaryFilter(range); }} />}
+      </div>
+      {(salesPeriod !== 'custom' || salesRange) && <SalesSummary sqlMode serverSummary={state.summary} loading={state.summaryLoading}
+        error={state.summaryError ? analyticsError(state.summaryError) : ''} onRetry={() => { void store.loadSummary(); }} />}
+    </>}
+    {statisticsPlant && <SqlPlantAnalyticsDialog plant={store.entity(statisticsPlant.plant.id) || statisticsPlant.plant} initialTab={statisticsPlant.tab}
+      analytics={analytics} store={store} care={care} timezone={state.settings?.timezone} onClose={() => setStatisticsPlant(null)} />}
     {feedback && <p role='status'>{feedback}</p>}
     {error && <p className='formError' role='alert'>{error}</p>}
     {store.pendingOperations().map(operation => <button key={operation.slot} disabled={pending.has(operation.id || operation.slot)} onClick={async () => { if (await run(operation.id || operation.slot, () => store.replay(operation.slot))) { if (editor.editingId === operation.id) editor.cancelEdit(); if (operation.slot === 'create:' + draftId.current) { add.cancelEdit(); setAddOpen(false); draftId.current = idempotencyKey(); } } }}>Повторить незавершённое {operation.id ? 'действие' : 'создание'}</button>)}
@@ -243,7 +264,7 @@ function Collection({ isWishlist = false }) {
     {state.error && <p className='formError' role='alert'>{plantError(state.error)} <button onClick={() => { void store.start(); }}>Повторить загрузку</button></p>}
     {currentView && !state.loading && !state.error && !items.length && <p className='startMessage' role='status'>{showTrash ? 'Корзина пуста.' : showSold ? 'Здесь будут отображаться проданные растения' : search || query.hidden === 'only' || query.needsReplant || query.due ? 'Нет растений с учётом выбранных фильтров.' : isWishlist ? 'Добавьте первое растение в вишлист!' : 'Добавьте первое растение!'}</p>}
     <div className={`plantListWrap plantListWrap--columns-${visible} ${compact ? 'plantListWrap--compact' : ''} ${!isWishlist && prefs.plantsMobileCompact ? 'plantListWrap--mobile-compact' : ''}`} role='list' aria-label={isWishlist ? 'Вишлист' : 'Растения'}>
-      {items.map(plant => isWishlist ? <WishlistCard key={plant.id} plant={plant} actions={actions} editor={editor} sqlMode isTrash={showTrash} isPending={pending.has(plant.id)} onAcquired={() => setFeedback('Перемещение выполнено.')} runAction={work => run(plant.id, work)} /> : <PlantCard key={plant.id} plant={plant} actions={actions} editor={editor} sqlMode wateringForecast={displayForecast(plant)} timezone={state.settings?.timezone} notesPanel={<Notes plant={plant} readOnly={showSold || showTrash} />} isTrash={showTrash} noteText='' onNoteTextChange={() => {}} isPending={pending.has(plant.id)} onSale={() => { if (store.hasPending('plant:' + plant.id)) setError('Сначала повторите незавершённое действие.'); else setSellingPlant(plant); }} runAction={work => run(plant.id, work)} />)}
+      {items.map(plant => isWishlist ? <WishlistCard key={plant.id} plant={plant} actions={actions} editor={editor} sqlMode isTrash={showTrash} isPending={pending.has(plant.id)} onAcquired={() => setFeedback('Перемещение выполнено.')} runAction={work => run(plant.id, work)} /> : <PlantCard key={plant.id} plant={plant} actions={actions} editor={editor} sqlMode onStatistics={plant => setStatisticsPlant({ plant, tab: 'statistics' })} onArchive={plant => setStatisticsPlant({ plant, tab: 'history' })} wateringForecast={displayForecast(plant)} timezone={state.settings?.timezone} notesPanel={<Notes plant={plant} readOnly={showSold || showTrash} />} isTrash={showTrash} noteText='' onNoteTextChange={() => {}} isPending={pending.has(plant.id)} onSale={() => { if (store.hasPending('plant:' + plant.id)) setError('Сначала повторите незавершённое действие.'); else setSellingPlant(plant); }} runAction={work => run(plant.id, work)} />)}
     </div>
     {state.moreError && <p className='formError' role='alert'>{plantError(state.moreError)}</p>}
     {!state.loading && state.nextOffset < state.total && <button className='btn' disabled={state.loadingMore} onClick={() => { void store.load(true); }}>{state.loadingMore ? 'Загружаем…' : state.moreError ? 'Повторить дозагрузку' : 'Показать ещё'}</button>}

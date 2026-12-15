@@ -55,6 +55,12 @@ try{
                 $file=$this->directory.'/mail-'.bin2hex(random_bytes(8)).'.json';file_put_contents($file,json_encode($message,JSON_THROW_ON_ERROR));chmod($file,0600);
             }
         },100);
+    }elseif($command==='seed-analytics-incomplete'){
+        $db=new AuthRepository($pdo);$owner=$db->byEmail('local@example.invalid');
+        $id=getenv('FICUS_LOCAL_PLANT_ID')?:'';
+        if(!$owner||!preg_match('/^p_[a-f0-9]{64}$/D',$id))throw new RuntimeException('Synthetic history parent required');
+        $changed=$db->execute('UPDATE plants SET care_history_version=0 WHERE user_id=? AND id=?',[$owner['id'],$id]);
+        if($changed->rowCount()!==1)throw new RuntimeException('Synthetic history parent unavailable');
     }elseif($command==='seed-photo-measurement'){
         $db=new AuthRepository($pdo);$owner=$db->byEmail('local@example.invalid');$sourceId=getenv('FICUS_LOCAL_PLANT_ID')?:'';
         if(!$owner||!preg_match('/^p_[a-f0-9]{64}$/D',$sourceId))throw new RuntimeException('Synthetic photo source required');

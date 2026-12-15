@@ -1,5 +1,7 @@
 import { ApiError, idempotencyKey, SqlApiClient } from './client';
 import type { CareCommand, CareFields } from './care';
+import { queryString } from './analytics';
+import type { DateFilter, PlantChange } from './analytics';
 export interface Note { id: string; text: string; createdAt: string; revision: number; ordinal?: number }
 export interface WateringSettings { mode: 'smart' | 'fixed' | 'off'; fixedIntervalDays?: number }
 export interface Plant extends CareFields {
@@ -19,7 +21,7 @@ export interface Page { items: Plant[]; total: number; limit: number; offset: nu
 export type View = 'collection' | 'wishlist' | 'sold' | 'trash' | 'wishlistTrash';
 export interface Query { search: string; sort: 'date' | 'name' | 'watering' | 'check' | 'recent' | 'oldest' | 'priceAsc' | 'priceDesc'; hidden: 'visible' | 'only' | 'all'; needsReplant: boolean; due: boolean; state?: 'active' | 'wishlist' | 'sold' | 'trash'; section?: 'collection' | 'wishlist' }
 export interface Preferences { plantsSortMode?: 'date' | 'name' | 'watering' | 'check'; wishlistSortMode?: 'date' | 'name' | 'watering'; plantsGridColumns?: number; wishlistGridColumns?: number; plantsMobileCompact?: boolean }
-export interface SalesSummary { count: number; revenue: string; purchase: string; difference: string; incomplete: number; missingSalePrice: number; acquiredCount: number; acquisitionCost: string | null; incompleteData: boolean }
+export interface SalesSummary { count: number; revenue: string; purchase: string; difference: string; incomplete: number; missingSalePrice: number; acquiredCount: number; acquisitionCost: string | null; missingAcquisitionPrice: number; missingAcquisitionDate: number; from: string; to: string; incompleteData: boolean }
 export interface Settings { timezone: string; preferences: Preferences; revision: number }
 export interface NotePage { items: Note[]; total: number }
 const fields = ['name', 'description', 'links', 'acquiredAt', 'price', 'pinned', 'hidden', 'replanted', 'wateringSettings'] as const;
@@ -45,7 +47,7 @@ export class PlantApi {
   notes(id: string, offset = 0): Promise<NotePage> { return this.client.request(this.path(id) + '/notes?limit=100&offset=' + offset); }
   settings(): Promise<Settings> { return this.client.request('/api/v1/settings'); }
   quota(): Promise<Quota> { return this.client.request('/api/v1/plants/quota'); }
-  summary(signal?: AbortSignal): Promise<SalesSummary> { return this.client.request('/api/v1/plants/sales-summary', { signal }); }
+  summary(signal?: AbortSignal, filter: DateFilter = {}): Promise<SalesSummary> { return this.client.request('/api/v1/plants/sales-summary' + queryString(filter), { signal }); }
 }
 interface Attempt { fingerprint: string; key: string; revision?: number; path: string; method: 'POST' | 'PATCH' | 'DELETE'; body: unknown }
 export interface PlantState { view: View; items: Plant[]; total: number; nextOffset: number; loading: boolean; loadingMore: boolean; error: ApiError | null; moreError: ApiError | null; settings: Settings | null; quota: Quota | null; summary: SalesSummary | null; summaryLoading: boolean; summaryError: ApiError | null }
@@ -73,6 +75,8 @@ export class PlantStore {
   private listeners = new Set<(value: PlantState) => void>(); private attempts = new Map<string, Attempt>();
   private busy = new Set<string>(); private epoch = 0; private disposed = false;
   private unregister: () => void; private summaryVersion = 0; private summaryAbort: AbortController | null = null; private summaryDirty = true;
+  private summaryFilter: DateFilter = {};
+  private changeListeners = new Set<(change: PlantChange) => void>();
   private drafts = new Set<string>(); private refreshPending = false;
   get query(): Query { return this.selection().query; }
   set query(value: Query) { this.selection().query = value; }
@@ -80,6 +84,7 @@ export class PlantStore {
   constructor(public readonly api: PlantApi, view: View = 'collection', showingCollection = true) { this.active = view; this.showingCollection = showingCollection; this.state = empty(view); this.unregister = api.client.registerCache(() => this.clear()); }
   pauseCollection(): void {
     this.showingCollection = false;
+    if (this.active === 'sold') this.invalidateFinance();
     const selection = this.selection();
     selection.abort?.abort(); selection.version++; selection.dirty = true;
   }
@@ -89,8 +94,9 @@ export class PlantStore {
     return wasPaused;
   }
   invalidateCare(): void { this.selection('collection').dirty = true; }
-  reconcileCare(): void {
+  reconcileCare(ids?: string[]): void {
     this.invalidateCare();
+    this.changed({ kind: 'care', ids });
     if (this.showingCollection && this.active === 'collection') void this.load();
   }
   async care(id: string, command: CareCommand, revision: number): Promise<void> {
@@ -102,6 +108,7 @@ export class PlantStore {
   private async afterCare(id: string): Promise<void> {
     const epoch = this.epoch;
     this.invalidateCare();
+    this.changed({ kind: 'care', ids: [id] });
     if (!this.showingCollection || this.active !== 'collection') return;
     if (this.query.due || ['watering', 'check'].includes(this.query.sort)) await this.load();
     else await this.detail(id).catch(error => { if (epoch === this.epoch) this.emit({ error }); });
@@ -109,7 +116,7 @@ export class PlantStore {
   queryFor(view: View): Query { return this.selection(view).query; }
   entity(id: string): Plant | undefined { return this.entities.get(id); }
   async select(view: View): Promise<void> {
-    if (this.active !== view) { const old = this.selection(); old.abort?.abort(); old.version++; old.dirty = true; old.state = { ...old.state, loading: false, loadingMore: false }; if (view === 'sold') this.invalidateFinance(); this.active = view; }
+    if (this.active !== view) { const old = this.selection(); old.abort?.abort(); old.version++; old.dirty = true; old.state = { ...old.state, loading: false, loadingMore: false }; if (this.active === 'sold' || view === 'sold') this.invalidateFinance(); this.active = view; }
     const selection = this.selection();
     this.state = { ...selection.state, view, items: selection.ids.map(id => this.entities.get(id)!).filter(plant => plant && belongs(plant, view)), settings: this.state.settings, quota: this.state.quota, summary: this.state.summary, summaryLoading: this.state.summaryLoading, summaryError: this.state.summaryError };
     this.emit({});
@@ -118,6 +125,11 @@ export class PlantStore {
     if (selection.dirty || !selection.loaded) await this.load();
     if (this.active === view && view === 'sold' && this.summaryDirty) await this.loadSummary();
   }
+  onChange(listener: (change: PlantChange) => void): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+  private changed(change: PlantChange) { this.changeListeners.forEach(listener => listener(change)); }
   subscribe(fn: (value: PlantState) => void): () => void { this.listeners.add(fn); fn(this.state); return () => this.listeners.delete(fn); }
   hasPending(slot: string): boolean { return this.attempts.has(slot); }
   pendingOperations(): Array<{ slot: string; id: string | null }> { return [...this.attempts.keys()].filter(slot => !this.busy.has(slot) && /^(plant|create|notes):/.test(slot)).map(slot => ({ slot, id: slot.startsWith('create:') ? null : slot.slice(6) })); }
@@ -125,9 +137,10 @@ export class PlantStore {
     const attempt = this.attempts.get(slot); if (!attempt || !/^(plant|create|notes):/.test(slot)) throw new ApiError(0,'no_pending_mutation');
     await this.mutate(slot, attempt.path, attempt.method, attempt.body, attempt.revision);
     if (slot.startsWith('plant:') && attempt.path.endsWith('/care')) await this.afterCare(slot.slice(6));
+    else if (slot.startsWith('plant:') && attempt.method === 'PATCH') await this.afterPatch(slot.slice(6), attempt.body as Fields);
     else if (slot.startsWith('plant:')) await this.afterLifecycle(slot.slice(6));
     else if (slot.startsWith('notes:')) await this.detail(slot.slice(6)).catch(error => this.emit({ error }));
-    else { this.selections.forEach(value => { value.dirty = true; }); await this.load(); }
+    else await this.afterCreate();
   }
   holdRefresh(id: string, dirty: boolean): void { if (dirty) this.drafts.add(id); else this.drafts.delete(id); if (!this.drafts.size && this.refreshPending && !this.disposed) { this.refreshPending = false; void this.refresh(); } }
   async refresh(): Promise<void> {
@@ -148,8 +161,8 @@ export class PlantStore {
   }
   private current(epoch: number): void { if (this.disposed || epoch !== this.epoch) throw new ApiError(0, 'stale_response'); }
   private upsert(plant: Plant): Plant { const current = this.entities.get(plant.id); if (current && current.revision > plant.revision) return current; this.entities.set(plant.id, plant); return plant; }
-  private clear(): void { ++this.epoch; ++this.summaryVersion; this.summaryAbort?.abort(); this.selections.forEach(value => value.abort?.abort()); this.selections.clear(); this.entities.clear(); this.attempts.clear(); this.busy.clear(); this.refreshPending = false; this.summaryDirty = true; this.emit(empty(this.active)); }
-  dispose(): void { this.clear(); this.disposed = true; this.unregister(); this.listeners.clear(); }
+  private clear(): void { ++this.epoch; ++this.summaryVersion; this.summaryAbort?.abort(); this.selections.forEach(value => value.abort?.abort()); this.selections.clear(); this.entities.clear(); this.attempts.clear(); this.busy.clear(); this.refreshPending = false; this.summaryDirty = true; this.summaryFilter = {}; this.emit(empty(this.active)); }
+  dispose(): void { this.clear(); this.disposed = true; this.unregister(); this.listeners.clear(); this.changeListeners.clear(); }
   async start(): Promise<void> {
     const epoch = this.epoch;
     try { const settings = await this.api.settings(); this.current(epoch); this.acceptSettings(settings); this.applySort(); const view = this.active; await this.load(false); if (this.active === view && view === 'sold' && this.summaryDirty) await this.loadSummary(); }
@@ -180,9 +193,11 @@ export class PlantStore {
   }
   async photoCreated(plant: Plant): Promise<void> {
     this.acceptPhoto(plant);
+    this.invalidateFinance();
     const view = plant.isWishlisted ? 'wishlist' : 'collection';
     this.selection(view).dirty = true;
     if (this.showingCollection && this.active === view) await this.load();
+    if (this.showingCollection && this.active === 'sold') await this.loadSummary();
   }
   async detail(id: string): Promise<Plant> { const epoch = this.epoch, plant = await this.api.get(id); this.current(epoch); const current = this.upsert(plant); this.emit({ items: this.ids.map(key => this.entities.get(key)!) }); return current; }
   async notes(id: string, offset = 0): Promise<NotePage> { const epoch = this.epoch, page = await this.api.notes(id, offset); this.current(epoch); return page; }
@@ -201,13 +216,29 @@ export class PlantStore {
   }
   async create(value: Fields, draftId: string, wishlist = false): Promise<void> {
     const body = userFields(value); delete body.pinned; delete body.hidden; delete body.replanted;
-    await this.mutate('create:' + draftId, '/api/v1/plants', 'POST', wishlist ? { ...body, isWishlisted: true } : body); this.selections.forEach(value => { value.dirty = true; }); await this.load(false);
+    await this.mutate('create:' + draftId, '/api/v1/plants', 'POST', wishlist ? { ...body, isWishlisted: true } : body);
+    await this.afterCreate();
+  }
+  private async afterCreate(): Promise<void> {
+    this.invalidateFinance();
+    this.selections.forEach(value => { value.dirty = true; });
+    await this.load(false);
+    if (this.showingCollection && this.active === 'sold') await this.loadSummary();
   }
   async patch(id: string, value: Fields, revision: number): Promise<void> {
     const body = userFields(value); if (!Object.keys(body).length) return;
     await this.mutate('plant:' + id, this.api.path(id), 'PATCH', body, revision);
+    await this.afterPatch(id, body);
+  }
+  private async afterPatch(id: string, body: Fields): Promise<void> {
+    if ('hidden' in body) this.changed({ kind: 'membership', ids: [id] });
+    else if ('wateringSettings' in body) this.changed({ kind: 'forecast', ids: [id] });
+    else if ('name' in body) this.changed({ kind: 'name', ids: [id] });
+    const financeChanged = 'price' in body || 'acquiredAt' in body;
+    if (financeChanged) this.invalidateFinance();
     const reorder = ['pinned','hidden'].some(key => key in body) || ('replanted' in body && this.query.needsReplant) || ('acquiredAt' in body && this.query.sort === 'date') || ('name' in body && (this.query.sort === 'name' || !!this.query.search)) || ('wateringSettings' in body && (this.query.due || this.query.sort === 'check'));
     if (reorder) await this.load(false); else await this.detail(id).catch(error => this.emit({ error }));
+    if (financeChanged && this.showingCollection && this.active === 'sold') await this.loadSummary();
   }
   async note(id: string, action: 'add' | 'edit' | 'delete', text: string, note?: Note): Promise<void> {
     const path = this.api.path(id) + '/notes' + (note ? '/' + encodeURIComponent(note.id) : '');
@@ -221,9 +252,15 @@ export class PlantStore {
     if (patch.wishlistSortMode && this.active === 'wishlist') await this.setQuery({ sort: current.preferences.wishlistSortMode || 'date' });
   }
   async refreshSettings(): Promise<void> { const epoch = this.epoch, settings = await this.api.settings(); this.current(epoch); this.acceptSettings(settings); }
+  get summaryDateFilter(): DateFilter { return this.summaryFilter; }
+  setSummaryFilter(filter: DateFilter): Promise<void> {
+    this.summaryFilter = filter;
+    this.invalidateFinance();
+    return this.showingCollection && this.active === 'sold' ? this.loadSummary() : Promise.resolve();
+  }
   async loadSummary(): Promise<void> {
     const epoch = this.epoch, version = ++this.summaryVersion; this.summaryAbort?.abort(); this.summaryAbort = new AbortController(); this.emit({ summaryLoading: true, summaryError: null });
-    try { const summary = await this.api.summary(this.summaryAbort.signal); this.current(epoch); if (version !== this.summaryVersion) return; this.summaryDirty = false; this.emit({ summary, summaryLoading: false }); }
+    try { const summary = await this.api.summary(this.summaryAbort.signal, this.summaryFilter); this.current(epoch); if (version !== this.summaryVersion) return; this.summaryDirty = false; this.emit({ summary, summaryLoading: false }); }
     catch (error) { if (epoch === this.epoch && version === this.summaryVersion) this.emit({ summaryLoading: false, summaryError: error as ApiError }); }
   }
   private invalidateMembership(id: string): void {
@@ -242,6 +279,7 @@ export class PlantStore {
   private async afterLifecycle(id: string): Promise<void> {
     try { await this.detail(id); }
     catch (error) { this.selections.forEach(value => { value.ids = value.ids.filter(key => key !== id); }); this.emit({ error: error as ApiError }); }
+    this.changed({ kind: 'membership', ids: [id] });
     this.invalidateMembership(id); const view = this.active; await this.load(); if (this.active === view && view === 'sold') await this.loadSummary();
   }
 }

@@ -182,7 +182,15 @@ paths:
         - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
         - {in: query, name: cursor, schema: {type: string, maxLength: 2048}, description: Signed opaque v2 cursor bound to owner and normalized filters; page size may change}
       responses:
-        '200': {description: 'Owner-scoped valid nondeleted items and nullable signed keyset cursor; saved event_day is authoritative, no frozen snapshot between pages'}
+        '200':
+          description: Owner-scoped nondeleted items with a nullable keyset cursor and history coverage.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/HistoryPage'}
         '401': {description: Missing or expired session}
         '422': {description: Invalid filters or cursor}
         '429': {description: Rate limit}
@@ -192,10 +200,38 @@ components:
   parameters:
     State: {in: query, name: state, schema: {enum: [all, active, visible, hidden, sold, wishlist, trash]}, description: 'Current parent state; default all for history/plant statistics, visible for collection statistics'}
     Type: {in: query, name: type, schema: {enum: [all, watering, fertilizing, soilCheck, checkPostponed], default: all}}
-    Period: {in: query, name: period, schema: {enum: ['7', '30', '90', '365', all]}, description: Incompatible with from/to. Without plantId collection rejects all and ranges over 365 days; plant statistics and financial statistics keep all-time}
+    Period: {in: query, name: period, schema: {enum: ['7', '30', '90', '365', all]}, description: Incompatible with from/to. Collection statistics rejects all and ranges over 365 days; history, plant statistics and finances allow all-time}
     From: {in: query, name: from, schema: {type: string, format: date}, description: Inclusive persisted calendar day}
     To: {in: query, name: to, schema: {type: string, format: date}, description: Exclusive persisted calendar day}
   schemas:
+    HistoryPage:
+      type: object
+      required: [items, cursor, historyIncomplete, limitedHistory, from, to, state, calendar]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [id, plantId, plantName, plantRevision, canDelete, type, at, day, revision, payload]
+            properties:
+              id: {type: string}
+              plantId: {type: string}
+              plantName: {type: string}
+              plantRevision: {type: integer, description: Snapshot parent revision for If-Match}
+              canDelete: {type: boolean, description: Current parent and event permit archive deletion. The mutation rechecks permissions and revisions.}
+              type: {enum: [watering, fertilizing, soilCheck, checkPostponed]}
+              at: {type: string, description: Original source day or timestamp}
+              day: {type: string, format: date, description: Authoritative persisted event day}
+              revision: {type: integer, description: Event revision for the care delete command}
+              payload: {type: object}
+        cursor: {type: [string, 'null'], description: Opaque cursor. Separate requests do not share a frozen snapshot.}
+        historyIncomplete: {type: integer, minimum: 0, description: Eligible plants whose care archive has not been initialized}
+        limitedHistory: {type: object}
+        from: {type: string, format: date}
+        to: {type: string, format: date}
+        state: {type: string}
+        calendar: {const: persisted-event-day}
     CollectionStatistics:
       type: object
       not: {required: [median]}

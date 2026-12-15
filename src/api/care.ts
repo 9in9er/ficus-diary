@@ -56,7 +56,7 @@ export class CareStore {
   private unregister: () => void;
   query = initialQuery();
   active = false;
-  constructor(readonly api: CareApi, private readonly changed: () => void) {
+  constructor(readonly api: CareApi, private readonly changed: (ids: string[]) => void) {
     this.unregister = api.client.registerCache(() => this.clear());
   }
   subscribe(listener: (state: CareState) => void): () => void {
@@ -145,7 +145,7 @@ export class CareStore {
       error = failure as ApiError;
     } finally {
       if (epoch === this.epoch) {
-        this.changed();
+        this.changed(error ? request.ids : result?.succeeded ?? []);
         await this.load();
         if (epoch === this.epoch) this.emit({ bulk: { request, result, busy: false, error } });
       }

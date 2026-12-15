@@ -57,7 +57,11 @@ function setup(items = [makePlant()], wishlist = false, shared = false, initialP
       Object.assign(row, { photo: body.photo ?? null, photoKey: null, photoThumbKey: null, photoGeneration: row.photoGeneration + 1, revision: row.revision + 1 });
       result = { id: row.id, revision: row.revision, photoGeneration: row.photoGeneration, changed: true };
     } else if (path === '/api/v1/settings') { if (body) { data.settings.preferences = { ...data.settings.preferences, ...body.preferences }; data.settings.revision++; } result = data.settings; }
-    else if (path === '/api/v1/care') {
+    else if (path === '/api/v1/care/history') {
+      const row = data.items[0];
+      result = { items: [{ id: 'archive-event', plantId: row.id, plantName: row.name, plantRevision: row.revision, revision: 1,
+        day: '2026-03-20', at: '2026-03-20', type: 'watering', payload: {}, canDelete: true }], cursor: null, historyIncomplete: 0 };
+    } else if (path === '/api/v1/care') {
       const active = data.items.filter(plant => belongs(plant, 'collection') && !plant.hidden);
       const params = new URL(url).searchParams;
       const visible = active.filter(plant => plant.name.includes(params.get('search') || ''));
@@ -139,7 +143,7 @@ test('conflict keeps draft and rebases only user edits, preserving the other tab
 });
 test('watering settings cancel never sends mutation; save uses shared form 1–365 range', async () => { const s = setup(); const form = await edit(); fireEvent.change(within(form).getByLabelText('Прогнозирование проверки грунта'), { target: { value: 'fixed' } }); const interval = within(form).getByLabelText('Интервал проверки, дней'); expect(interval).toHaveAttribute('min','1'); expect(interval).toHaveAttribute('max','365'); fireEvent.change(interval, { target: { value: '365' } }); fireEvent.click(within(form).getByRole('button', { name: 'Отмена' })); expect(s.data.bodies).toHaveLength(0); });
 test('new note uses endpoint and compact card updates; all notes are loaded on demand only', async () => { const s = setup(); await screen.findByRole('listitem', { name: 'Фикус' }); expect(s.transport.mock.calls.some(([url]) => url.includes('/notes'))).toBe(false); fireEvent.change(screen.getByLabelText('Новая заметка'), { target: { value: 'Синтетическая заметка' } }); fireEvent.click(screen.getByRole('button', { name: 'Сохранить заметку' })); await screen.findByText('Синтетическая заметка'); await waitFor(() => expect(screen.getByLabelText('Новая заметка')).toHaveValue('')); fireEvent.click(screen.getByRole('button', { name: 'Все заметки (1)' })); await waitFor(() => expect(s.transport.mock.calls.some(([url]) => url.includes('/notes?limit=100&offset=0'))).toBe(true)); });
-test('unported actions never claim success or call legacy APIs', async () => { const s = setup(); await screen.findByRole('listitem', { name: 'Фикус' }); expect(screen.getByRole('button', { name: 'iconEmojiDroplet' })).toBeEnabled(); fireEvent.click(screen.getByAltText('menu').closest('button')); expect(screen.getByRole('button', { name: 'Статистика ухода' })).toBeDisabled(); expect(s.data.bodies).toHaveLength(0); });
+test('opening a card menu does not prefetch statistics or call legacy APIs', async () => { const s = setup(); await screen.findByRole('listitem', { name: 'Фикус' }); expect(screen.getByRole('button', { name: 'iconEmojiDroplet' })).toBeEnabled(); fireEvent.click(screen.getByAltText('menu').closest('button')); expect(screen.getByRole('button', { name: 'Статистика ухода' })).toBeEnabled(); expect(s.transport.mock.calls.some(([url]) => url.endsWith('/statistics'))).toBe(false); expect(s.data.bodies).toHaveLength(0); });
 test('all filter controls coalesce into one global request and do not show trash warning', async () => { const s = setup([makePlant({ photoKey: null })]); await screen.findByRole('listitem', { name: 'Фикус' }); fireEvent.click(screen.getByRole('button', { name: 'Скрытые' })); await waitFor(() => expect(s.transport).toHaveBeenCalledTimes(3)); expect(s.transport.mock.calls[2][0]).toContain('hidden=only'); expect(screen.queryByText('Корзина будет подключена на следующем этапе.')).toBeNull(); fireEvent.click(screen.getByRole('button', { name: /Все растения/ })); await waitFor(() => expect(s.transport).toHaveBeenCalledTimes(4)); });
 test('logout invalidation immediately removes all visible account data', async () => { const s = setup(); await screen.findByRole('listitem', { name: 'Фикус' }); s.view.unmount(); s.client.invalidate(); expect(screen.queryByText('Фикус')).toBeNull(); });
 test('SQL grid and mobile compact controls persist preferences through the shared toolbar', async () => { const s = setup(); await screen.findByRole('listitem', { name: 'Фикус' }); fireEvent.click(screen.getByRole('button', { name: /Компактные:/ })); await waitFor(() => expect(screen.getByRole('list', { name: 'Растения' })).toHaveClass('plantListWrap--compact')); expect(s.data.settings.preferences.plantsGridColumns).toBe(8); fireEvent.click(screen.getByRole('button', { name: 'Компактный вид: 2 карточки в ряду' })); await waitFor(() => expect(screen.getByRole('list', { name: 'Растения' })).toHaveClass('plantListWrap--mobile-compact')); expect(s.data.settings.preferences.plantsMobileCompact).toBe(true); expect(screen.getByRole('button', { name: 'Архив' })).toBeEnabled(); });
@@ -218,4 +222,16 @@ test('detach from the shared editor uses the photo endpoint and keeps the remain
   expect(s.data.bodies[0]).toMatchObject({ method: 'DELETE', path: '/api/v1/plants/p1/photo', body: { photoGeneration: 7 }, headers: { 'If-Match': '1' } });
   expect(s.data.bodies[1]).toMatchObject({ method: 'PATCH', path: '/api/v1/plants/p1', body: { description: 'Ещё описание' }, headers: { 'If-Match': '2' } });
   expect(s.data.items[0]).toMatchObject({ photoKey: null, photoThumbKey: null, photoGeneration: 8 });
+});
+
+test('opening the archive from a SQL card does not fetch statistics or history until explicitly requested', async () => {
+  const s = setup([makePlant({ photoKey: null, wateringLog: ['2026-03-29'] })]);
+  const card = await screen.findByRole('listitem', { name: 'Фикус' });
+  fireEvent.click(within(card).getByRole('button', { name: /Полив / }));
+  const popup = screen.getByRole('dialog', { name: 'История полива' });
+  expect(s.transport.mock.calls.some(([url]) => url.includes('/care/history'))).toBe(false);
+  fireEvent.click(within(popup).getByRole('button', { name: 'Полная история ухода' }));
+  expect(await screen.findByText('20.03.2026')).toBeInTheDocument();
+  expect(s.transport.mock.calls.filter(([url]) => url.includes('/care/history')).map(([url]) => new URL(url).searchParams.get('plantId'))).toEqual(['p1']);
+  expect(s.transport.mock.calls.some(([url]) => url.includes('/statistics'))).toBe(false);
 });

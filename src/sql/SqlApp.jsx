@@ -99,7 +99,6 @@ function LocalAccount() {
   const { user, logout, reauth } = useAuth();
   const [password, setPassword] = useState(''), [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
   return <div className='mainBlock'><Header showCount={false} /><p>Локальный SQL-режим: {user.email}</p>
-    <p>Расширенная статистика будет подключена на следующем этапе.</p>
     <form onSubmit={async e => { e.preventDefault(); if (busy) return; setBusy(true); try { await reauth(password); setMessage('Личность подтверждена.'); } catch (error) { setMessage(errorText(error)); } finally { setPassword(''); setBusy(false); } }}><label>Подтвердите пароль<input type='password' autoComplete='current-password' required value={password} disabled={busy} onChange={e => setPassword(e.target.value)} /></label><button disabled={busy}>Подтвердить</button></form><p role='status'>{message}</p>
     <button disabled={busy} onClick={() => { void logout(); }}>Выйти</button> <Link to='/'>На главную</Link></div>;
 }

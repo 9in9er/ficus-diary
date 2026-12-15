@@ -9,7 +9,7 @@ function loadTs(name) {
   if (compiled.has(name)) return compiled.get(name);
   const file = path.resolve('src/api/' + name + '.ts'), mod = new Module(file, module);
   mod.paths = module.paths;
-  const normalRequire = mod.require.bind(mod); mod.require = value => /^\.\/(client|plants|photos)$/.test(value) ? loadTs(value.slice(2)) : normalRequire(value);
+  const normalRequire = mod.require.bind(mod); mod.require = value => /^\.\/(client|plants|photos|analytics)$/.test(value) ? loadTs(value.slice(2)) : normalRequire(value);
   mod._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2018 } }).outputText, file);
   compiled.set(name, mod.exports); return mod.exports;
 }
@@ -29,9 +29,11 @@ function proof(purpose, email) {
 async function main() {
   const cert = fs.readFileSync(process.env.FICUS_LOCAL_TLS_CERT), key = fs.readFileSync(process.env.FICUS_LOCAL_TLS_KEY);
   const photoSmoke = process.env.FICUS_SQL_PHOTO_SMOKE === '1';
-  const phpLog = photoSmoke ? 'ignore' : fs.openSync(path.join(directory, 'http.log'), 'a');
+  const analyticsSmoke = process.env.FICUS_SQL_ANALYTICS_SMOKE === '1';
+  const phpLog = photoSmoke || analyticsSmoke ? 'ignore' : fs.openSync(path.join(directory, 'http.log'), 'a');
   const runtime = JSON.parse(fs.readFileSync(path.join(directory, 'runtime.json'), 'utf8'));
-  const backend = spawn(php, ['-d', 'extension=pdo_mysql', '-S', '127.0.0.1:8086', 'php/dev/next-router.php'], { env: { ...process.env, ...runtime, FICUS_SMTP_SEND_ENABLED: '0', FICUS_PERMANENT_DELETE_ENABLED: '0', FICUS_PHOTO_STORAGE_ROOT: path.join(directory, 'photos') }, stdio: ['ignore', phpLog, phpLog] });
+  const startBackend = extra => spawn(php, ['-d', 'extension=pdo_mysql', '-S', '127.0.0.1:8086', 'php/dev/next-router.php'], { env: { ...process.env, ...runtime, FICUS_SMTP_SEND_ENABLED: '0', FICUS_PERMANENT_DELETE_ENABLED: '0', FICUS_PHOTO_STORAGE_ROOT: path.join(directory, 'photos'), ...extra }, stdio: ['ignore', phpLog, phpLog] });
+  let backend = startBackend({});
   const gateway = createGateway({ key, cert, api: 'http://127.0.0.1:8086', frontend: process.env.FICUS_LOCAL_CRA, directory: process.env.FICUS_LOCAL_SQL_BUILD, port: 3443 });
   const agent = new https.Agent({ ca: cert }); let cookie = '', cookieVerified = false, checks = 0;
   async function wire(url, options = {}) {
@@ -46,6 +48,19 @@ async function main() {
         const chunks = []; response.on('data', chunk => chunks.push(chunk)); response.on('end', () => { const raw = Buffer.concat(chunks), body = raw.toString(); resolve({ ok: response.statusCode < 400, status: response.statusCode, byteLength: raw.length, headers: { get: name => response.headers[name.toLowerCase()] ?? null }, json: async () => JSON.parse(body), text: async () => body, blob: async () => new Blob([raw], { type: response.headers['content-type'] }) }); });
       }); request.on('error', reject); request.end(body);
     });
+  }
+  async function restartBackend(extra = {}) {
+    if (backend.exitCode === null && backend.signalCode === null) {
+      const exited = new Promise(resolve => backend.once('exit', resolve));
+      backend.kill();
+      await exited;
+    }
+    backend = startBackend(extra);
+    for (let i = 0; i < 50; i++) {
+      if ((await wire('https://localhost:3443/api/v1/auth/session')).status === 200) return;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw Error('Synthetic statistics backend did not restart');
   }
   const check = (condition, label) => { assert.ok(condition, label); checks++; console.log('PASS ' + label); };
   try {
@@ -70,6 +85,7 @@ async function main() {
     if (process.env.FICUS_SQL_LIFECYCLE_SMOKE === '1') await require('./sql-lifecycle-smoke.cjs')({ loadTs, client, wire, fixture, check });
     if (process.env.FICUS_SQL_CARE_SMOKE === '1') await require('./sql-care-smoke.cjs')({ loadTs, client, wire, fixture, check });
     if (photoSmoke) await require('./sql-photo-smoke.cjs')({ loadTs, wire, fixture, check, php });
+    else if (analyticsSmoke) await require('./sql-analytics-smoke.cjs')({ loadTs, wire, check, restartBackend, fixture });
     else await coordinator.logout();
     const anon = await api.session(); client.setCsrf(anon.csrfToken); check(anon.user === null, 'logout clears protected identity');
     await api.post('password/forgot', { email: 'local@example.invalid' }); const reset = proof('reset_password', 'local@example.invalid'); const nextPassword = require('node:crypto').randomBytes(24).toString('hex');
