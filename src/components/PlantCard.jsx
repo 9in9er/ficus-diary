@@ -144,7 +144,6 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
       <div className='plantInfo'>
         {isEditing ? (
           <PlantForm
-            photosEnabled={!sqlMode}
             showDetails={sqlMode}
             fieldsDisabled={sqlMode && editor.locked}
             photoForm={editor}
@@ -158,7 +157,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
               editor.setField('acquiredAt', newDate)
             }
             onSubmit={submitEdit}
-            onCancel={() => { setEditError(''); cancelEdit(); }}
+            onCancel={() => { setEditError(''); (editor.discard || cancelEdit)(); }}
             isSubmitting={isPending}
             error={editError || editor.photoError}
             isProcessingPhoto={editor.isProcessingPhoto}

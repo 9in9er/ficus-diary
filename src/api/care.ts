@@ -14,7 +14,7 @@ export type ForecastDto = Omit<WateringForecast, 'lastWatering' | 'nextCheck'> &
 export interface CareFields { wateringAt?: string | null; nextCheck?: string | null; forecast?: ForecastDto; careEntries?: CareEntry[] }
 export type CareGroup = 'overdue' | 'today' | 'upcoming' | 'unplanned';
 export interface CareQuery { mode: 'attention' | 'all' | 'upcoming'; filter: '' | 'overdue' | 'today' | 'upcoming' | 'wateredToday'; search: string }
-export interface CareTask extends Pick<Plant, 'id' | 'name' | 'revision' | 'careHistoryRevision' | 'wateringLog' | 'fertilizingLog' | 'soilCheckLog' | 'photoKey' | 'photoThumbKey'>, CareFields {
+export interface CareTask extends Pick<Plant, 'id' | 'name' | 'revision' | 'careHistoryRevision' | 'wateringLog' | 'fertilizingLog' | 'soilCheckLog' | 'photoKey' | 'photoThumbKey' | 'photo' | 'photoGeneration'>, CareFields {
   forecast: ForecastDto; wateringAt: string | null; group: CareGroup;
   actions: { water: boolean; fertilize: boolean; check: boolean; bulkPostpone: boolean };
 }

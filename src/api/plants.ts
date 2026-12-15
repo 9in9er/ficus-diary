@@ -173,6 +173,17 @@ export class PlantStore {
       this.emit({ items: this.ids.map(id => this.entities.get(id)!), total: page.total, nextOffset: offset + page.items.length, quota: page.quota, loading: false, loadingMore: false });
     } catch (error) { if (epoch === this.epoch && queryEpoch === selection.version && this.active === view) this.emit(more ? { loadingMore: false, moreError: error as ApiError } : { loading: false, loadingMore: false, error: error as ApiError }); }
   }
+  acceptPhoto(plant: Plant): Plant {
+    const current = this.upsert(plant);
+    this.emit({});
+    return current;
+  }
+  async photoCreated(plant: Plant): Promise<void> {
+    this.acceptPhoto(plant);
+    const view = plant.isWishlisted ? 'wishlist' : 'collection';
+    this.selection(view).dirty = true;
+    if (this.showingCollection && this.active === view) await this.load();
+  }
   async detail(id: string): Promise<Plant> { const epoch = this.epoch, plant = await this.api.get(id); this.current(epoch); const current = this.upsert(plant); this.emit({ items: this.ids.map(key => this.entities.get(key)!) }); return current; }
   async notes(id: string, offset = 0): Promise<NotePage> { const epoch = this.epoch, page = await this.api.notes(id, offset); this.current(epoch); return page; }
   private async mutate<T>(slot: string, path: string, method: 'POST' | 'PATCH' | 'DELETE', body: unknown, revision?: number): Promise<T> {

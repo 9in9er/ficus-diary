@@ -14,11 +14,10 @@ function PlantForm({
   isProcessingPhoto = false,
   error = '',
   showWateringSettings = false,
-  photosEnabled = true,
   showDetails = false,
   fieldsDisabled = false,
 }) {
-  const locked = isSubmitting || fieldsDisabled;
+  const locked = isSubmitting || fieldsDisabled || photoForm.cancellingUpload;
   const legacyPrice = showDetails && photoForm.draft.price && !/^\d+(?:\.\d{1,2})?$/.test(photoForm.draft.price);
   return (
     <form className='mainForm' onSubmit={(event) => {
@@ -75,13 +74,14 @@ function PlantForm({
         <label>Описание<textarea className='input' value={photoForm.draft.description ?? ''} disabled={locked} onChange={event => photoForm.setField('description', event.target.value)} /></label>
         <label>Ссылки, по одной в строке<textarea className='input' value={photoForm.draft.links ?? ''} disabled={locked} onChange={event => photoForm.setField('links', event.target.value)} /></label>
       </>}
-      {photosEnabled ? <PlantPhotoInput form={photoForm} disabled={locked} /> : <small>Фотографии будут подключены на следующем этапе. Существующие фотографии сохраняются.</small>}
+      <PlantPhotoInput form={photoForm} disabled={locked} />
       {showWateringSettings && <WateringSettingsForm form={photoForm} disabled={locked} />}
       {fieldsDisabled && <small>Результат сохранения неизвестен. Повторите сохранение с прежними данными.</small>}
       {error && <p className='formError' role='alert'>{error}</p>}
+      {photoForm.cancelUpload && <button className='btn' type='button' disabled={photoForm.cancellingUpload} onClick={photoForm.cancelUpload}>Отменить загрузку фото</button>}
       <div className='modalButtons'>
-        <button className='btn btnSubmit' type='submit' disabled={isSubmitting || isProcessingPhoto || !photoForm.isPhotoReady}>
-          {isSubmitting ? 'Сохраняем…' : isProcessingPhoto ? 'Обрабатываем фото…' : 'Сохранить'}
+        <button className='btn btnSubmit' type='submit' disabled={isSubmitting || photoForm.cancellingUpload || isProcessingPhoto || !photoForm.isPhotoReady}>
+          {isSubmitting ? (photoForm.progress || 'Сохраняем…') : isProcessingPhoto ? 'Обрабатываем фото…' : 'Сохранить'}
         </button>
         <button
           className='btn btnCancel'

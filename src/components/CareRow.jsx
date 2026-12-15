@@ -15,7 +15,7 @@ export default function CareRow({ row, selected, onSelect, busy, run, actions, o
     {!sqlMode && statisticsOpen && <PlantCareStatistics plant={plant} onClose={() => setStatisticsOpen(false)} />}
     <input type='checkbox' aria-label={`Выбрать: ${plant.name}`} checked={selected} disabled={busy} onChange={onSelect} />
     <div className='carePhoto'>
-      {!sqlMode && plant.photoKey && plant.photoThumbKey ? <PlantPhoto plant={plant} className='careThumbnail' variant='thumbnail' zoomable={false} /> : <img src={sproutIcon} alt='' />}
+      {(plant.photoKey && plant.photoThumbKey) || (sqlMode && plant.photo) ? <PlantPhoto plant={plant} className='careThumbnail' variant='thumbnail' zoomable={false} /> : <img src={sproutIcon} alt='' />}
     </div>
     <div className='careName'><strong title={plant.name}>{plant.name}</strong></div>
     <PlantCareHistory plantId={plant.id} log={Array.isArray(plant.wateringLog) ? plant.wateringLog : []} forecast={forecast}

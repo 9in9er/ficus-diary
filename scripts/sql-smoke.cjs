@@ -9,7 +9,7 @@ function loadTs(name) {
   if (compiled.has(name)) return compiled.get(name);
   const file = path.resolve('src/api/' + name + '.ts'), mod = new Module(file, module);
   mod.paths = module.paths;
-  const normalRequire = mod.require.bind(mod); mod.require = value => value === './client' ? loadTs('client') : normalRequire(value);
+  const normalRequire = mod.require.bind(mod); mod.require = value => /^\.\/(client|plants|photos)$/.test(value) ? loadTs(value.slice(2)) : normalRequire(value);
   mod._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2018 } }).outputText, file);
   compiled.set(name, mod.exports); return mod.exports;
 }
@@ -28,21 +28,23 @@ function proof(purpose, email) {
 }
 async function main() {
   const cert = fs.readFileSync(process.env.FICUS_LOCAL_TLS_CERT), key = fs.readFileSync(process.env.FICUS_LOCAL_TLS_KEY);
-  const phpLog = fs.openSync(path.join(directory, 'http.log'), 'a');
+  const photoSmoke = process.env.FICUS_SQL_PHOTO_SMOKE === '1';
+  const phpLog = photoSmoke ? 'ignore' : fs.openSync(path.join(directory, 'http.log'), 'a');
   const runtime = JSON.parse(fs.readFileSync(path.join(directory, 'runtime.json'), 'utf8'));
   const backend = spawn(php, ['-d', 'extension=pdo_mysql', '-S', '127.0.0.1:8086', 'php/dev/next-router.php'], { env: { ...process.env, ...runtime, FICUS_SMTP_SEND_ENABLED: '0', FICUS_PERMANENT_DELETE_ENABLED: '0', FICUS_PHOTO_STORAGE_ROOT: path.join(directory, 'photos') }, stdio: ['ignore', phpLog, phpLog] });
-  const gateway = createGateway({ key, cert, api: 'http://127.0.0.1:8086', frontend: process.env.FICUS_LOCAL_CRA, port: 3443 });
+  const gateway = createGateway({ key, cert, api: 'http://127.0.0.1:8086', frontend: process.env.FICUS_LOCAL_CRA, directory: process.env.FICUS_LOCAL_SQL_BUILD, port: 3443 });
   const agent = new https.Agent({ ca: cert }); let cookie = '', cookieVerified = false, checks = 0;
-  function wire(url, options = {}) {
+  async function wire(url, options = {}) {
+    const body = options.body instanceof Blob ? Buffer.from(await options.body.arrayBuffer()) : options.body;
     return new Promise((resolve, reject) => {
       assert.equal(new URL(url).origin, 'https://localhost:3443');
-      const request = https.request(url, { agent, method: options.method || 'GET', signal: options.signal, headers: { Origin: 'https://localhost:3443', ...(cookie ? { Cookie: cookie } : {}), ...options.headers, ...(options.body ? { 'Content-Length': Buffer.byteLength(options.body) } : {}) } }, response => {
+      const request = https.request(url, { agent, method: options.method || 'GET', signal: options.signal, headers: { Origin: 'https://localhost:3443', ...(cookie ? { Cookie: cookie } : {}), ...options.headers, ...(body ? { 'Content-Length': Buffer.byteLength(body) } : {}) } }, response => {
         for (const value of response.headers['set-cookie'] || []) {
           assert.match(value, /^__Host-ficus_session=/); assert.match(value, /; Secure/i); assert.match(value, /; HttpOnly/i); assert.match(value, /; SameSite=Lax/i); assert.match(value, /; Path=\//i); assert.doesNotMatch(value, /; Domain=/i);
           cookie = value.split(';')[0]; cookieVerified = true;
         }
-        const chunks = []; response.on('data', chunk => chunks.push(chunk)); response.on('end', () => { const raw = Buffer.concat(chunks), body = raw.toString(); resolve({ ok: response.statusCode < 400, status: response.statusCode, byteLength: raw.length, headers: { get: name => response.headers[name.toLowerCase()] ?? null }, json: async () => JSON.parse(body), text: async () => body }); });
-      }); request.on('error', reject); request.end(options.body);
+        const chunks = []; response.on('data', chunk => chunks.push(chunk)); response.on('end', () => { const raw = Buffer.concat(chunks), body = raw.toString(); resolve({ ok: response.statusCode < 400, status: response.statusCode, byteLength: raw.length, headers: { get: name => response.headers[name.toLowerCase()] ?? null }, json: async () => JSON.parse(body), text: async () => body, blob: async () => new Blob([raw], { type: response.headers['content-type'] }) }); });
+      }); request.on('error', reject); request.end(body);
     });
   }
   const check = (condition, label) => { assert.ok(condition, label); checks++; console.log('PASS ' + label); };
@@ -67,7 +69,9 @@ async function main() {
     if (process.env.FICUS_SQL_COLLECTION_SMOKE === '1') await require('./sql-collection-smoke.cjs')({ loadTs, client, wire, fixture, check });
     if (process.env.FICUS_SQL_LIFECYCLE_SMOKE === '1') await require('./sql-lifecycle-smoke.cjs')({ loadTs, client, wire, fixture, check });
     if (process.env.FICUS_SQL_CARE_SMOKE === '1') await require('./sql-care-smoke.cjs')({ loadTs, client, wire, fixture, check });
-    await api.logout(); const anon = await api.session(); client.setCsrf(anon.csrfToken); check(anon.user === null, 'logout clears protected identity');
+    if (photoSmoke) await require('./sql-photo-smoke.cjs')({ loadTs, wire, fixture, check, php });
+    else await coordinator.logout();
+    const anon = await api.session(); client.setCsrf(anon.csrfToken); check(anon.user === null, 'logout clears protected identity');
     await api.post('password/forgot', { email: 'local@example.invalid' }); const reset = proof('reset_password', 'local@example.invalid'); const nextPassword = require('node:crypto').randomBytes(24).toString('hex');
     await api.post('password/reset', { token: reset, newPassword: nextPassword }); fs.writeFileSync(path.join(directory, 'account.txt'), nextPassword); check(true, 'password reset consumes isolated outbox proof without SMTP');
     await assert.rejects(api.post('password/reset', { token: reset, newPassword: nextPassword }), error => error.status === 422); check(true, 'used reset proof rejected');
@@ -79,6 +83,6 @@ async function main() {
     await api.post('register', { invitationToken, email: 'invited@example.invalid', password: invitedPassword }); const verify = proof('verify_email', 'invited@example.invalid'); await api.post('email/verify', { token: verify });
     const registered = await api.login('invited@example.invalid', invitedPassword); client.setCsrf(registered.csrfToken); check(registered.user.emailVerified, 'invitation registration and verification through existing endpoints'); await api.logout();
     console.log(`PASS ${checks} HTTPS frontend-client smoke assertions`);
-  } finally { agent.destroy(); gateway.closeAllConnections(); gateway.close(); backend.kill(); fs.closeSync(phpLog); }
+  } finally { agent.destroy(); gateway.closeAllConnections(); gateway.close(); backend.kill(); if (phpLog !== 'ignore') fs.closeSync(phpLog); }
 }
 main().catch(error => { console.error('HTTPS synthetic smoke failed; HTTP status: ' + (Number.isInteger(error.status) ? error.status : 'unavailable') + '; sensitive details suppressed.'); process.exitCode = 1; });

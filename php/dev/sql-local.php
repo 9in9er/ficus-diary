@@ -55,6 +55,23 @@ try{
                 $file=$this->directory.'/mail-'.bin2hex(random_bytes(8)).'.json';file_put_contents($file,json_encode($message,JSON_THROW_ON_ERROR));chmod($file,0600);
             }
         },100);
+    }elseif($command==='seed-photo-measurement'){
+        $db=new AuthRepository($pdo);$owner=$db->byEmail('local@example.invalid');$sourceId=getenv('FICUS_LOCAL_PLANT_ID')?:'';
+        if(!$owner||!preg_match('/^p_[a-f0-9]{64}$/D',$sourceId))throw new RuntimeException('Synthetic photo source required');
+        $repo=new PlantRepository($pdo);$source=$repo->get($owner['id'],$sourceId);
+        $files=new \Ficus\LocalFiles($private.'/photos');
+        $keys=['photoKey'=>$source['photo_key'],'photoThumbKey'=>$source['photo_thumb_key']];
+        $files->metadata($owner['id'],$sourceId,$keys);
+        for($i=0;$i<49;$i++){
+            $id=sprintf('photo_measure_%02d',$i);$repo->create($owner['id'],$id,'Photo measurement '.$i);
+            $copies=[];
+            foreach($keys as $key){
+                $copy=\Ficus\LocalFiles::prefix($owner['id'],$id).'photos/'.\Ficus\LocalFiles::uuid().'.webp';
+                if(!copy($files->path($key),$files->path($copy,true)))throw new RuntimeException('Fixture copy failed');
+                $copies[]=$copy;
+            }
+            $db->execute('UPDATE plants SET photo_key=?,photo_thumb_key=?,photo_generation=1 WHERE user_id=? AND id=?',[...$copies,$owner['id'],$id]);
+        }
     }elseif($command==='seed-care-bulk'){
         $db=new AuthRepository($pdo);$owner=$db->byEmail('local@example.invalid');if(!$owner)throw new RuntimeException('Synthetic operator required');
         $repo=new PlantRepository($pdo);

@@ -44,7 +44,7 @@ export default function WishlistCard({ plant, actions, editor, isTrash, isPendin
       {isPending && <CardSavingOverlay />}
       <div className='wishlistCardContent'>
         {editor.editingId === plant.id && !isTrash ? (
-          <WishlistForm form={editor} onSubmit={submitEdit} onCancel={editor.cancelEdit} isSubmitting={isPending} error={editError} photosEnabled={!sqlMode} fieldsDisabled={sqlMode && editor.locked} />
+          <WishlistForm form={editor} onSubmit={submitEdit} onCancel={editor.discard || editor.cancelEdit} isSubmitting={isPending} error={editError} fieldsDisabled={sqlMode && editor.locked} />
         ) : <div className='wishlistCardLayout'>
           <div className='wishlistCardHeader'>
             <h3 className='wishlistName'>{plant.name}</h3>

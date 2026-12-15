@@ -1,9 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { belongs } from '../api/plants';
 import { cents } from '../utils/decimalMoney';
 import { AuthContext } from '../contexts/AuthContext';
 import { SqlApiClient } from '../api/client';
+import { resizePlantPhoto } from '../utils/resizePlantPhoto';
+jest.mock('../utils/resizePlantPhoto', () => ({ resizePlantPhoto: jest.fn() }));
 const previousMode = process.env.REACT_APP_BACKEND;
 process.env.REACT_APP_BACKEND = 'sql-local';
 const SqlPlantsPage = require('./SqlPlantsPage').default;
@@ -19,18 +21,42 @@ jest.mock('../i/icons/grid-5-columns.svg', () => ({ ReactComponent: () => <svg /
 jest.mock('../i/icons/grid-8-columns.svg', () => ({ ReactComponent: () => <svg /> }));
 jest.mock('../i/icons/grid-1-column.svg', () => ({ ReactComponent: () => <svg /> }));
 jest.mock('../i/icons/grid-2-columns.svg', () => ({ ReactComponent: () => <svg /> }));
-const makePlant = (extra = {}) => ({ id: 'p1', name: 'Фикус', price: '0.00', acquiredAt: '2026-03-29', description: 'original', links: [], revision: 1, photoGeneration: 7, photoKey: 'synthetic-reference', photoThumbKey: null, photo: null, pinned: false, hidden: false, replanted: false, isWishlisted: false, soldAt: null, deletedAt: null, salePrice: null, createdAt: null, notes: [], notesCount: 0, wateringLog: [], fertilizingLog: [], soilCheckLog: [], wateringSettings: { mode: 'smart' }, wateringCheckOverride: null, careHistoryRevision: 3, careHistoryVersion: 1, ...extra });
+const makePlant = (extra = {}) => ({ id: 'p1', name: 'Фикус', price: '0.00', acquiredAt: '2026-03-29', description: 'original', links: [], revision: 1, photoGeneration: 7, photoKey: 'synthetic-reference', photoThumbKey: 'synthetic-thumbnail-reference', photo: null, pinned: false, hidden: false, replanted: false, isWishlisted: false, soldAt: null, deletedAt: null, salePrice: null, createdAt: null, notes: [], notesCount: 0, wateringLog: [], fertilizingLog: [], soilCheckLog: [], wateringSettings: { mode: 'smart' }, wateringCheckOverride: null, careHistoryRevision: 3, careHistoryVersion: 1, ...extra });
 beforeAll(() => Object.defineProperty(globalThis, 'crypto', { configurable: true, value: require('crypto').webcrypto }));
 afterAll(() => { if (previousMode === undefined) delete process.env.REACT_APP_BACKEND; else process.env.REACT_APP_BACKEND = previousMode; });
 const careForecast = { mode: 'fixed', state: 'today', daysUntilCheck: 0, progress: 100, count: 1, elapsedDays: 1, intervalDays: 1, intervals: [], lastWatering: '2026-12-13T10:00:00.000Z', nextCheck: '2026-12-14T00:00:00.000Z' };
 function setup(items = [makePlant()], wishlist = false, shared = false, initialPath) {
-  const data = { items, settings: { timezone: 'UTC', preferences: {}, revision: 1 }, failure: null, bodies: [] };
+  const data = { items, settings: { timezone: 'UTC', preferences: {}, revision: 1 }, failure: null, bodies: [], draft: null };
   const transport = jest.fn(async (url, options) => {
-    const path = new URL(url).pathname, body = options.body ? JSON.parse(options.body) : null;
-    if (options.method !== 'GET') data.bodies.push({ path, ...options, body });
+    const path = new URL(url).pathname, body = typeof options.body === 'string' ? JSON.parse(options.body) : options.body;
+    if (options.method !== 'GET' && path !== '/api/v1/photo-links') data.bodies.push({ path, ...options, body });
     if (data.failure) { const result = data.failure(path, options); if (result) return result; }
     let result;
-    if (path === '/api/v1/settings') { if (body) { data.settings.preferences = { ...data.settings.preferences, ...body.preferences }; data.settings.revision++; } result = data.settings; }
+    if (path === '/api/v1/photo-links') result = { owner: 'local', items: body.items.map(item => ({ ...item, state: 'local', url: '/api/v1/photo-files?token=synthetic-' + item.variant, expiresIn: 600 })) };
+    else if (path === '/api/v1/photo-drafts') {
+      data.draft = makePlant({ ...body, id: 'hidden-draft', photoGeneration: 0, photoKey: null, photoThumbKey: null });
+      result = { plant: data.draft, state: 'draft', expiresAt: null };
+    } else if (path.endsWith('/photo-uploads')) {
+      result = { uploadId: 'synthetic-upload', url: '/api/v1/photo-files?token=synthetic-upload', expiresIn: 300 };
+    } else if (path === '/api/v1/photo-files') {
+      result = { uploadId: 'synthetic-upload', state: 'uploaded' };
+    } else if (path.endsWith('/prepare')) {
+      result = { uploadId: 'synthetic-upload', state: 'prepared' };
+    } else if (path.endsWith('/commit')) {
+      const id = path.split('/')[4];
+      const row = id === data.draft?.id ? data.draft : data.items.find(value => value.id === id);
+      Object.assign(row, { photo: null, photoKey: 'synthetic-full', photoThumbKey: 'synthetic-thumb', photoGeneration: row.photoGeneration + 1, revision: row.revision + 1 });
+      if (row === data.draft) data.items.push(row);
+      result = { plant: row, receipt: { uploadId: 'synthetic-upload', revision: row.revision, photoGeneration: row.photoGeneration } };
+    } else if (path === '/api/v1/plants/external-photo') {
+      const row = makePlant({ ...body.plant, id: 'external-created', photo: body.photo, photoGeneration: 1, photoKey: null, photoThumbKey: null });
+      data.items.push(row);
+      result = { id: row.id, revision: row.revision, photoGeneration: row.photoGeneration };
+    } else if (path.endsWith('/photo')) {
+      const row = data.items.find(value => value.id === path.split('/')[4]);
+      Object.assign(row, { photo: body.photo ?? null, photoKey: null, photoThumbKey: null, photoGeneration: row.photoGeneration + 1, revision: row.revision + 1 });
+      result = { id: row.id, revision: row.revision, photoGeneration: row.photoGeneration, changed: true };
+    } else if (path === '/api/v1/settings') { if (body) { data.settings.preferences = { ...data.settings.preferences, ...body.preferences }; data.settings.revision++; } result = data.settings; }
     else if (path === '/api/v1/care') {
       const active = data.items.filter(plant => belongs(plant, 'collection') && !plant.hidden);
       const params = new URL(url).searchParams;
@@ -74,7 +100,7 @@ test('collection care writes by revision and refreshes one card with the server 
 test('direct care route uses server counters and writes atomic check against its original cycle', async () => {
   const s = setup([makePlant({ wateringAt: careForecast.lastWatering }), makePlant({ id: 'hidden', hidden: true })], false, true, '/care');
   const row = await screen.findByRole('listitem', { name: 'Фикус' });
-  expect(s.transport.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(['/api/v1/care']);
+  expect(s.transport.mock.calls.filter(([url]) => !url.endsWith('/photo-links')).map(([url]) => new URL(url).pathname)).toEqual(['/api/v1/care']);
   fireEvent.click(within(row).getByRole('button', { name: 'Проверить грунт' }));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Полить' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -83,9 +109,25 @@ test('direct care route uses server counters and writes atomic check against its
   fireEvent.click(screen.getByRole('link', { name: 'Мои растения' }));
   await waitFor(() => expect(s.transport.mock.calls.some(([url]) => new URL(url).pathname === '/api/v1/plants')).toBe(true));
 });
-test('real shared card keeps layout, exact zero price, calendar date and placeholder without photo requests', async () => { const s = setup(); const card = await screen.findByRole('listitem', { name: 'Фикус' }); expect(card).toHaveClass('plantWrap'); expect(within(card).getByText('Цена покупки: 0 ₽')).toBeInTheDocument(); expect(within(card).getByRole('img', { name: /Фотографии будут/ })).toHaveClass('plantPhoto'); expect(s.transport).toHaveBeenCalledTimes(2); expect(s.transport.mock.calls.every(([url]) => url.startsWith('https://localhost:3443/api/v1/'))).toBe(true); });
+test('shared card keeps layout and loads the original only when opened', async () => {
+  const s = setup();
+  const card = await screen.findByRole('listitem', { name: 'Фикус' });
+  expect(card).toHaveClass('plantWrap');
+  expect(within(card).getByText('Цена покупки: 0 ₽')).toBeInTheDocument();
+  const thumb = await within(card).findByRole('img', { name: 'Фикус' });
+  expect(thumb).toHaveClass('plantPhoto');
+  expect(thumb).toHaveAttribute('loading', 'lazy');
+  expect(thumb).toHaveAttribute('src', '/api/v1/photo-files?token=synthetic-thumbnail');
+  const variants = () => s.transport.mock.calls.filter(([url]) => url.endsWith('/photo-links')).flatMap(([, options]) => JSON.parse(options.body).items.map(item => item.variant));
+  expect(variants()).toEqual(['thumbnail']);
+  fireEvent.click(within(card).getByRole('button', { name: 'Увеличить фото: Фикус' }));
+  const dialog = screen.getByRole('dialog', { name: 'Фикус' });
+  expect(await within(dialog).findByRole('img', { name: 'Фикус' })).toHaveAttribute('src', '/api/v1/photo-files?token=synthetic-original');
+  expect(variants()).toEqual(['thumbnail', 'original']);
+  expect(s.transport.mock.calls.every(([url]) => url.startsWith('https://localhost:3443/api/v1/'))).toBe(true);
+});
 test('empty list has empty collection message and no fake card', async () => { setup([]); expect(await screen.findByText('Добавьте первое растение!')).toBeInTheDocument(); expect(screen.queryAllByRole('listitem')).toHaveLength(0); });
-test('creation reuses PlantForm with details and watering but no upload inputs; failed request preserves form', async () => { const s = setup([]); await screen.findByText('Добавьте первое растение!'); fireEvent.click(screen.getByRole('button', { name: 'Добавить растение' })); const form = screen.getByRole('form', { name: 'Данные растения' }); fireEvent.change(within(form).getByLabelText('Название растения'), { target: { value: 'Новый фикус' } }); fireEvent.change(within(form).getByLabelText('Цена покупки, ₽'), { target: { value: '0' } }); expect(form.querySelector('input[type=file]')).toBeNull();
+test('creation reuses PlantForm with details and watering; a failed creation without photo preserves form', async () => { const s = setup([]); await screen.findByText('Добавьте первое растение!'); fireEvent.click(screen.getByRole('button', { name: 'Добавить растение' })); const form = screen.getByRole('form', { name: 'Данные растения' }); fireEvent.change(within(form).getByLabelText('Название растения'), { target: { value: 'Новый фикус' } }); fireEvent.change(within(form).getByLabelText('Цена покупки, ₽'), { target: { value: '0' } }); expect(form.querySelector('input[type=file]')).toBeInTheDocument();
   s.data.failure = (path, options) => options.method === 'POST' ? { ok: false, status: 429, headers: { get: () => '60' }, json: async () => ({ error: { code: 'plant_quota' } }) } : null;
   fireEvent.submit(form); await screen.findAllByText('Достигнут лимит растений.'); expect(within(form).getByLabelText('Название растения')).toHaveValue('Новый фикус'); expect(within(form).getByLabelText('Цена покупки, ₽')).toHaveValue(0);
   s.data.failure = (path, options) => options.method === 'POST' ? { ok: false, status: 503, headers: { get: () => null }, json: async () => ({ error: { code: 'service_unavailable' } }) } : null; fireEvent.submit(form); await screen.findAllByText('Сервис временно недоступен. Повторите позже.'); expect(within(form).getByLabelText('Название растения')).toBeDisabled(); expect(within(form).getByRole('button', { name: 'Сохранить' })).toBeEnabled(); s.data.failure = null; fireEvent.submit(form); await screen.findByRole('listitem', { name: 'Новый фикус' }); expect(s.data.bodies.at(-1).body.price).toBe('0');
@@ -98,17 +140,82 @@ test('conflict keeps draft and rebases only user edits, preserving the other tab
 test('watering settings cancel never sends mutation; save uses shared form 1–365 range', async () => { const s = setup(); const form = await edit(); fireEvent.change(within(form).getByLabelText('Прогнозирование проверки грунта'), { target: { value: 'fixed' } }); const interval = within(form).getByLabelText('Интервал проверки, дней'); expect(interval).toHaveAttribute('min','1'); expect(interval).toHaveAttribute('max','365'); fireEvent.change(interval, { target: { value: '365' } }); fireEvent.click(within(form).getByRole('button', { name: 'Отмена' })); expect(s.data.bodies).toHaveLength(0); });
 test('new note uses endpoint and compact card updates; all notes are loaded on demand only', async () => { const s = setup(); await screen.findByRole('listitem', { name: 'Фикус' }); expect(s.transport.mock.calls.some(([url]) => url.includes('/notes'))).toBe(false); fireEvent.change(screen.getByLabelText('Новая заметка'), { target: { value: 'Синтетическая заметка' } }); fireEvent.click(screen.getByRole('button', { name: 'Сохранить заметку' })); await screen.findByText('Синтетическая заметка'); await waitFor(() => expect(screen.getByLabelText('Новая заметка')).toHaveValue('')); fireEvent.click(screen.getByRole('button', { name: 'Все заметки (1)' })); await waitFor(() => expect(s.transport.mock.calls.some(([url]) => url.includes('/notes?limit=100&offset=0'))).toBe(true)); });
 test('unported actions never claim success or call legacy APIs', async () => { const s = setup(); await screen.findByRole('listitem', { name: 'Фикус' }); expect(screen.getByRole('button', { name: 'iconEmojiDroplet' })).toBeEnabled(); fireEvent.click(screen.getByAltText('menu').closest('button')); expect(screen.getByRole('button', { name: 'Статистика ухода' })).toBeDisabled(); expect(s.data.bodies).toHaveLength(0); });
-test('all filter controls coalesce into one global request and do not show trash warning', async () => { const s = setup(); await screen.findByRole('listitem', { name: 'Фикус' }); fireEvent.click(screen.getByRole('button', { name: 'Скрытые' })); await waitFor(() => expect(s.transport).toHaveBeenCalledTimes(3)); expect(s.transport.mock.calls[2][0]).toContain('hidden=only'); expect(screen.queryByText('Корзина будет подключена на следующем этапе.')).toBeNull(); fireEvent.click(screen.getByRole('button', { name: /Все растения/ })); await waitFor(() => expect(s.transport).toHaveBeenCalledTimes(4)); });
+test('all filter controls coalesce into one global request and do not show trash warning', async () => { const s = setup([makePlant({ photoKey: null })]); await screen.findByRole('listitem', { name: 'Фикус' }); fireEvent.click(screen.getByRole('button', { name: 'Скрытые' })); await waitFor(() => expect(s.transport).toHaveBeenCalledTimes(3)); expect(s.transport.mock.calls[2][0]).toContain('hidden=only'); expect(screen.queryByText('Корзина будет подключена на следующем этапе.')).toBeNull(); fireEvent.click(screen.getByRole('button', { name: /Все растения/ })); await waitFor(() => expect(s.transport).toHaveBeenCalledTimes(4)); });
 test('logout invalidation immediately removes all visible account data', async () => { const s = setup(); await screen.findByRole('listitem', { name: 'Фикус' }); s.view.unmount(); s.client.invalidate(); expect(screen.queryByText('Фикус')).toBeNull(); });
 test('SQL grid and mobile compact controls persist preferences through the shared toolbar', async () => { const s = setup(); await screen.findByRole('listitem', { name: 'Фикус' }); fireEvent.click(screen.getByRole('button', { name: /Компактные:/ })); await waitFor(() => expect(screen.getByRole('list', { name: 'Растения' })).toHaveClass('plantListWrap--compact')); expect(s.data.settings.preferences.plantsGridColumns).toBe(8); fireEvent.click(screen.getByRole('button', { name: 'Компактный вид: 2 карточки в ряду' })); await waitFor(() => expect(screen.getByRole('list', { name: 'Растения' })).toHaveClass('plantListWrap--mobile-compact')); expect(s.data.settings.preferences.plantsMobileCompact).toBe(true); expect(screen.getByRole('button', { name: 'Архив' })).toBeEnabled(); });
 test('legacy note text survives conflict and explicit revision reload before individual edit/delete', async () => { const note = { id: 'n1', revision: 1, createdAt: '2026-12-14T12:00:00Z', text: 'x'.repeat(5000) }; const s = setup([makePlant({ notes: [note], notesCount: 1 })]); await screen.findByRole('listitem', { name: 'Фикус' }); fireEvent.click(screen.getByRole('button', { name: 'Редактировать заметку' })); expect(screen.getByLabelText('Текст заметки')).toHaveValue('x'.repeat(5000)); fireEvent.change(screen.getByLabelText('Текст заметки'), { target: { value: 'Сокращённый текст' } }); s.data.items[0].notes[0] = { ...note, revision: 2, text: 'other tab' };
   s.data.failure = (path, options) => path.includes('/notes/') && options.method === 'PATCH' ? { ok: false, status: 409, headers: { get: () => null }, json: async () => ({ error: { code: 'revision_conflict' } }) } : null;
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения заметки' })); await screen.findByRole('button', { name: 'Загрузить актуальные заметки' }); expect(screen.getByLabelText('Текст заметки')).toHaveValue('Сокращённый текст'); fireEvent.click(screen.getByRole('button', { name: 'Загрузить актуальные заметки' })); await waitFor(() => expect(screen.getByRole('button', { name: 'Сохранить изменения заметки' })).toBeEnabled()); s.data.failure = null; fireEvent.click(screen.getByRole('button', { name: 'Сохранить изменения заметки' })); await waitFor(() => expect(screen.queryByLabelText('Текст заметки')).toBeNull()); expect(s.data.bodies.at(-1).headers['If-Match']).toBe('2'); expect(s.data.items[0].notes[0].text).toBe('Сокращённый текст'); fireEvent.click(screen.getByRole('button', { name: 'Удалить заметку' })); await screen.findByText('Пока нет заметок.'); expect(s.data.bodies.at(-1).method).toBe('DELETE');
 });
-test('background same-account confirmation retains an unsaved note and does not reload its card list', async () => { const s = setup(); await screen.findByRole('listitem', { name: 'Фикус' }); fireEvent.change(screen.getByLabelText('Новая заметка'), { target: { value: 'Черновик' } }); s.view.rerender(<MemoryRouter><AuthContext.Provider value={{ user: { id: 'local' }, apiClient: s.client }}><SqlPlantsPage /></AuthContext.Provider></MemoryRouter>); await waitFor(() => expect(screen.getByLabelText('Новая заметка')).toHaveValue('Черновик')); expect(s.transport).toHaveBeenCalledTimes(2); fireEvent.change(screen.getByLabelText('Новая заметка'), { target: { value: '' } }); await waitFor(() => expect(s.transport).toHaveBeenCalledTimes(4)); });
-test('wishlist uses shared card/form and its own preferences without reading other sections',async()=>{const s=setup([makePlant({isWishlisted:true,price:'1500–2000 ₽'})],true); await screen.findByRole('listitem',{name:'Фикус'}); expect(s.transport.mock.calls.filter(([url])=>new URL(url).pathname==='/api/v1/plants').every(([url])=>url.includes('state=wishlist'))).toBe(true); expect(screen.queryByLabelText('Новая заметка')).toBeNull(); fireEvent.click(screen.getByRole('button',{name:'Действия с растением'})); fireEvent.click(screen.getByRole('button',{name:'Редактировать'})); const form=screen.getByRole('form',{name:'Данные растения в вишлисте'}); expect(form.querySelector('input[type=file]')).toBeNull(); expect(within(form).getByLabelText('Примерная цена')).toHaveValue('1500–2000 ₽'); fireEvent.change(within(form).getByLabelText('Описание'),{target:{value:'wish edited'}}); fireEvent.submit(form); await waitFor(()=>expect(screen.queryByRole('form')).toBeNull()); expect(s.data.bodies[0].body).toEqual({description:'wish edited'}); fireEvent.change(screen.getByLabelText('Сортировать растения'),{target:{value:'name'}}); await waitFor(()=>expect(s.data.settings.preferences.wishlistSortMode).toBe('name')); expect(s.data.settings.preferences.plantsSortMode).toBeUndefined();});
+test('background same-account confirmation retains an unsaved note and does not reload its card list', async () => { const s = setup([makePlant({ photoKey: null })]); await screen.findByRole('listitem', { name: 'Фикус' }); fireEvent.change(screen.getByLabelText('Новая заметка'), { target: { value: 'Черновик' } }); s.view.rerender(<MemoryRouter><AuthContext.Provider value={{ user: { id: 'local' }, apiClient: s.client }}><SqlPlantsPage /></AuthContext.Provider></MemoryRouter>); await waitFor(() => expect(screen.getByLabelText('Новая заметка')).toHaveValue('Черновик')); expect(s.transport).toHaveBeenCalledTimes(2); fireEvent.change(screen.getByLabelText('Новая заметка'), { target: { value: '' } }); await waitFor(() => expect(s.transport).toHaveBeenCalledTimes(4)); });
+test('wishlist uses shared card/form and its own preferences without reading other sections',async()=>{const s=setup([makePlant({isWishlisted:true,price:'1500–2000 ₽'})],true); await screen.findByRole('listitem',{name:'Фикус'}); expect(s.transport.mock.calls.filter(([url])=>new URL(url).pathname==='/api/v1/plants').every(([url])=>url.includes('state=wishlist'))).toBe(true); expect(screen.queryByLabelText('Новая заметка')).toBeNull(); fireEvent.click(screen.getByRole('button',{name:'Действия с растением'})); fireEvent.click(screen.getByRole('button',{name:'Редактировать'})); const form=screen.getByRole('form',{name:'Данные растения в вишлисте'}); expect(form.querySelector('input[type=file]')).toBeInTheDocument(); expect(within(form).getByLabelText('Примерная цена')).toHaveValue('1500–2000 ₽'); fireEvent.change(within(form).getByLabelText('Описание'),{target:{value:'wish edited'}}); fireEvent.submit(form); await waitFor(()=>expect(screen.queryByRole('form')).toBeNull()); expect(s.data.bodies[0].body).toEqual({description:'wish edited'}); fireEvent.change(screen.getByLabelText('Сортировать растения'),{target:{value:'name'}}); await waitFor(()=>expect(s.data.settings.preferences.wishlistSortMode).toBe('name')); expect(s.data.settings.preferences.plantsSortMode).toBeUndefined();});
 test('wishlist create preserves raw price and independent grid preference',async()=>{const s=setup([],true); await screen.findByText('Добавьте первое растение в вишлист!'); fireEvent.click(screen.getByRole('button',{name:'Добавить в вишлист'})); const form=screen.getByRole('form',{name:'Данные растения в вишлисте'}); fireEvent.change(within(form).getByLabelText('Название растения'),{target:{value:'Желание'}}); fireEvent.change(within(form).getByLabelText('Примерная цена'),{target:{value:'0'}}); fireEvent.submit(form); await screen.findByRole('listitem',{name:'Желание'}); expect(s.data.bodies[0].body).toMatchObject({isWishlisted:true,price:'0'}); fireEvent.click(screen.getByRole('button',{name:/Крупные: 2/})); await waitFor(()=>expect(s.data.settings.preferences.wishlistGridColumns).toBe(2)); expect(s.data.settings.preferences.plantsGridColumns).toBeUndefined();});
 test('shared lifecycle UI preserves one ID through acquire/sale/trash/restore/cancel and uses server summary',async()=>{const s=setup([makePlant({isWishlisted:true,price:'0.10'})],true,true); await screen.findByRole('listitem',{name:'Фикус'}); fireEvent.click(screen.getByRole('button',{name:'Уже у меня'})); await screen.findByText('Перемещение выполнено.'); expect(screen.queryByRole('listitem',{name:'Фикус'})).toBeNull(); fireEvent.click(screen.getByRole('link',{name:'Мои растения'})); await screen.findByRole('listitem',{name:'Фикус'}); fireEvent.click(screen.getByAltText('menu').closest('button')); fireEvent.click(screen.getByRole('button',{name:'Продано'})); const sale=screen.getByRole('dialog',{name:'Продажа растения'}); fireEvent.change(within(sale).getByLabelText('Цена продажи, ₽'),{target:{value:'0.30'}}); fireEvent.change(within(sale).getByLabelText('Дата продажи'),{target:{value:'2026-03-29'}}); fireEvent.click(within(sale).getByRole('button',{name:'Отметить проданным'})); await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull()); fireEvent.click(screen.getByRole('button',{name:'Архив'})); await screen.findByRole('listitem',{name:'Фикус'}); await waitFor(()=>expect(within(screen.getByRole('region',{name:'Сводка продаж'})).getByText('0,3 ₽')).toBeInTheDocument()); fireEvent.click(screen.getByAltText('menu').closest('button')); fireEvent.click(screen.getByAltText('iconEmojiWastebasket').closest('button')); await waitFor(()=>expect(screen.queryByRole('listitem',{name:'Фикус'})).toBeNull()); fireEvent.click(screen.getByRole('button',{name:'Корзина'})); await screen.findByRole('listitem',{name:'Фикус'}); expect(screen.getByRole('button',{name:'Удалить растение навсегда'})).toBeDisabled(); fireEvent.click(screen.getByRole('button',{name:'Восстановить растение'})); await screen.findByText('Корзина пуста.'); fireEvent.click(screen.getByRole('button',{name:'Проданные'})); await screen.findByRole('listitem',{name:'Фикус'}); expect(s.data.items[0].soldAt).toBe('2026-03-29'); fireEvent.click(screen.getByAltText('menu').closest('button')); fireEvent.click(screen.getByRole('button',{name:'Отменить продажу'})); fireEvent.click(screen.getByRole('button',{name:'Вернуть в коллекцию'})); await waitFor(()=>expect(screen.queryByRole('listitem',{name:'Фикус'})).toBeNull()); fireEvent.click(screen.getByRole('button',{name:/Все растения/})); await screen.findByRole('listitem',{name:'Фикус'}); expect(s.data.items[0]).toMatchObject({id:'p1',price:'0.10',salePrice:null,soldAt:null,photoKey:'synthetic-reference',photoGeneration:7}); expect(s.transport.mock.calls.filter(([url,options])=>new URL(url).pathname==='/api/v1/settings'&&options.method==='GET')).toHaveLength(1);});
 test('wishlist trash restore keeps wishlist flag and blocks permanent delete',async()=>{const s=setup([makePlant({isWishlisted:true,soldAt:'2026-03-29'})],true); await screen.findByRole('listitem',{name:'Фикус'}); fireEvent.click(screen.getByRole('button',{name:'Действия с растением'})); fireEvent.click(screen.getByRole('button',{name:'Удалить'})); await screen.findByText('Добавьте первое растение в вишлист!'); fireEvent.click(screen.getByRole('button',{name:'Корзина'})); await screen.findByRole('listitem',{name:'Фикус'}); expect(screen.getByRole('button',{name:'Удалить навсегда'})).toBeDisabled(); fireEvent.click(screen.getByRole('button',{name:'Восстановить'})); await screen.findByText('Корзина пуста.'); fireEvent.click(screen.getByRole('button',{name:/Все желания/})); await screen.findByRole('listitem',{name:'Фикус'}); expect(s.data.items[0]).toMatchObject({id:'p1',isWishlisted:true,soldAt:'2026-03-29',deletedAt:null}); expect(s.data.bodies.every(row=>row.method!=='DELETE')).toBe(true);});
-test('sale network error preserves and locks exact fields; manual retry retains key',async()=>{const s=setup(); await screen.findByRole('listitem',{name:'Фикус'}); fireEvent.click(screen.getByAltText('menu').closest('button')); fireEvent.click(screen.getByRole('button',{name:'Продано'})); const sale=screen.getByRole('dialog',{name:'Продажа растения'}); fireEvent.change(within(sale).getByLabelText('Цена продажи, ₽'),{target:{value:'0.10'}}); s.data.failure=(path,options)=>path.endsWith('/sale')&&options.method==='POST'?{ok:false,status:503,headers:{get:()=>null},json:async()=>({error:{code:'service_unavailable'}})}:null; fireEvent.click(within(sale).getByRole('button',{name:'Отметить проданным'})); await within(sale).findByRole('alert'); expect(within(sale).getByLabelText('Цена продажи, ₽')).toHaveValue(0.1); expect(within(sale).getByLabelText('Цена продажи, ₽')).toBeDisabled(); s.data.failure=null; fireEvent.click(within(sale).getByRole('button',{name:'Отметить проданным'})); await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull()); expect(s.data.bodies[0].headers['Idempotency-Key']).toBe(s.data.bodies[1].headers['Idempotency-Key']); expect(s.data.bodies[1].body.salePrice).toBe('0.10');});
+test('sale network error preserves and locks exact fields; manual retry retains key',async()=>{const s=setup([makePlant({photoKey:null})]); await screen.findByRole('listitem',{name:'Фикус'}); fireEvent.click(screen.getByAltText('menu').closest('button')); fireEvent.click(screen.getByRole('button',{name:'Продано'})); const sale=screen.getByRole('dialog',{name:'Продажа растения'}); fireEvent.change(within(sale).getByLabelText('Цена продажи, ₽'),{target:{value:'0.10'}}); s.data.failure=(path,options)=>path.endsWith('/sale')&&options.method==='POST'?{ok:false,status:503,headers:{get:()=>null},json:async()=>({error:{code:'service_unavailable'}})}:null; fireEvent.click(within(sale).getByRole('button',{name:'Отметить проданным'})); await within(sale).findByRole('alert'); expect(within(sale).getByLabelText('Цена продажи, ₽')).toHaveValue(0.1); expect(within(sale).getByLabelText('Цена продажи, ₽')).toBeDisabled(); s.data.failure=null; fireEvent.click(within(sale).getByRole('button',{name:'Отметить проданным'})); await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull()); expect(s.data.bodies[0].headers['Idempotency-Key']).toBe(s.data.bodies[1].headers['Idempotency-Key']); expect(s.data.bodies[1].body.salePrice).toBe('0.10');});
 test('sale revision conflict retains input and explicitly reloads before retry',async()=>{const s=setup(); await screen.findByRole('listitem',{name:'Фикус'}); fireEvent.click(screen.getByAltText('menu').closest('button')); fireEvent.click(screen.getByRole('button',{name:'Продано'})); const sale=screen.getByRole('dialog',{name:'Продажа растения'}); fireEvent.change(within(sale).getByLabelText('Цена продажи, ₽'),{target:{value:'0.20'}}); s.data.items[0].revision=2; fireEvent.click(within(sale).getByRole('button',{name:'Отметить проданным'})); await within(sale).findByRole('alert'); expect(within(sale).getByLabelText('Цена продажи, ₽')).toHaveValue(0.2); fireEvent.click(within(sale).getByRole('button',{name:'Загрузить актуальное состояние'})); await within(sale).findByText('Версия обновлена. Проверьте сохранённые поля перед повтором.'); fireEvent.click(within(sale).getByRole('button',{name:'Отметить проданным'})); await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull()); expect(s.data.bodies.at(-1).headers['If-Match']).toBe('2');});
+
+test('local form saves through the hidden draft, preserves input on failure and releases the preview after retry', async () => {
+  const savedCreate = URL.createObjectURL, savedRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = jest.fn(() => 'blob:synthetic-preview');
+  URL.revokeObjectURL = jest.fn();
+  const blob = new Blob(['synthetic'], { type: 'image/webp' });
+  resizePlantPhoto.mockResolvedValueOnce(blob);
+  try {
+    const s = setup([]);
+    await screen.findByText('Добавьте первое растение!');
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить растение' }));
+    const form = screen.getByRole('form', { name: 'Данные растения' });
+    fireEvent.change(within(form).getByLabelText('Название растения'), { target: { value: 'Синтетическое фото' } });
+    fireEvent.change(within(form).getByLabelText('Фотография растения', { selector: 'input' }), { target: { files: [new File(['fixture'], 'synthetic.webp', { type: 'image/webp' })] } });
+    const preview = await within(form).findByRole('img', { name: 'Предпросмотр фотографии' });
+    expect(preview).toHaveAttribute('src', 'blob:synthetic-preview');
+    s.data.failure = path => path.endsWith('/prepare') ? { ok: false, status: 503, headers: { get: () => null }, json: async () => ({ error: { code: 'unavailable' } }) } : null;
+    fireEvent.submit(form);
+    await within(form).findByRole('alert');
+    expect(s.data.items).toHaveLength(0);
+    expect(within(form).getByLabelText('Название растения')).toHaveValue('Синтетическое фото');
+    s.data.failure = null;
+    fireEvent.submit(form);
+    await screen.findByRole('listitem', { name: 'Синтетическое фото' });
+    expect(s.data.bodies.map(row => row.path)).toEqual([
+      '/api/v1/photo-drafts', '/api/v1/photo-drafts/hidden-draft/photo-uploads', '/api/v1/photo-files',
+      '/api/v1/plants/hidden-draft/photo-uploads/synthetic-upload/prepare',
+      '/api/v1/plants/hidden-draft/photo-uploads/synthetic-upload/prepare',
+      '/api/v1/plants/hidden-draft/photo-uploads/synthetic-upload/commit',
+    ]);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:synthetic-preview');
+  } finally { URL.createObjectURL = savedCreate; URL.revokeObjectURL = savedRevoke; }
+});
+
+test('photo observer defers requests and image failure allows one automatic-link refresh action', async () => {
+  const savedObserver = global.IntersectionObserver;
+  const observe = jest.fn(), disconnect = jest.fn();
+  let reveal;
+  global.IntersectionObserver = jest.fn(callback => { reveal = callback; return { observe, disconnect }; });
+  try {
+    const s = setup();
+    const card = await screen.findByRole('listitem', { name: 'Фикус' });
+    expect(observe).toHaveBeenCalledWith(card);
+    const calls = () => s.transport.mock.calls.filter(([url]) => url.endsWith('/photo-links'));
+    expect(calls()).toHaveLength(0);
+    act(() => reveal([{ isIntersecting: true }]));
+    fireEvent.error(await within(card).findByRole('img', { name: 'Фикус' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Повторить' }));
+    fireEvent.error(await within(card).findByRole('img', { name: 'Фикус' }));
+    expect(within(card).queryByRole('button', { name: 'Повторить' })).toBeNull();
+    expect(calls()).toHaveLength(2);
+  } finally { global.IntersectionObserver = savedObserver; }
+});
+
+test('detach from the shared editor uses the photo endpoint and keeps the remaining plant fields', async () => {
+  const s = setup();
+  const form = await edit();
+  fireEvent.click(within(form).getByRole('button', { name: 'Удалить фото' }));
+  fireEvent.change(within(form).getByLabelText('Описание'), { target: { value: 'Ещё описание' } });
+  fireEvent.submit(form);
+  await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
+  expect(s.data.bodies[0]).toMatchObject({ method: 'DELETE', path: '/api/v1/plants/p1/photo', body: { photoGeneration: 7 }, headers: { 'If-Match': '1' } });
+  expect(s.data.bodies[1]).toMatchObject({ method: 'PATCH', path: '/api/v1/plants/p1', body: { description: 'Ещё описание' }, headers: { 'If-Match': '2' } });
+  expect(s.data.items[0]).toMatchObject({ photoKey: null, photoThumbKey: null, photoGeneration: 8 });
+});

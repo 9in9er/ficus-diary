@@ -51,7 +51,7 @@ function FileDropzone({ id, onChange, onFileDrop, disabled }) {
   </div>;
 }
 
-function UrlPreview({ url, status, onStatusChange, className }) {
+function UrlPreview({ url, status, onStatusChange, className, privateReferrer }) {
   const [previewUrl, setPreviewUrl] = useState('');
   const [attempt, setAttempt] = useState(0);
 
@@ -70,7 +70,7 @@ function UrlPreview({ url, status, onStatusChange, className }) {
 
   return <div className='photoUrlPreview'>
     {previewUrl === url && <img key={`${url}-${attempt}`} className={`plantPhotoPreview ${className}`.trim()}
-      src={url} alt='Предпросмотр фотографии' hidden={status === 'error'}
+      src={url} referrerPolicy={privateReferrer ? 'no-referrer' : undefined} alt='Предпросмотр фотографии' hidden={status === 'error'}
       onLoad={() => onStatusChange(url, 'loaded')} onError={() => onStatusChange(url, 'error')} />}
     {status === 'loading' && <p className='photoHint' role='status'>Загружаем изображение…</p>}
     {status === 'error' && <div className='formError' role='alert'>
@@ -85,7 +85,8 @@ export default function PlantPhotoInput({ form, disabled = false, previewClassNa
   const id = useId();
   const isUrl = draft.photoSource === 'url';
   const url = (draft.photoUrl || '').trim();
-  const invalidUrl = !!url && !isHttpPhotoUrl(url);
+  const validUrl = form.validPhotoUrl || isHttpPhotoUrl;
+  const invalidUrl = !!url && !validUrl(url);
 
   return <section className='plantPhotoInput' aria-label='Настройка фотографии растения'>
     <div id={`${id}-title`} className='photoTitle'>Фотография растения</div>
@@ -101,12 +102,13 @@ export default function PlantPhotoInput({ form, disabled = false, previewClassNa
         value={draft.photoUrl} onChange={(event) => setPhotoUrl(event.target.value)}
         placeholder='https://example.com/plant' disabled={disabled} required
         aria-invalid={invalidUrl} aria-describedby={`${id}-hint${invalidUrl ? ` ${id}-error` : ''}`} />
-      <p id={`${id}-hint`} className='photoHint'>Укажите прямую ссылку на изображение с http:// или https://, а не на страницу сайта.</p>
-      {invalidUrl && <p id={`${id}-error`} className='formError' role='alert'>Введите корректную ссылку с http:// или https://.</p>}
-      {isHttpPhotoUrl(url) && <UrlPreview url={url} status={draft.photoUrlStatus} onStatusChange={setPhotoUrlStatus} className={previewClassName} />}
+      <p id={`${id}-hint`} className='photoHint'>{form.validPhotoUrl ? 'Укажите прямую ссылку на изображение с https://.' : 'Укажите прямую ссылку на изображение с http:// или https://, а не страницу сайта.'}</p>
+      {invalidUrl && <p id={`${id}-error`} className='formError' role='alert'>{form.validPhotoUrl ? 'Введите корректную ссылку с https://.' : 'Введите корректную ссылку с http:// или https://.'}</p>}
+      {validUrl(url) && <UrlPreview privateReferrer={!!form.validPhotoUrl} url={url} status={draft.photoUrlStatus} onStatusChange={setPhotoUrlStatus} className={previewClassName} />}
     </> : <>
       <FileDropzone id={id} onChange={handlePhotoChange} onFileDrop={handlePhotoFile} disabled={disabled} />
       <PlantPhotoPreview plant={draft} className={previewClassName} />
     </>}
+    {form.removePhoto && <button className='btn' type='button' disabled={disabled} onClick={form.removePhoto}>Удалить фото</button>}
   </section>;
 }
