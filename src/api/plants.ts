@@ -251,6 +251,13 @@ export class PlantStore {
     if (patch.plantsSortMode && this.active === 'collection') await this.setQuery({ sort: current.preferences.plantsSortMode || 'date' });
     if (patch.wishlistSortMode && this.active === 'wishlist') await this.setQuery({ sort: current.preferences.wishlistSortMode || 'date' });
   }
+  async timezone(timezone: string): Promise<void> {
+    const settings = this.state.settings;
+    if (!settings) throw new ApiError(0, 'settings_not_ready');
+    if (settings.timezone === timezone) return;
+    const result = await this.mutate<{ revision: number }>('settings', '/api/v1/settings', 'PATCH', { timezone }, settings.revision);
+    this.acceptSettings({ ...settings, timezone, revision: result.revision });
+  }
   async refreshSettings(): Promise<void> { const epoch = this.epoch, settings = await this.api.settings(); this.current(epoch); this.acceptSettings(settings); }
   get summaryDateFilter(): DateFilter { return this.summaryFilter; }
   setSummaryFilter(filter: DateFilter): Promise<void> {

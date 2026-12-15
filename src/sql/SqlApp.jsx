@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, Link, Outlet } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, Outlet } from 'react-router-dom';
 import { AuthProvider } from '../contexts/AuthContext';
 import { useAuth } from '../hooks/useAuth';
 import AuthGuard from '../components/AuthGuard';
+import SqlAccountPage from './SqlAccountPage';
 import Header from '../components/Header';
 import { assertLocalOrigin } from '../api/client';
 import { takeAction } from './action';
@@ -25,7 +26,7 @@ export function errorText(error) {
   return messages[error?.code] || ({ 403: 'Действие недоступно. Проверьте сессию.', 409: 'Данные изменились. Обновите страницу.', 422: 'Проверьте введённые данные.', 503: 'Сервис временно недоступен. Повторите позже.' })[error?.status] || 'Не удалось выполнить запрос. Проверьте соединение и повторите попытку.';
 }
 const modeFor = { invitation: 'register', verify_email: 'verify', reset_password: 'reset', email_change: 'email-change', activation_email: 'activate-finish', invalid: 'invalid' };
-const titles = { login: 'Вход в аккаунт', register: 'Регистрация по приглашению', forgot: 'Восстановление пароля', reset: 'Новый пароль', verify: 'Подтверждение email', 'email-change': 'Подтверждение нового email', activate: 'Активация аккаунта', 'activate-finish': 'Завершение активации', invalid: 'Ссылка недействительна' };
+const titles = { login: 'Вход в аккаунт', register: 'Регистрация по приглашению', forgot: 'Восстановление пароля', resend: 'Повторное подтверждение почты', reset: 'Новый пароль', verify: 'Подтверждение email', 'email-change': 'Подтверждение нового email', activate: 'Активация аккаунта', 'activate-finish': 'Завершение активации', invalid: 'Ссылка недействительна' };
 
 export function SqlAuthScreen({ initialAction = null, consumeAction }) {
   const auth = useAuth();
@@ -62,6 +63,7 @@ export function SqlAuthScreen({ initialAction = null, consumeAction }) {
       if (mode === 'login') await auth.login(email, password);
       else if (mode === 'register') await auth.authAction('register', { invitationToken: proof.current, email, password });
       else if (mode === 'forgot') await auth.authAction('password/forgot', { email });
+      else if (mode === 'resend') await auth.authAction('email/resend', { email });
       else if (mode === 'activate') await auth.authAction('activation/start', { grant, email });
       else if (mode === 'reset') await auth.authAction('password/reset', { token: proof.current, newPassword: password });
       else if (mode === 'verify') await auth.authAction('email/verify', { token: proof.current });
@@ -70,7 +72,7 @@ export function SqlAuthScreen({ initialAction = null, consumeAction }) {
       if (!mounted.current || current !== generation.current) return;
       proof.current = '';
       setFields({ email: '', password: '', grant: '' });
-      if (['register', 'forgot', 'activate'].includes(mode)) setFeedback('Если данные подходят, письмо с дальнейшими инструкциями будет подготовлено.');
+      if (['register', 'forgot', 'resend', 'activate'].includes(mode)) setFeedback('Если данные подходят, письмо с дальнейшими инструкциями будет подготовлено.');
       else if (mode !== 'login') { proof.current = ''; setFeedback('Готово. Теперь можно войти в аккаунт.'); if (['reset', 'email-change'].includes(mode)) await auth.retrySession(); }
     } catch (failure) { if (mounted.current && current === generation.current) setError(errorText(failure)); }
     finally { locked.current = false; if (mounted.current) { setBusy(false); setFields(value => ({ ...value, password: '', grant: '' })); } }
@@ -78,7 +80,7 @@ export function SqlAuthScreen({ initialAction = null, consumeAction }) {
   if (auth.authLoading) return <p role='status'>Проверяем сессию…</p>;
   if (auth.authError) return <div role='alert'>Не удалось проверить сессию. <button onClick={auth.retrySession}>Повторить проверку</button></div>;
   if (auth.user && mode === 'login') return <Navigate to='/' replace />;
-  const email = ['login', 'register', 'forgot', 'activate'].includes(mode);
+  const email = ['login', 'register', 'forgot', 'resend', 'activate'].includes(mode);
   const password = ['login', 'register', 'reset', 'activate-finish'].includes(mode);
   const grant = ['activate', 'activate-finish'].includes(mode);
   return <div className='mainBlock'><Header showCount={false} /><div className='authScreen'>
@@ -91,16 +93,9 @@ export function SqlAuthScreen({ initialAction = null, consumeAction }) {
       {mode === 'invalid' ? <p>Откройте полную ссылку из письма или запросите новую.</p> : <button className='btn btnSubmit' disabled={busy || !!feedback} type='submit'>{busy ? 'Выполняем…' : mode === 'login' ? 'Войти' : 'Продолжить'}</button>}
       {error && <div className='authError' role='alert'>{error} <button type='button' disabled={busy} onClick={auth.retrySession}>Обновить сессию</button></div>}
       {feedback && <p role='status'>{feedback}</p>}
-      <div className='authToggle'><button className='btn btnToggle' type='button' disabled={busy} onClick={() => changeMode('login')}>Вход</button><button className='btn btnToggle' type='button' disabled={busy} onClick={() => changeMode('forgot')}>Забыли пароль?</button><button className='btn btnToggle' type='button' disabled={busy} onClick={() => changeMode('activate')}>Активация</button></div>
+      <div className='authToggle'><button className='btn btnToggle' type='button' disabled={busy} onClick={() => changeMode('login')}>Вход</button><button className='btn btnToggle' type='button' disabled={busy} onClick={() => changeMode('forgot')}>Забыли пароль?</button><button type='button' className='btn btnToggle' disabled={busy} onClick={() => changeMode('resend')}>Подтвердить почту</button><button className='btn btnToggle' type='button' disabled={busy} onClick={() => changeMode('activate')}>Активация</button></div>
       <small>Регистрация доступна только по приглашению.</small>
     </form></div></div>;
-}
-function LocalAccount() {
-  const { user, logout, reauth } = useAuth();
-  const [password, setPassword] = useState(''), [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
-  return <div className='mainBlock'><Header showCount={false} /><p>Локальный SQL-режим: {user.email}</p>
-    <form onSubmit={async e => { e.preventDefault(); if (busy) return; setBusy(true); try { await reauth(password); setMessage('Личность подтверждена.'); } catch (error) { setMessage(errorText(error)); } finally { setPassword(''); setBusy(false); } }}><label>Подтвердите пароль<input type='password' autoComplete='current-password' required value={password} disabled={busy} onChange={e => setPassword(e.target.value)} /></label><button disabled={busy}>Подтвердить</button></form><p role='status'>{message}</p>
-    <button disabled={busy} onClick={() => { void logout(); }}>Выйти</button> <Link to='/'>На главную</Link></div>;
 }
 export default function SqlApp() {
   assertLocalOrigin(window.location.origin);
@@ -116,6 +111,7 @@ export default function SqlApp() {
       <Route path='/wishlist' element={<SqlPlantsPage isWishlist />} />
       <Route path='/care' element={<SqlCarePage />} />
     </Route>
-    <Route path='*' element={<AuthGuard><LocalAccount /></AuthGuard>} />
+    <Route path='/account' element={<AuthGuard><SqlAccountPage /></AuthGuard>} />
+    <Route path='*' element={<Navigate to='/plants' replace />} />
   </Routes></AuthProvider></BrowserRouter>;
 }

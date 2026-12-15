@@ -32,3 +32,12 @@ test('early fragment extraction is single-read and removes global vault', () => 
 test('malformed fragments are scrubbed and rejected', () => { const surface = { location: { pathname: '/auth/action', search: '', hash: '#purpose=unknown&token=secret' }, history: { replaceState: jest.fn() } }; captureAction(surface); expect(takeAction()).toEqual({ purpose: 'invalid' }); expect(surface.history.replaceState).toHaveBeenCalled(); });
 test.each([403, 409, 422, 429, 503])('safe UI explains %s without reflecting private server messages', status => { expect(errorText({ status, message: token, retryAfter: 3 })).not.toContain(token); expect(errorText({ status, retryAfter: 3 }).length).toBeGreaterThan(10); });
 test('background session network error hides protected inputs but preserves unsaved state until retry', () => { const user = { id: 'local' }; const view = render(<AuthContext.Provider value={{ user, retainGuardState: true }}><AuthGuard><input aria-label='unsaved' defaultValue='draft' /></AuthGuard></AuthContext.Provider>); fireEvent.change(screen.getByLabelText('unsaved'), { target: { value: 'retained' } }); view.rerender(<AuthContext.Provider value={{ user, retainGuardState: true, authError: {}, retrySession: jest.fn() }}><AuthGuard><input aria-label='unsaved' defaultValue='draft' /></AuthGuard></AuthContext.Provider>); expect(screen.getByLabelText('unsaved')).not.toBeVisible(); view.rerender(<AuthContext.Provider value={{ user, retainGuardState: true }}><AuthGuard><input aria-label='unsaved' defaultValue='draft' /></AuthGuard></AuthContext.Provider>); expect(screen.getByLabelText('unsaved')).toHaveValue('retained'); });
+
+test('unverified accounts can request confirmation without a sign-in or identity disclosure', async () => {
+  const auth = setup();
+  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить почту' }));
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'demo@example.invalid' } });
+  fireEvent.submit(screen.getByRole('button', { name: 'Продолжить' }).closest('form'));
+  expect(await screen.findByRole('status')).toHaveTextContent('Если данные подходят');
+  expect(auth.authAction).toHaveBeenCalledWith('email/resend', { email: 'demo@example.invalid' });
+});

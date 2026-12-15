@@ -25,6 +25,8 @@ export default function SqlAuthProvider({ children }) {
     retrySession: () => ref.current?.retry(), login: (email, password) => ref.current.login(email, password),
     logout: () => ref.current.logout(), reauth: password => ref.current.reauth(password),
     authAction: (route, body) => ref.current.api.post(route, body),
+    changeEmail: email => ref.current.api.changeEmail(email),
+    changePassword: (current, next) => ref.current.changePassword(current, next),
   };
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -68,5 +68,31 @@ export class SqlSession {
     try { const data = await this.api.reauth(password); if (epoch !== this.epoch || this.disposed) throw new ApiError(0, 'stale_response'); this.api.client.invalidate(); this.api.client.setCsrf(data.csrfToken); this.broadcast('changed'); }
     finally { this.finish(); }
   }
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    if (this.busy) throw new ApiError(0, 'auth_busy');
+    this.busy = true;
+    const epoch = ++this.epoch;
+    let changed = false;
+    let uncertain = false;
+    try {
+      const result = await this.api.changePassword(currentPassword, newPassword);
+      if (epoch !== this.epoch || this.disposed) throw new ApiError(0, 'stale_response');
+      if (!result.changed) throw new ApiError(0, 'invalid_response');
+      changed = true;
+      this.broadcast('logout');
+    } catch (error) {
+      // A lost response might already have revoked every session.
+      uncertain = error instanceof ApiError && (!error.status || error.status >= 500);
+      throw error;
+    } finally {
+      if (changed && epoch === this.epoch && !this.disposed) {
+        this.api.client.invalidate();
+        this.publish({ status: 'checking', user: null, error: null });
+        this.refreshAfterBusy = true;
+      }
+      this.finish();
+      if (uncertain && epoch === this.epoch && !this.disposed) void this.check(true);
+    }
+  }
   dispose(): void { this.disposed = true; ++this.epoch; this.api.client.invalidate(); this.api.client.onUnauthorized = null; this.listeners.clear(); }
 }

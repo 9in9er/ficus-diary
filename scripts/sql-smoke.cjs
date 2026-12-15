@@ -28,13 +28,14 @@ function proof(purpose, email) {
 }
 async function main() {
   const cert = fs.readFileSync(process.env.FICUS_LOCAL_TLS_CERT), key = fs.readFileSync(process.env.FICUS_LOCAL_TLS_KEY);
+  const demoSmoke = process.env.FICUS_SQL_DEMO_SMOKE === '1';
   const photoSmoke = process.env.FICUS_SQL_PHOTO_SMOKE === '1';
   const analyticsSmoke = process.env.FICUS_SQL_ANALYTICS_SMOKE === '1';
-  const phpLog = photoSmoke || analyticsSmoke ? 'ignore' : fs.openSync(path.join(directory, 'http.log'), 'a');
+  const phpLog = demoSmoke || photoSmoke || analyticsSmoke ? 'ignore' : fs.openSync(path.join(directory, 'http.log'), 'a');
   const runtime = JSON.parse(fs.readFileSync(path.join(directory, 'runtime.json'), 'utf8'));
   const startBackend = extra => spawn(php, ['-d', 'extension=pdo_mysql', '-S', '127.0.0.1:8086', 'php/dev/next-router.php'], { env: { ...process.env, ...runtime, FICUS_SMTP_SEND_ENABLED: '0', FICUS_PERMANENT_DELETE_ENABLED: '0', FICUS_PHOTO_STORAGE_ROOT: path.join(directory, 'photos'), ...extra }, stdio: ['ignore', phpLog, phpLog] });
-  let backend = startBackend({});
-  const gateway = createGateway({ key, cert, api: 'http://127.0.0.1:8086', frontend: process.env.FICUS_LOCAL_CRA, directory: process.env.FICUS_LOCAL_SQL_BUILD, port: 3443 });
+  let backend = demoSmoke ? null : startBackend({});
+  const gateway = demoSmoke ? null : createGateway({ key, cert, api: 'http://127.0.0.1:8086', frontend: process.env.FICUS_LOCAL_CRA, directory: process.env.FICUS_LOCAL_SQL_BUILD, port: 3443 });
   const agent = new https.Agent({ ca: cert }); let cookie = '', cookieVerified = false, checks = 0;
   async function wire(url, options = {}) {
     const body = options.body instanceof Blob ? Buffer.from(await options.body.arrayBuffer()) : options.body;
@@ -64,12 +65,17 @@ async function main() {
   }
   const check = (condition, label) => { assert.ok(condition, label); checks++; console.log('PASS ' + label); };
   try {
-    await new Promise(resolve => gateway.listen(3443, '127.0.0.1', resolve));
+    if (gateway) await new Promise(resolve => gateway.listen(3443, '127.0.0.1', resolve));
     let ready = false; for (let i = 0; i < 50; i++) { const r = await wire('https://localhost:3443/api/v1/auth/session'); if (r.status === 200) { ready = true; break; } await new Promise(resolve => setTimeout(resolve, 100)); }
     check(ready, 'PHP gateway available through validated HTTPS');
     const html = await (await wire('https://localhost:3443/')).text(); check(html.includes('content="sql-local"'), 'gateway serves explicit React SQL build');
     const script = html.match(/src="([^"\s]+\/(?:main\.[^"\s]+|bundle)\.js)"/); check(!!script, 'React entry script present');
     const bundle = await (await wire(new URL(script[1], 'https://localhost:3443').href)).text(); check(!/firebaseapp\.com|firestore\.googleapis|mc\.yandex|initializeApp|identitytoolkit\.googleapis/.test(bundle), 'SQL bundle excludes Firebase and analytics');
+    if (demoSmoke) {
+      await require('./sql-demo-smoke.cjs')({ loadTs, wire, check, directory, php });
+      console.log('PASS ' + checks + ' HTTPS demo assertions');
+      return;
+    }
     const client = new SqlApiClient(wire, 'https://localhost:3443'), api = new SqlAuthApi(client);
     const anonymous = await api.session(); client.setCsrf(anonymous.csrfToken); check(anonymous.user === null && cookieVerified, 'anonymous bootstrap and Secure HttpOnly cookie');
     const password = fs.readFileSync(path.join(directory, 'account.txt'), 'utf8');
@@ -99,6 +105,6 @@ async function main() {
     await api.post('register', { invitationToken, email: 'invited@example.invalid', password: invitedPassword }); const verify = proof('verify_email', 'invited@example.invalid'); await api.post('email/verify', { token: verify });
     const registered = await api.login('invited@example.invalid', invitedPassword); client.setCsrf(registered.csrfToken); check(registered.user.emailVerified, 'invitation registration and verification through existing endpoints'); await api.logout();
     console.log(`PASS ${checks} HTTPS frontend-client smoke assertions`);
-  } finally { agent.destroy(); gateway.closeAllConnections(); gateway.close(); backend.kill(); if (phpLog !== 'ignore') fs.closeSync(phpLog); }
+  } finally { agent.destroy(); gateway?.closeAllConnections(); gateway?.close(); backend?.kill(); if (phpLog !== 'ignore') fs.closeSync(phpLog); }
 }
 main().catch(error => { console.error('HTTPS synthetic smoke failed; HTTP status: ' + (Number.isInteger(error.status) ? error.status : 'unavailable') + '; sensitive details suppressed.'); process.exitCode = 1; });

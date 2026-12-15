@@ -107,5 +107,9 @@ export class SqlAuthApi {
   post<T>(route: string, body: unknown): Promise<T> { return this.client.request(`/api/v1/auth/${route}`, { method: 'POST', body, handleUnauthorized: false }); }
   login(email: string, password: string): Promise<SessionData> { return this.post('login', { email, password }); }
   logout(): Promise<{ loggedOut: boolean }> { return this.client.request('/api/v1/auth/logout', { method: 'POST', allowExpiredLogout: true, handleUnauthorized: false }); }
+  changeEmail(newEmail: string): Promise<{ accepted: boolean }> { return this.client.request('/api/v1/account/email-change', { method: 'POST', body: { newEmail } }); }
+  changePassword(currentPassword: string, newPassword: string): Promise<{ changed: boolean }> {
+    return this.client.request('/api/v1/account/password', { method: 'PATCH', body: { currentPassword, newPassword } });
+  }
   reauth(password: string): Promise<{ csrfToken: string; reauthenticated: boolean }> { return this.post('reauth', { password }); }
 }

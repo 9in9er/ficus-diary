@@ -11,12 +11,16 @@ try{
     $root=realpath(dirname(__DIR__,2));
     if(!$private||!str_starts_with(strtolower(str_replace('\\','/',$private).'/'),strtolower(str_replace('\\','/',$root).'/.tools/')))throw new RuntimeException('Use ignored worktree .tools private directory');
     $file=$private.'/runtime.json';$command=$argv[1]??'';
-    if($command==='init'){
+    if(in_array($command,['init','init-demo'],true)){
         if(file_exists($file))throw new RuntimeException('Fixture already exists');
         $host=getenv('FICUS_TEST_HOST');$port=(int)getenv('FICUS_TEST_PORT');$password=getenv('FICUS_TEST_PASSWORD');$username=getenv('FICUS_TEST_USER');
         if($host!=='127.0.0.1'||!$password||!$username||$port<1)throw new RuntimeException('Private loopback test config required');
         $database='ficus_frontend_'.bin2hex(random_bytes(6));
         $admin=new PDO("mysql:host=$host;port=$port;charset=utf8mb4",$username,$password,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+        if($command==='init-demo'){
+            $normalize=static fn(string $path):string=>strtolower(rtrim(str_replace('\\','/',$path),'/'));
+            if($normalize($admin->query('SELECT @@datadir')->fetchColumn())!==$normalize($private.'/mysql'))throw new RuntimeException('Demo MySQL directory mismatch');
+        }
         $admin->exec("CREATE DATABASE `$database` CHARACTER SET utf8mb4");
         $values=['FICUS_DB_HOST'=>$host,'FICUS_DB_PORT'=>(string)$port,'FICUS_DB_NAME'=>$database,'FICUS_DB_USER'=>$username,'FICUS_DB_PASSWORD'=>$password,'FICUS_API_ORIGIN'=>'https://localhost:3443','FICUS_AUTH_KEY_BASE64'=>base64_encode(random_bytes(32))];
         file_put_contents($file,json_encode($values,JSON_THROW_ON_ERROR));chmod($file,0600);
@@ -37,12 +41,17 @@ try{
         fwrite($pipes[0],$stdin);fclose($pipes[0]);stream_get_contents($pipes[1]);stream_get_contents($pipes[2]);fclose($pipes[1]);fclose($pipes[2]);
         if(proc_close($proc)!==0)throw new RuntimeException('Synthetic CLI failed');
     };
-    if($command==='init'){
+    if(in_array($command,['init','init-demo'],true)){
         (new Migrations($pdo,dirname(__DIR__).'/migrations'))->apply();
         $password=bin2hex(random_bytes(24));$cli(['first-admin','--email=local@example.invalid','--identity-confirmed'],$password."\n");
-        file_put_contents($private.'/account.txt',$password);chmod($private.'/account.txt',0600);
-        (new UserRepository($pdo))->create('frontend_pending','pending@example.invalid');
-        $cli(['activation','--uid=frontend_pending','--email=activated@example.invalid','--identity-confirmed','--output=activation.txt']);
+        if($command==='init-demo'){
+            require __DIR__.'/sql-demo-data.php';
+            (new SqlDemoData($pdo,$config,$private))->seed($password);
+        }else{
+            file_put_contents($private.'/account.txt',$password);chmod($private.'/account.txt',0600);
+            (new UserRepository($pdo))->create('frontend_pending','pending@example.invalid');
+            $cli(['activation','--uid=frontend_pending','--email=activated@example.invalid','--identity-confirmed','--output=activation.txt']);
+        }
         // Registration remains closed until owner explicitly tests an invitation.
     }elseif($command==='invite'){
         $cli(['registration','--state=open','--limit=10']);$cli(['invite','--email=invited@example.invalid']);

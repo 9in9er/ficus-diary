@@ -22,3 +22,17 @@ test('dispose prevents late account installation', async () => { const s = setup
 test('focus confirmation of the same identity preserves drafts, caches and uncertain idempotency attempts', async () => { const s = setup(); await s.session.login(user.email, 'ephemeral'); const clear = jest.fn(); s.client.registerCache(clear); s.api.session.mockResolvedValue({ user, csrfToken: csrf }); await s.session.check(true); expect(clear).not.toHaveBeenCalled(); expect(s.last().user.id).toBe(user.id); });
 test('focus network failure hides existing identity without discarding its private in-memory forms; retry confirms it', async () => { const s = setup(); await s.session.login(user.email, 'ephemeral'); const clear = jest.fn(); s.client.registerCache(clear); s.api.session.mockRejectedValueOnce(new ApiError(503, 'unavailable')).mockResolvedValueOnce({ user, csrfToken: csrf }); await s.session.check(true); expect(s.last()).toMatchObject({ status: 'error', user }); expect(clear).not.toHaveBeenCalled(); await s.session.retry(); expect(s.last().status).toBe('authenticated'); expect(clear).not.toHaveBeenCalled(); });
 test('focus discovery of a different account clears all previous account caches', async () => { const s = setup(); await s.session.login(user.email, 'ephemeral'); const clear = jest.fn(); s.client.registerCache(clear); s.api.session.mockResolvedValue({ user: { ...user, id: 'other' }, csrfToken: csrf }); await s.session.check(true); expect(clear).toHaveBeenCalledTimes(1); expect(s.last().user.id).toBe('other'); });
+
+test('password change confirmation clears account caches, broadcasts logout and opens anonymous session', async () => {
+  const s = setup();
+  await s.session.login(user.email, 'ephemeral');
+  const clear = jest.fn();
+  s.client.registerCache(clear);
+  s.api.changePassword = jest.fn().mockResolvedValue({ changed: true });
+  const anonymous = new Promise(resolve => s.session.subscribe(state => { if (state.status === 'anonymous') resolve(); }));
+  await s.session.changePassword('synthetic original', 'synthetic new');
+  await anonymous;
+  expect(s.broadcast).toHaveBeenLastCalledWith('logout');
+  expect(clear).toHaveBeenCalled();
+  expect(s.last().status).toBe('anonymous');
+});
