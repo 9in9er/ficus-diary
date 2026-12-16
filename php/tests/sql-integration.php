@@ -59,10 +59,43 @@ try {
     $notes->create('alpha','ficus','dated','Latest by actual date',0,[],'2026-12-12T12:34:56.123456Z');
     $card=$plants->cards('alpha')[0];check($card['notes'][0]['id']==='dated' && $card['notes'][0]['createdAt']==='2026-12-12T12:34:56.123456Z','note date takes precedence over array ordinal');
     check(json_decode($plants->get('alpha','ficus')['source_data'],true)['legacyUnknown']['x']===null,'unmapped legacy fields retained without flattening null');
-    $before=(int)$pdo->query("SHOW SESSION STATUS LIKE 'Com_select'")->fetch()['Value'];
-    $plants->cards('alpha');
-    $after=(int)$pdo->query("SHOW SESSION STATUS LIKE 'Com_select'")->fetch()['Value'];
-    check($after-$before===2,'card query count fixed at two without N+1');
+    $queryOwner = 'card_query_owner';
+    $users->create($queryOwner, 'card-query@example.invalid');
+    $settings->create($queryOwner, 'Europe/Moscow', []);
+    $measureCards = static function (string $state = 'active') use ($pdo, $plants, $queryOwner): array {
+        $selects = static fn(): int => (int)$pdo->query("SHOW SESSION STATUS LIKE 'Com_select'")->fetch()['Value'];
+        $before = $selects();
+        $cards = $plants->cards($queryOwner, 50, 0, '', $state);
+        return [$cards, $selects() - $before];
+    };
+    [$empty, $emptySelects] = $measureCards();
+    check($empty === [] && $emptySelects === 1, 'empty page only reads the plant list');
+    $plants->create($queryOwner, 'probe_wish', 'Query wish');
+    $pdo->exec("UPDATE plants SET is_wishlisted=1 WHERE user_id='card_query_owner' AND id='probe_wish'");
+    [$wishes, $wishSelects] = $measureCards('wishlist');
+    check(count($wishes) === 1 && $wishSelects === 2, 'wishlist reads plants and preview notes only');
+    $plants->create($queryOwner, 'probe_0', 'Query card 0');
+    [$unwatered, $unwateredSelects] = $measureCards();
+    check(count($unwatered) === 1 && $unwateredSelects === 3 && $unwatered[0]['forecast']['state'] === 'empty',
+        'active page without history also reads the account timezone for forecasts');
+    $recordCare = $pdo->prepare('UPDATE plants SET care_state=? WHERE user_id=? AND id=?');
+    for ($i = 0; $i < 50; $i++) {
+        $id = 'probe_'.$i;
+        if ($i > 0) $plants->create($queryOwner, $id, 'Query card '.$i);
+        $notes->create($queryOwner, $id, 'preview', 'Synthetic preview', 0);
+        $events->create($queryOwner, $id, 'watering_'.$i, 'watering', '2026-01-02');
+        $recordCare->execute(['{"wateringLog":["2026-01-02"],"fertilizingLog":[],"soilCheckLog":[]}', $queryOwner, $id]);
+        if ($i !== 0 && $i !== 49) continue;
+        [$page, $selectCount] = $measureCards();
+        check(count($page) === $i + 1 && $selectCount === 4, 'four batched SELECTs for a care page of '.($i+1).' cards');
+        foreach ($page as $item) {
+            $expected = 'watering_'.substr($item['id'], strlen('probe_'));
+            if ($item['notesCount'] !== 1 || ($item['careEntries'][0]['id'] ?? null) !== $expected) {
+                throw new RuntimeException('Each card must retain its note preview and owner-scoped event reference');
+            }
+        }
+        check(true, 'note preview and operative event reference returned for every measured card');
+    }
     $events->create('alpha','ficus','date_event','watering','2026-12-12');
     $events->create('alpha','ficus','instant_event','soilCheck','2026-12-12T23:59:59.123456Z',['condition'=>'wet','wateringAt'=>'2026-12-12']);
     $all=$events->list('alpha','ficus');check($all[0]['source_at']==='2026-12-12' && $all[0]['occurred_at']===null,'date-only event not converted to midnight instant');

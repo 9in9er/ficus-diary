@@ -26,8 +26,13 @@ final class CollectionService
         if($state==='sold'&&in_array($sort,['newest','date'],true))$orders[$sort]='sold_at DESC';
         if($state==='trash')$orders[$sort]='deleted_at DESC';$pin=in_array($state,['active','wishlist'],true)?'pinned DESC,':'';
         $deadlineSort=$sort==='check'&&$state!=='trash';$forecast=$deadlineSort||($query['due']??'false')==='true';
+        $accountNow = null;
+        if ($offset === 0 || ($forecast && !isset($query['timezone']))) {
+            $accountTimezone = (new SettingsRepository($this->db->pdo))->get($owner)['timezone'] ?? 'UTC';
+            $accountNow = new \DateTimeImmutable('now', new \DateTimeZone($accountTimezone));
+        }
         if($forecast){
-            $timezone=$query['timezone']??((new SettingsRepository($this->db->pdo))->get($owner)['timezone']??'UTC');
+            $timezone=$query['timezone']??$accountNow->getTimezone()->getName();
             if(!in_array($timezone,\DateTimeZone::listIdentifiers(),true))throw new HttpError(422,'invalid_timezone');
             $now=new \DateTimeImmutable('now',new \DateTimeZone($timezone));if(isset($query['asOf'])){$raw=Validation::instant($query['asOf']);$now=(new \DateTimeImmutable($raw,new \DateTimeZone('UTC')))->setTimezone(new \DateTimeZone($timezone));}
             // Only bounded operative projection; no archive or notes for unselected cards.
@@ -43,17 +48,16 @@ final class CollectionService
             $total=(int)$this->db->execute('SELECT COUNT(*) FROM plants WHERE '.$where,$args)->fetchColumn();
             $rows=$this->db->execute('SELECT '.PlantRepository::COLUMNS.' FROM plants WHERE '.$where.' ORDER BY '.$pin.$orders[$sort].",id LIMIT $limit OFFSET $offset",$args)->fetchAll();
         }
-        $counts = $offset === 0 ? ['navigation' => $this->navigation($owner)] : [];
-        return $counts + ['items'=>$this->plants->hydrate($owner,$rows,$now??null),'total'=>$total,'limit'=>$limit,'offset'=>$offset,'quota'=>$this->domain->usage($owner)];
+        $counts = $offset === 0 ? ['navigation' => $this->navigation($owner, $accountNow)] : [];
+        return $counts + ['items'=>$this->plants->hydrate($owner,$rows,$now??$accountNow),'total'=>$total,'limit'=>$limit,'offset'=>$offset,'quota'=>$this->domain->usage($owner)];
     }
-    private function navigation(string $owner): array
+    private function navigation(string $owner, \DateTimeImmutable $now): array
     {
         $totals = $this->db->execute("SELECT
             COUNT(CASE WHEN deleted_at IS NULL AND sold_at IS NOT NULL AND is_wishlisted=0 THEN 1 END) AS sold,
             COUNT(CASE WHEN deleted_at IS NOT NULL AND is_wishlisted=0 THEN 1 END) AS trash,
             COUNT(CASE WHEN deleted_at IS NOT NULL AND is_wishlisted=1 THEN 1 END) AS wishlistTrash
             FROM plants WHERE user_id=? AND publication_state='published'", [$owner])->fetch();
-        $now = new \DateTimeImmutable('now', new \DateTimeZone((new SettingsRepository($this->db->pdo))->get($owner)['timezone'] ?? 'UTC'));
         $active = $this->db->execute("SELECT care_state,watering_settings,watering_check_override FROM plants
             WHERE user_id=? AND publication_state='published' AND deleted_at IS NULL AND sold_at IS NULL
             AND hidden=0 AND is_wishlisted=0", [$owner]);

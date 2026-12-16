@@ -19,7 +19,14 @@ foreach([100,500,1000]as $size){
         check($response['status']===200&&$response['body']['data']['total']===$size&&count($response['body']['data']['items'])===100,'collection '.$size.' returns paginated DTO and full total');
     }
     sort($times);echo 'BENCH '.json_encode(['plants'=>$size,'selects'=>$selects,'responseBytes'=>$bytes,'medianMs'=>round($times[1],2)],JSON_THROW_ON_ERROR)."\n";
-    check(max($selects)<=8&&min($selects)===max($selects),'collection '.$size.' query count bounded without N+1');
+    // Collection: filtered total and rows, notes, operative references, quota (two),
+    // account timezone, archive totals and one scan of active care projections.
+    $before = (int)$db->execute("SHOW SESSION STATUS LIKE 'Com_select'")->fetch()['Value'];
+    $direct = $collection->list($owner, ['limit'=>'100','hidden'=>'all','sort'=>'date']);
+    $after = (int)$db->execute("SHOW SESSION STATUS LIKE 'Com_select'")->fetch()['Value'];
+    check($after - $before === 9 && isset($direct['navigation']['attention']), 'collection '.$size.' uses nine batched reads');
+    // Route adds one session lookup and two rate-limit SELECTs.
+    check($selects === [12,12,12], 'collection '.$size.' route adds only fixed session and rate-limit reads');
     $last=$size-1;$search=domainRequest('GET','/api/v1/plants',[],null,null,$session,['search'=>str_pad((string)$last,4,'0',STR_PAD_LEFT),'hidden'=>'all']);
     check($search['body']['data']['total']===1&&$search['body']['data']['items'][0]['pinned'],'global search finds pinned match outside an initial page');
     $first=$collection->list($owner,['limit'=>'1','hidden'=>'all','sort'=>'name']);check($first['items'][0]['pinned'],'pin precedence preserved before name sorting');

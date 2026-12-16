@@ -36,7 +36,7 @@ final class PlantRepository
         }
     }
 
-    /** Two SQL queries regardless of page size. Collection-wide filtering precedes LIMIT. */
+    /** One page SELECT and bounded hydration: notes, account timezone and operative care references. */
     public function cards(string $owner,int $limit=50,int $offset=0,string $search='',string $state='active',string $sort='name'): array
     {
         if ($limit<1 || $limit>100 || $offset<0 || $offset>100000 || strlen($search)>255) throw new HttpError(422,'invalid_page');

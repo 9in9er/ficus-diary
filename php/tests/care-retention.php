@@ -44,10 +44,19 @@ $retEvents->create('retention_owner','retention_boundary','cli_old_postpone','ch
 $db->execute("CREATE TRIGGER retention_failure BEFORE DELETE ON care_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='synthetic rollback'");
 try{rejects(fn()=>$retention->run('retention_owner',true),'retention failure rolls back atomic marker and deletion');}finally{$db->execute('DROP TRIGGER retention_failure');}
 check((int)$db->execute("SELECT COUNT(*) FROM care_retired_events WHERE plant_id='retention_boundary' AND id='cli_old_postpone'")->fetchColumn()===0,'retention SQL rollback leaves no false retired identity');
+// The CLI reads wall time. Use a separate owner so the fixed-date boundary
+// fixtures do not become additional eligible events as the calendar advances.
+$cliOwner = 'retention_cli_owner';
+(new \Ficus\Next\UserRepository($pdo))->create($cliOwner, 'retention-cli@example.invalid');
+$repo->create($cliOwner, 'retention_cli_plant', 'Synthetic retention CLI');
+$retEvents->create($cliOwner, 'retention_cli_plant', 'legacy_delay', 'checkPostponed', '2000-01-01T10:00:00.000Z',
+    ['wateringAt'=>null,'until'=>'2000-01-02']);
+$db->execute('UPDATE plants SET care_history_version=1,care_history_revision=1 WHERE user_id=? AND id=?',
+    [$cliOwner, 'retention_cli_plant']);
 function retentionCli(array $arguments,array $env):array{
  $cmd=[PHP_BINARY];if(PHP_OS_FAMILY==='Windows')array_push($cmd,'-d','extension=pdo_mysql');array_push($cmd,__DIR__.'/../bin/care-retention.php',...$arguments);$process=proc_open($cmd,[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes,null,$env);fclose($pipes[0]);$body=stream_get_contents($pipes[1]);$error=stream_get_contents($pipes[2]);fclose($pipes[1]);fclose($pipes[2]);$exit=proc_close($process);if($error!=='')throw new RuntimeException('Unexpected retention CLI stderr');return ['exit'=>$exit,'data'=>json_decode($body,true,512,JSON_THROW_ON_ERROR)];
 }
-$cliDry=retentionCli(['--owner=retention_owner'],$environment);check($cliDry['exit']===0&&$cliDry['data']['eligible']===1&&$cliDry['data']['deleted']===0&&!$cliDry['data']['apply'],'retention CLI defaults to dry-run');
-$cliApplied=retentionCli(['--owner=retention_owner','--apply'],$environment);check($cliApplied['exit']===0&&$cliApplied['data']['deleted']===1,'retention CLI explicit apply');
+$cliDry=retentionCli(['--owner='.$cliOwner],$environment);check($cliDry['exit']===0&&$cliDry['data']['eligible']===1&&$cliDry['data']['deleted']===0&&!$cliDry['data']['apply'],'retention CLI defaults to dry-run');
+$cliApplied=retentionCli(['--owner='.$cliOwner,'--apply'],$environment);check($cliApplied['exit']===0&&$cliApplied['data']['deleted']===1,'retention CLI explicit apply');
 check(retentionCli(['--all','--batch=0'],$environment)['exit']===1&&retentionCli(['--all','--owner=retention_owner'],$environment)['exit']===1,'retention CLI rejects invalid scope and batch');
-check(retentionCli(['--owner=retention_owner','--apply'],$environment)['data']['deleted']===0,'retention CLI repeated apply is safe');
+check(retentionCli(['--owner='.$cliOwner,'--apply'],$environment)['data']['deleted']===0,'retention CLI repeated apply is safe');

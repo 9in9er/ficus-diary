@@ -197,37 +197,43 @@ export default function PlantCareHistory({
     document.body
   );
 
+  const forecastView = <WateringForecast forecast={forecast} onCheck={onCheck} onPostpone={onPostpone}
+    isPending={isPending} variant={forecastVariant} />;
+
   return (
-    <div className={`plantCareRow${forecast ? ' plantCareRow--forecast' : ''}`}>
-      {!isTrash && (
-        <button className={`btn plantCareAction ${actionClassName}`} type='button' disabled={isPending} aria-label={iconAlt} title={iconAlt} onClick={onAction}>
-          <img src={icon} alt='' />
-          {actionLabel && <span>{actionLabel}</span>}
-        </button>
-      )}
-      <div className='plantCareContent'>
-        {(checks.length > 0 || (forecast ? forecast.count > 0 : log.length > 0)) ? (
-          <button
-            ref={anchorRef}
-            className='plantCareSummary plantCareSummary--interactive'
-            type='button'
-            aria-haspopup='dialog'
-            aria-expanded={isOpen}
-            disabled={isPending}
-            onClick={toggleHistory}
-          >
-            <span className='plantCareTitle'>{title}</span>
-            <span className='plantCareElapsed'>{elapsed}</span>
+    <>
+      {forecastVariant === 'card' && forecastView}
+      <div className={`plantCareRow${forecast ? ' plantCareRow--forecast' : ''}`}>
+        {!isTrash && (
+          <button className={`btn plantCareAction ${actionClassName}`} type='button' disabled={isPending} aria-label={iconAlt} title={iconAlt} onClick={onAction}>
+            <img src={icon} alt='' />
+            {actionLabel && <span>{actionLabel}</span>}
           </button>
-        ) : (
-          <div className='plantCareSummary plantCareSummary--empty'>
-            <span className='plantCareTitle'>{title}</span>
-            <span className='plantCareElapsed'>{emptyMessage}</span>
-          </div>
         )}
+        <div className='plantCareContent'>
+          {(checks.length > 0 || (forecast ? forecast.count > 0 : log.length > 0)) ? (
+            <button
+              ref={anchorRef}
+              className='plantCareSummary plantCareSummary--interactive'
+              type='button'
+              aria-haspopup='dialog'
+              aria-expanded={isOpen}
+              disabled={isPending}
+              onClick={toggleHistory}
+            >
+              <span className='plantCareTitle'>{title}</span>
+              <span className='plantCareElapsed'>{elapsed}</span>
+            </button>
+          ) : (
+            <div className='plantCareSummary plantCareSummary--empty'>
+              <span className='plantCareTitle'>{title}</span>
+              <span className='plantCareElapsed'>{emptyMessage}</span>
+            </div>
+          )}
+        </div>
+        {forecastVariant !== 'card' && forecastView}
+        {popup}
       </div>
-      <WateringForecast forecast={forecast} onCheck={onCheck} onPostpone={onPostpone} isPending={isPending} variant={forecastVariant} />
-      {popup}
-    </div>
+    </>
   );
 }

@@ -45,8 +45,7 @@ async function main() {
         if (action==='soil') await page.getByRole('button',{name:'Проверить грунт',exact:true}).first().click();
         if (['soil','add'].includes(action)) await page.locator('dialog[open]').waitFor();
         if (action==='notes') {
-          if (variant === 'before') await page.getByText('Все заметки (4)',{exact:true}).click();
-          else await page.locator('.notesMore summary').first().click();
+          await page.locator('.notesMore summary').first().click();
           await page.getByText('Новый лист 4',{exact:true}).first().waitFor();
         }
         if (action==='long') await page.locator('.plantWrap').nth(3).evaluate(e=>e.scrollIntoView({block:'start'}));
@@ -103,7 +102,7 @@ async function main() {
     assert(results.every(r=>r.fonts.every(Boolean) && !r.overflow[3]));
     const shared = results.filter(r=>/^(plants|wishlist)-/.test(r.key) && !/-(add|sold|trash)$/.test(r.key));
     assert(shared.every(r=>r.firebase && r.geometry), 'Shared view differs between backends');
-    assert(shared.filter(r=>!r.key.endsWith('-long')).every(r=>r.reference), 'Published reference differs');
+    assert(shared.filter(r=>!r.key.endsWith('-long')).every(r=>r.reference), 'Approved reference differs');
   } finally { await browser.close(); }
 }
 main().catch(e=>{ console.error(e.message); process.exitCode=1; });
