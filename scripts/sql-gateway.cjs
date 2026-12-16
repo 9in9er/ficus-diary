@@ -39,7 +39,7 @@ function createGateway({ key, cert, api, frontend, directory, port = 3443 }) {
     let file = path.resolve(root, '.' + name);
     if (!file.startsWith(root + path.sep)) file = path.join(root, 'index.html');
     if (!fs.existsSync(file) || !fs.statSync(file).isFile()) file = path.join(root, 'index.html');
-    const mime = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
+    const mime = { '.woff2': 'font/woff2', '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
     res.setHeader('Content-Type', mime[path.extname(file)] || 'application/octet-stream');
     res.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
     if (req.method === 'HEAD') res.end(); else fs.createReadStream(file).pipe(res);

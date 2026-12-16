@@ -77,15 +77,15 @@ beforeEach(() => {
 });
 
 test.each([
-  ['watering', 'iconEmojiDroplet', updateDoc, 'Не удалось сохранить полив.', null],
-  ['fertilizing', 'iconEmojiTestTube', updateDoc, 'Не удалось сохранить удобрение.', null],
-  ['pinning', 'iconEmojiPushpin', updateDoc, 'Не удалось изменить закрепление.', 'menu'],
-  ['replanting', 'iconEmojiShovel', updateDoc, 'Не удалось изменить отметку пересадки.', 'menu'],
-  ['hiding', 'iconEmojiEye iconEmojiEyeOff', updateDoc, 'Не удалось изменить видимость растения.', 'menu'],
-  ['moving to trash', 'iconEmojiWastebasket', updateDoc, 'Не удалось переместить растение в корзину.', 'menu'],
+  ['watering', 'Полить', updateDoc, 'Не удалось сохранить полив.', null],
+  ['fertilizing', 'Удобрить', updateDoc, 'Не удалось сохранить удобрение.', null],
+  ['pinning', 'Закрепить', updateDoc, 'Не удалось изменить закрепление.', 'menu'],
+  ['replanting', 'На пересадку', updateDoc, 'Не удалось изменить отметку пересадки.', 'menu'],
+  ['hiding', 'Скрыть', updateDoc, 'Не удалось изменить видимость растения.', 'menu'],
+  ['moving to trash', 'Удалить', updateDoc, 'Не удалось переместить растение в корзину.', 'menu'],
   ['restoring', 'Восстановить растение', updateDoc, 'Не удалось восстановить растение.', 'trash'],
   ['permanent deletion', 'Удалить растение навсегда', photoRequest, 'Не удалось удалить растение навсегда.', 'trash'],
-  ['note deletion', '✖', updateDoc, 'Не удалось удалить заметку.', null],
+  ['note deletion', 'Удалить заметку', updateDoc, 'Не удалось удалить заметку.', null],
   ['watering entry deletion', /^Удалить запись: история полива,/, updateDoc, 'Не удалось удалить запись полива.', 'Полив'],
   ['fertilizing entry deletion', /^Удалить запись: история удобрения,/, updateDoc, 'Не удалось удалить запись удобрения.', 'Удобрение'],
 ])('blocks repeated %s, reports failure and allows retrying', async (name, buttonName, request, message, prepare) => {
@@ -98,7 +98,7 @@ test.each([
     fireEvent.click(screen.getByRole('button', { name: 'Корзина (1)' }));
   }
   const card = screen.getByRole('listitem', { name: 'Фикус' });
-  if (prepare === 'menu') fireEvent.click(within(card).getByRole('button', { name: 'menu' }));
+  if (prepare === 'menu') fireEvent.click(within(card).getByRole('button', { name: 'Действия с растением' }));
   else if (prepare && prepare !== 'trash') fireEvent.click(within(card).getByText(prepare));
   const trigger = prepare === 'Полив' || prepare === 'Удобрение'
     ? screen.getByRole('button', { name: buttonName })
@@ -108,7 +108,7 @@ test.each([
   expect(trigger).toBeDisabled();
   expect(card).toHaveAttribute('aria-busy', 'true');
   expect(within(card).getByRole('status')).toHaveTextContent('Сохраняем изменения');
-  const menuToggle = within(card).queryByRole('button', { name: /^(menu|close)$/ });
+  const menuToggle = within(card).queryByRole('button', { name: 'Действия с растением' });
   const controls = [
     ...within(card).getAllByRole('button', { hidden: true }).filter((control) => control !== menuToggle),
     ...within(card).queryAllByRole('textbox', { name: 'Новая заметка' }),
@@ -132,21 +132,21 @@ test('keeps the request lock across filters and reports failure even when the ca
   const pending = deferred();
   updateDoc.mockReturnValueOnce(pending.promise);
   renderPage();
-  fireEvent.click(screen.getByRole('button', { name: 'menu' }));
-  fireEvent.click(screen.getByRole('button', { name: 'iconEmojiEye iconEmojiEyeOff' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Действия с растением' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Скрыть' }));
 
   // Firestore can emit a local change before the server accepts or rejects it.
   act(() => snapshotListener(snapshot([{ ...plant, hidden: true }])));
   expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Скрытые' }));
-  expect(screen.getByRole('button', { name: 'iconEmojiDroplet' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Полить' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Все растения Все' }));
   expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
 
   await act(async () => pending.reject(new Error('permission-denied')));
   expect(await screen.findByRole('alert')).toHaveTextContent('Фикус: Не удалось изменить видимость растения.');
   act(() => snapshotListener(snapshot([plant])));
-  expect(screen.getByRole('button', { name: 'iconEmojiDroplet' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Полить' })).toBeEnabled();
 });
 
 test('keeps other cards usable while one plant is saving', async () => {
@@ -155,8 +155,8 @@ test('keeps other cards usable while one plant is saving', async () => {
   updateDoc.mockReturnValueOnce(pending.promise);
   renderPage();
   const cards = ['Фикус', 'Монстера'].map((name) => screen.getByRole('listitem', { name }));
-  fireEvent.click(within(cards[0]).getByRole('button', { name: 'iconEmojiDroplet' }));
-  const otherButton = within(cards[1]).getByRole('button', { name: 'iconEmojiDroplet' });
+  fireEvent.click(within(cards[0]).getByRole('button', { name: 'Полить' }));
+  const otherButton = within(cards[1]).getByRole('button', { name: 'Полить' });
   expect(otherButton).toBeEnabled();
   fireEvent.click(otherButton);
   await waitFor(() => expect(cards[1]).toHaveAttribute('aria-busy', 'false'));

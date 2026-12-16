@@ -109,6 +109,6 @@ export default function PlantPhotoInput({ form, disabled = false, previewClassNa
       <FileDropzone id={id} onChange={handlePhotoChange} onFileDrop={handlePhotoFile} disabled={disabled} />
       <PlantPhotoPreview plant={draft} className={previewClassName} />
     </>}
-    {form.removePhoto && <button className='btn' type='button' disabled={disabled} onClick={form.removePhoto}>Удалить фото</button>}
+    {form.removePhoto && <button className='btn btnToggle' type='button' disabled={disabled} onClick={form.removePhoto}>Удалить фото</button>}
   </section>;
 }

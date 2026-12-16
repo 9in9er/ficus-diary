@@ -26,7 +26,7 @@ export default function PlantPhotoView({ usePhoto, sql, plant, className, alt = 
   }, [enabled, hasPhoto, photoIdentity]);
   const { src, failed, retry, onError, revision } = usePhoto(plant, enabled, variant);
   const isExternal = !plant.photoKey && isHttpPhotoUrl(plant.photo);
-  const placeholder = sql && lazy && (!src || failed);
+  const placeholder = sql && hasPhoto && lazy && (!src || failed);
   const image = (hasPhoto || placeholder) && (sql || !failed || plant.photoKey) && <img ref={imageRef}
     key={`${photoIdentity}-${revision}`} className={className}
     src={src || undefined} alt={src ? alt : ''} aria-hidden={!src || undefined}

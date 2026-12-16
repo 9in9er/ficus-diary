@@ -17,7 +17,8 @@ export interface Plant extends CareFields {
 export interface Fields { name?: string; description?: string | null; links?: string[]; acquiredAt?: string | null; price?: string | null; pinned?: boolean; hidden?: boolean; replanted?: boolean; wateringSettings?: WateringSettings }
 export interface LifecyclePayloads { acquire: { acquiredAt?: string }; trash: Record<string, never>; restore: Record<string, never>; sale: { soldAt: string; salePrice: string; fields?: Pick<Fields, 'name' | 'description' | 'links' | 'acquiredAt' | 'price'> }; 'cancel-sale': Record<string, never> }
 export interface Quota { used: number; active: number; limit: number }
-export interface Page { items: Plant[]; total: number; limit: number; offset: number; quota: Quota }
+type Navigation = Record<'attention' | 'sold' | 'trash' | 'wishlistTrash', number>;
+export interface Page { navigation?: Navigation; items: Plant[]; total: number; limit: number; offset: number; quota: Quota }
 export type View = 'collection' | 'wishlist' | 'sold' | 'trash' | 'wishlistTrash';
 export interface Query { search: string; sort: 'date' | 'name' | 'watering' | 'check' | 'recent' | 'oldest' | 'priceAsc' | 'priceDesc'; hidden: 'visible' | 'only' | 'all'; needsReplant: boolean; due: boolean; state?: 'active' | 'wishlist' | 'sold' | 'trash'; section?: 'collection' | 'wishlist' }
 export interface Preferences { plantsSortMode?: 'date' | 'name' | 'watering' | 'check'; wishlistSortMode?: 'date' | 'name' | 'watering'; plantsGridColumns?: number; wishlistGridColumns?: number; plantsMobileCompact?: boolean }
@@ -50,7 +51,7 @@ export class PlantApi {
   summary(signal?: AbortSignal, filter: DateFilter = {}): Promise<SalesSummary> { return this.client.request('/api/v1/plants/sales-summary' + queryString(filter), { signal }); }
 }
 interface Attempt { fingerprint: string; key: string; revision?: number; path: string; method: 'POST' | 'PATCH' | 'DELETE'; body: unknown }
-export interface PlantState { view: View; items: Plant[]; total: number; nextOffset: number; loading: boolean; loadingMore: boolean; error: ApiError | null; moreError: ApiError | null; settings: Settings | null; quota: Quota | null; summary: SalesSummary | null; summaryLoading: boolean; summaryError: ApiError | null }
+export interface PlantState { navigation?: Navigation; view: View; items: Plant[]; total: number; nextOffset: number; loading: boolean; loadingMore: boolean; error: ApiError | null; moreError: ApiError | null; settings: Settings | null; quota: Quota | null; summary: SalesSummary | null; summaryLoading: boolean; summaryError: ApiError | null }
 const empty = (view: View = 'collection'): PlantState => ({ view, items: [], total: 0, nextOffset: 0, loading: true, loadingMore: false, error: null, moreError: null, settings: null, quota: null, summary: null, summaryLoading: false, summaryError: null });
 interface Selection { query: Query; state: PlantState; ids: string[]; version: number; abort: AbortController | null; loaded: boolean; dirty: boolean }
 export function belongs(plant: Plant, view: View): boolean {
@@ -183,7 +184,7 @@ export class PlantStore {
       page.items.forEach(plant => this.upsert(plant));
       this.ids = Array.from(new Set([...(more ? this.ids : []), ...page.items.map(plant => plant.id)]));
       selection.loaded = true; selection.dirty = false;
-      this.emit({ items: this.ids.map(id => this.entities.get(id)!), total: page.total, nextOffset: offset + page.items.length, quota: page.quota, loading: false, loadingMore: false });
+      this.emit({ items: this.ids.map(id => this.entities.get(id)!), navigation: page.navigation ?? this.state.navigation, total: page.total, nextOffset: offset + page.items.length, quota: page.quota, loading: false, loadingMore: false });
     } catch (error) { if (epoch === this.epoch && queryEpoch === selection.version && this.active === view) this.emit(more ? { loadingMore: false, moreError: error as ApiError } : { loading: false, loadingMore: false, error: error as ApiError }); }
   }
   acceptPhoto(plant: Plant): Plant {
@@ -199,7 +200,17 @@ export class PlantStore {
     if (this.showingCollection && this.active === view) await this.load();
     if (this.showingCollection && this.active === 'sold') await this.loadSummary();
   }
-  async detail(id: string): Promise<Plant> { const epoch = this.epoch, plant = await this.api.get(id); this.current(epoch); const current = this.upsert(plant); this.emit({ items: this.ids.map(key => this.entities.get(key)!) }); return current; }
+  async detail(id: string): Promise<Plant> {
+    const epoch = this.epoch, plant = await this.api.get(id);
+    this.current(epoch);
+    const previous = this.entities.get(id);
+    const current = this.upsert(plant);
+    const due = (item: Plant) => Number(!item.hidden && belongs(item, 'collection') && ['overdue', 'today'].includes(item.forecast?.state ?? ''));
+    const navigation = this.state.navigation;
+    if (navigation && previous) this.emit({ navigation: { ...navigation, attention: Math.max(0, navigation.attention + due(current) - due(previous)) } });
+    else this.emit({});
+    return current;
+  }
   async notes(id: string, offset = 0): Promise<NotePage> { const epoch = this.epoch, page = await this.api.notes(id, offset); this.current(epoch); return page; }
   private async mutate<T>(slot: string, path: string, method: 'POST' | 'PATCH' | 'DELETE', body: unknown, revision?: number): Promise<T> {
     if (this.busy.has(slot)) throw new ApiError(0, 'mutation_busy');

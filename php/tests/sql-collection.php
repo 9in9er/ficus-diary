@@ -51,6 +51,8 @@ try{
     check($request('PATCH','/api/v1/settings',['preferences'=>['plantsGridColumns'=>3]],0)['status']===409,'preferences concurrent revision conflict');
     $repo=new PlantRepository($pdo);for($i=0;$i<60;$i++)$repo->create('collection_owner','page_'.$i,'Page '.str_pad((string)$i,3,'0',STR_PAD_LEFT));
     $page=$request('GET','/api/v1/plants',[],null,['sort'=>'name','limit'=>'50'])['body']['data'];check(count($page['items'])===50&&$page['total']===61,'bounded global page');
+    check($page['navigation']['attention'] === $request('GET','/api/v1/care')['body']['data']['counts']['attention'], 'collection badge matches dashboard across pages');
+    check($page['navigation']['sold'] === 0 && $page['navigation']['trash'] === 0 && $page['navigation']['wishlistTrash'] === 0, 'archive counters scoped to owner');
     check($request('GET','/api/v1/plants',[],null,['search'=>'Page 059'])['body']['data']['total']===1,'search includes unloaded cards');
     check(count($request('GET','/api/v1/plants',[],null,['limit'=>'50','offset'=>'50'])['body']['data']['items'])===11,'second offset page');
     $quota=$request('GET','/api/v1/plants/quota')['body']['data'];check($quota['used']===62&&$quota['limit']===1000,'quota includes hidden plants');

@@ -157,7 +157,7 @@ export default function SqlCarePage() {
       </button>)}</div>}
     <div className='careControls'>
       <div role='group' aria-label='Показать растения'>{modes.map(([mode, label]) =>
-        <button key={mode} className='btn' aria-pressed={care.query.mode === mode && !care.query.filter} disabled={busy}
+        <button key={mode} className='btn' aria-pressed={care.query.mode === mode} disabled={busy}
           onClick={() => changeQuery({ mode, filter: '' })}>{label}</button>)}</div>
       <input type='search' className='input' aria-label='Поиск растений по названию' placeholder='Поиск по названию…'
         value={search} disabled={busy} onChange={event => { setSelected(new Set()); setSearch(event.target.value); }} />

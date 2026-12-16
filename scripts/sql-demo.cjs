@@ -15,7 +15,7 @@ if (process.platform !== 'win32' || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(label) || 
 }
 const directory = path.join(root, '.tools', 'demo', label);
 const dataDirectory = path.join(directory, 'mysql');
-const buildDirectory = path.join(root, '.tools', 'frontend7j-final-sql');
+const buildDirectory = path.join(root, '.tools', 'frontend7z-sql');
 const port = 3443;
 const databasePort = 33347;
 const phpPort = 8089;

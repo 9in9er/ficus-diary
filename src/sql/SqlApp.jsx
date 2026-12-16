@@ -1,3 +1,6 @@
+import '../styles/Fonts.scss';
+import '../styles/Base.scss';
+import '../styles/App.scss';
 import { useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, Outlet } from 'react-router-dom';
 import { AuthProvider } from '../contexts/AuthContext';
@@ -8,8 +11,6 @@ import Header from '../components/Header';
 import { assertLocalOrigin } from '../api/client';
 import { takeAction } from './action';
 import '../styles/AuthScreen.scss';
-import '../styles/Base.scss';
-import '../styles/App.scss';
 
 export function errorText(error) {
   if (error?.status === 429) return `Слишком много попыток. Повторите позже${error.retryAfter !== null ? ` (через ${error.retryAfter} сек.)` : ''}.`;
@@ -86,14 +87,21 @@ export function SqlAuthScreen({ initialAction = null, consumeAction }) {
   return <div className='mainBlock'><Header showCount={false} /><div className='authScreen'>
     <form className='authForm' onSubmit={submit} aria-busy={busy}>
       <h1 className='appTitle'>{titles[mode]}</h1>
-      {email && <label className='authField'>Email<input className='inputLogin' name='email' type='email' autoComplete='username' required disabled={busy} value={fields.email} onChange={e => setFields({ ...fields, email: e.target.value })} /></label>}
-      {password && <label className='authField'>Пароль<input className='inputPass' name='password' type='password' autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'login' ? undefined : 12} required disabled={busy} value={fields.password} onChange={e => setFields({ ...fields, password: e.target.value })} /></label>}
+      {email && <label className='authField'>Email<input className='inputLogin' placeholder='Email' name='email' type='email' autoComplete='username' required disabled={busy} value={fields.email} onChange={e => setFields({ ...fields, email: e.target.value })} /></label>}
+      {password && <label className='authField'>Пароль<input className='inputPass' placeholder='Пароль' name='password' type='password' autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'login' ? undefined : 12} required disabled={busy} value={fields.password} onChange={e => setFields({ ...fields, password: e.target.value })} /></label>}
       {grant && <label className='authField'>Код активации<input className='inputPass' name='grant' type='password' autoComplete='off' required disabled={busy} value={fields.grant} onChange={e => setFields({ ...fields, grant: e.target.value })} /></label>}
       {password && mode !== 'login' && <small>Не менее 12 символов.</small>}
       {mode === 'invalid' ? <p>Откройте полную ссылку из письма или запросите новую.</p> : <button className='btn btnSubmit' disabled={busy || !!feedback} type='submit'>{busy ? 'Выполняем…' : mode === 'login' ? 'Войти' : 'Продолжить'}</button>}
       {error && <div className='authError' role='alert'>{error} <button type='button' disabled={busy} onClick={auth.retrySession}>Обновить сессию</button></div>}
       {feedback && <p role='status'>{feedback}</p>}
-      <div className='authToggle'><button className='btn btnToggle' type='button' disabled={busy} onClick={() => changeMode('login')}>Вход</button><button className='btn btnToggle' type='button' disabled={busy} onClick={() => changeMode('forgot')}>Забыли пароль?</button><button type='button' className='btn btnToggle' disabled={busy} onClick={() => changeMode('resend')}>Подтвердить почту</button><button className='btn btnToggle' type='button' disabled={busy} onClick={() => changeMode('activate')}>Активация</button></div>
+      <div className='authToggle'>
+        {mode !== 'login' && <button className='btn btnToggle' type='button' disabled={busy} onClick={() => changeMode('login')}>Вход</button>}
+        {mode !== 'resend' && <button type='button' className='btn btnToggle' disabled={busy} onClick={() => changeMode('resend')}>Подтвердить почту</button>}
+        {mode !== 'activate' && <button className='btn btnToggle' type='button' disabled={busy} onClick={() => changeMode('activate')}>Активация</button>}
+      </div>
+      {mode === 'login' && <div className='forgotPassword'>
+        <button className='forgotPasswordLink' type='button' disabled={busy} onClick={() => changeMode('forgot')}>Забыли пароль?</button>
+      </div>}
       <small>Регистрация доступна только по приглашению.</small>
     </form></div></div>;
 }

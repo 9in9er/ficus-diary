@@ -81,6 +81,8 @@ module.exports = async function demoSmoke({ loadTs, wire, check, directory, php 
     await store.select('wishlist');
     calls.length = 0;
     await store.start();
+    check(page.navigation.sold === 8 && page.navigation.trash === 5 && page.navigation.wishlistTrash === 3,
+      'navigation separates sold, deleted with sales metadata and wishlist trash');
     check(page.total === 12 && calls.filter(call => call.path === '/api/v1/plants').length === 1, 'direct wishlist reads only its own page');
     await store.select('wishlistTrash');
     check(page.total === 3, 'wishlist trash contains three fixtures');

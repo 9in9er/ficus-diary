@@ -70,15 +70,16 @@ function PlantForm({
         </label>
       </div>}
 
-      {showDetails && <>
+      {showDetails && <details className='plantExtraFields'>
+        <summary>Описание и ссылки</summary>
         <label>Описание<textarea className='input' value={photoForm.draft.description ?? ''} disabled={locked} onChange={event => photoForm.setField('description', event.target.value)} /></label>
         <label>Ссылки, по одной в строке<textarea className='input' value={photoForm.draft.links ?? ''} disabled={locked} onChange={event => photoForm.setField('links', event.target.value)} /></label>
-      </>}
+      </details>}
       <PlantPhotoInput form={photoForm} disabled={locked} />
       {showWateringSettings && <WateringSettingsForm form={photoForm} disabled={locked} />}
       {fieldsDisabled && <small>Результат сохранения неизвестен. Повторите сохранение с прежними данными.</small>}
       {error && <p className='formError' role='alert'>{error}</p>}
-      {photoForm.cancelUpload && <button className='btn' type='button' disabled={photoForm.cancellingUpload} onClick={photoForm.cancelUpload}>Отменить загрузку фото</button>}
+      {photoForm.cancelUpload && <button className='btn btnToggle' type='button' disabled={photoForm.cancellingUpload} onClick={photoForm.cancelUpload}>Отменить загрузку фото</button>}
       <div className='modalButtons'>
         <button className='btn btnSubmit' type='submit' disabled={isSubmitting || photoForm.cancellingUpload || isProcessingPhoto || !photoForm.isPhotoReady}>
           {isSubmitting ? (photoForm.progress || 'Сохраняем…') : isProcessingPhoto ? 'Обрабатываем фото…' : 'Сохранить'}

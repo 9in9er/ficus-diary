@@ -19,7 +19,7 @@ paths:
         - {name: timezone, in: query, schema: {type: string}}
         - {name: asOf, in: query, schema: {type: string, format: date-time}}
       responses:
-        '200': {description: 'Envelope data: items (compact DTO), total, limit, offset, quota (used/active/limit). Active items include the same care read fields as plant detail.'}
+        '200': {description: 'Envelope data: items (compact DTO), total, limit, offset, quota (used/active/limit). Offset zero includes owner navigation counts (attention, sold, trash, wishlistTrash) independent of search and pagination. Active items include the same care read fields as plant detail.'}
     post:
       parameters: [{$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Key'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Create'}}}}

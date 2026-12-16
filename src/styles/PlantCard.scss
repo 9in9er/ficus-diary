@@ -489,6 +489,7 @@
                                 margin-top: rem.convert(15px);
 
                                 .notesItem {
+                                    position: relative;
                                     display: flex;
                                     justify-content: space-between;
                                     align-items: flex-start;
@@ -507,6 +508,34 @@
                                         overflow-wrap: anywhere;
                                     }
 
+                                    .notesText--preview {
+                                        display: -webkit-box;
+                                        -webkit-box-orient: vertical;
+                                        -webkit-line-clamp: 3;
+                                        overflow: hidden;
+                                    }
+
+                                    .noteToggle {
+                                        background: transparent;
+                                        border: 0;
+                                        padding: 0;
+                                        color: $grayTextColor;
+                                        font: inherit;
+                                        font-size: rem.convert(13px);
+                                        cursor: pointer;
+                                    }
+
+                                    .noteEdit {
+                                        position: absolute;
+                                        right: 0;
+                                        top: rem.convert(18px);
+                                        background: #fff;
+                                        padding: 0;
+                                        opacity: 0;
+                                        pointer-events: none;
+                                        img { width: rem.convert(14px); height: rem.convert(14px); }
+                                    }
+
                                     .notesDate {
                                         font-size: rem.convert(11px);
                                         line-height: rem.convert(11px);
@@ -521,9 +550,12 @@
                                         pointer-events: none;
                                     }
 
+                                    @media (hover: none) {
+                                        .noteEdit, .btn.btnDelete { opacity: 1; pointer-events: auto; }
+                                    }
                                     &:hover,
                                     &:focus-within {
-                                        .btn.btnDelete {
+                                        .noteEdit, .btn.btnDelete {
                                             opacity: 1;
                                             pointer-events: all;
                                         }

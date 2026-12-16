@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import useAutoResizeTextarea from '../hooks/useAutoResizeTextarea';
+import PlantNotes from './PlantNotes';
+import statisticsIcon from '../i/icons/chart-column.svg';
 import { formatDate } from '../utils/plantDates';
 import PlantCareHistory from './PlantCareHistory';
 import { getWateringForecast, isActivePlant, validateWateringSettings } from '../utils/smartWatering.ts';
@@ -42,17 +43,10 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
   const [soilDialog, setSoilDialog] = useState(null);
   const [statisticsOpen, setStatisticsOpen] = useState(false);
   const runAction = (...args) => { if (sqlMode) setIsDotsMenuOpen(false); return executeAction(...args); };
-  const sold = isSold(plant);
+  const sold = !isTrash && !plant.deletedAt && !plant.isWishlisted && isSold(plant);
   const difference = sqlMode ? decimalDifference(plant.salePrice, plant.price) : priceDifference(plant);
   const isEditing = editingId === plant.id;
-  const noteInputRef = useAutoResizeTextarea(noteText, isEditing, isTrash);
-
   const notes = plant.notes || [];
-  const sortedNotes = [...notes].sort(
-    (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
-  );
-  const latestNotes = sortedNotes.slice(0, 3);
-  const olderNotes = sortedNotes.slice(3);
   const wateringLog = Array.isArray(plant.wateringLog) ? plant.wateringLog : [];
   const forecast = !isTrash && isActivePlant(plant)
     ? (sqlMode ? wateringForecast : wateringForecast ?? getWateringForecast(wateringLog, new Date(), plant.wateringSettings, plant.soilCheckLog, plant.wateringCheckOverride)) : null;
@@ -90,33 +84,12 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
     if (saved) cancelEdit();
   };
 
-  const renderNoteItem = (note) => (
-    <li key={note.id} className='notesItem'>
-      <div>
-        <div className='notesText'>{note.text}</div>
-        <div className='notesDate'>
-          {formatDate(note.createdAt)}{' '}
-          {new Date(note.createdAt).toLocaleTimeString('ru-RU', {
-            hour: '2-digit',
-            minute: '2-digit',
-          })}
-        </div>
-      </div>
-      {!isTrash && !sold && (
-        <button
-          className='btn btnDelete'
-          type='button'
-          disabled={isPending}
-          onClick={() => runAction(
-            () => deleteNoteFromPlant(plant.id, notes, note.id),
-            'Не удалось удалить заметку. Попробуйте ещё раз.'
-          )}
-        >
-          ✖
-        </button>
-      )}
-    </li>
-  );
+  const noteView = notesPanel || <PlantNotes notes={notes} text={noteText} setText={onNoteTextChange}
+    pending={isPending} onAdd={!isTrash && !sold && submitNote}
+    onDelete={!isTrash && !sold && (note => runAction(
+      () => deleteNoteFromPlant(plant.id, notes, note.id),
+      'Не удалось удалить заметку. Попробуйте ещё раз.'
+    ))} />;
 
   return (
     <div
@@ -125,6 +98,12 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
       aria-busy={isPending}
       className={`plantWrap ${isPinned ? 'plantWrap--pinned' : ''} ${isTrash ? 'plantWrap--trash' : ''} ${sold ? 'plantWrap--sold' : ''}`}
       onMouseLeave={() => setIsDotsMenuOpen(false)}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && isDotsMenuOpen) {
+          setIsDotsMenuOpen(false);
+          event.currentTarget.querySelector('.btnDotsMenu')?.focus();
+        }
+      }}
     >
       {isPending && <CardSavingOverlay />}
       {soilDialog && forecast && forecast.mode !== 'off' && <SoilCheckDialog plant={plant} postpone={soilDialog === 'postpone'} isPending={isPending}
@@ -184,7 +163,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                     historyTitle='История полива'
                     emptyMessage='Ещё не поливали'
                     icon={iconEmojiDroplet}
-                    iconAlt='iconEmojiDroplet'
+                    iconAlt='Полить'
                     actionClassName='btnWatering'
                     listClassName='wateringList'
                     isTrash={isTrash}
@@ -205,7 +184,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                     historyTitle='История удобрения'
                     emptyMessage='Ещё не удобряли'
                     icon={iconEmojiTestTube}
-                    iconAlt='iconEmojiTestTube'
+                    iconAlt='Удобрить'
                     actionClassName='btnFertilizing'
                     listClassName='fertilizingList'
                     isTrash={isTrash}
@@ -238,57 +217,11 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                         {log.length ? <ul>{[...log].reverse().map((date, index) => <li key={`${date}-${index}`}>{formatDate(date)}</li>)}</ul> : <p>Нет записей.</p>}
                       </section>)}
                       <h3>Заметки</h3>
-                      {notesPanel || (sortedNotes.length ? <ul className='notesList'>{sortedNotes.map(renderNoteItem)}</ul> : <p>Пока нет заметок.</p>)}
+                      {noteView}
                     </details>
                   </>}
 
-                  {!sold && (notesPanel || <div className='notesBlock'>
-                    {!isTrash && (
-                      <div className='notesAdd'>
-                        <textarea
-                          ref={noteInputRef}
-                          className='input notesInput'
-                          rows={1}
-                          aria-label='Новая заметка'
-                          placeholder='Новая заметка...'
-                          value={noteText}
-                          disabled={isPending}
-                          onChange={(e) => onNoteTextChange(e.target.value)}
-                        />
-                        <button
-                          className='btn btnSubmit'
-                          type='button'
-                          onClick={submitNote}
-                          disabled={isPending}
-                          aria-label='Сохранить заметку'
-                        >
-                          ↩
-                        </button>
-                      </div>
-                    )}
-
-                    {sortedNotes.length === 0 && (
-                      <p className='notesEmpty'>Пока нет заметок.</p>
-                    )}
-
-                    {sortedNotes.length > 0 && (
-                      <>
-                        <ul className='notesList'>
-                          {latestNotes.map(renderNoteItem)}
-                        </ul>
-                        {olderNotes.length > 0 && (
-                          <details className='notesMore'>
-                            <summary>
-                              Показать все заметки ({sortedNotes.length - 3})
-                            </summary>
-                            <ul className='notesList'>
-                              {olderNotes.map(renderNoteItem)}
-                            </ul>
-                          </details>
-                        )}
-                      </>
-                    )}
-                  </div>)}
+                  {!sold && noteView}
 
                   {isTrash && (
                     <div className="trashInfo">
@@ -308,10 +241,10 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                 <div className='btnsWrap cardBtns'>
                   {isDotsMenuOpen && (
                     <>
-                      <button className='btn' disabled={isPending} onClick={() => { setIsDotsMenuOpen(false); if (onStatistics) onStatistics(plant); else setStatisticsOpen(true); }}>Статистика ухода</button>
+                      <button className='btn' aria-label='Статистика ухода' title='Статистика ухода' disabled={isPending} onClick={() => { setIsDotsMenuOpen(false); if (onStatistics) onStatistics(plant); else setStatisticsOpen(true); }}><span><img src={statisticsIcon} alt='' /></span></button>
                       <button
                         className='btn btnEdit'
-                        aria-label={sold ? 'Редактировать' : undefined}
+                        aria-label='Редактировать' title='Редактировать'
                         disabled={isPending}
                         onClick={() => { setIsDotsMenuOpen(false); startEditPlant(plant); }}
                       >
@@ -321,6 +254,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                       </button>
                       {!sold && <><button
                         className={`btn btnPin ${isPinned ? 'btnPin--active' : ''}`}
+                        aria-label={isPinned ? 'Открепить' : 'Закрепить'} title={isPinned ? 'Открепить' : 'Закрепить'}
                         disabled={isPending}
                         onClick={() => runAction(
                           () => togglePinPlant(plant.id, isPinned),
@@ -333,6 +267,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                       </button>
                       <button
                         className={`btn btnReplant ${needReplant ? 'btnReplant--active' : ''}`}
+                        aria-label={needReplant ? 'Снять отметку пересадки' : 'На пересадку'} title={needReplant ? 'Снять отметку пересадки' : 'На пересадку'}
                         disabled={isPending}
                         onClick={() => runAction(
                           () => toggleNeedReplant(plant.id, needReplant),
@@ -345,6 +280,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                       </button>
                       <button
                         className={`btn btnHide ${isHidden ? 'btnHide--active' : ''}`}
+                        aria-label={isHidden ? 'Показать' : 'Скрыть'} title={isHidden ? 'Показать' : 'Скрыть'}
                         disabled={isPending}
                         onClick={() => runAction(
                           () => toggleHidePlant(plant.id, isHidden),
@@ -367,7 +303,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                       </button>}
                       <button
                         className='btn btnDelete'
-                        aria-label={sold ? 'Удалить' : undefined}
+                        aria-label='Удалить' title='Удалить'
                         disabled={isPending}
                         onClick={() => runAction(
                           () => handleDeletePlant(plant.id),
@@ -381,7 +317,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                     </>
                   )}
                   <button
-                    className='btn btnDotsMenu'
+                    className='btn btnDotsMenu' aria-label='Действия с растением' title='Действия с растением' aria-expanded={isDotsMenuOpen}
                     onClick={() => setIsDotsMenuOpen((prev) => !prev)}
                   >
                     {isDotsMenuOpen ? (
@@ -397,7 +333,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                 <div className='btnsWrap cardBtns'>
                   <button
                     className="btn btnRestore"
-                    aria-label="Восстановить растение"
+                    aria-label="Восстановить растение" title="Восстановить растение"
                     disabled={isPending}
                     onClick={() => runAction(
                       () => restorePlant(plant.id),
@@ -409,7 +345,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
 
                   <button
                     className="btn btnDelete"
-                    aria-label="Удалить растение навсегда"
+                    aria-label="Удалить растение навсегда" title={sqlMode ? "Окончательное удаление недоступно" : "Удалить растение навсегда"}
                     disabled={isPending || sqlMode}
                     onClick={() => runAction(
                       () => permanentlyDeletePlant(plant.id),

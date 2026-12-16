@@ -1,6 +1,6 @@
 .careStatisticsDialog { width: min(940px, calc(100vw - 24px)); max-width: 940px; max-height: 90dvh; overflow-y: auto; box-sizing: border-box; }
 .careAnalytics { min-width: 0; overflow-wrap: anywhere; padding: 8px 0 24px;
-  select { max-width: 100%; padding: 8px; border: 1px solid #aeb9a5; border-radius: 6px; background: white; color: #23332a; }
+  select, input[type=date] { max-width: 100%; padding: 8px; border: 1px solid #aeb9a5; border-radius: 6px; background: white; color: #23332a; }
   h3 { margin-top: 24px; } table { width: 100%; text-align: left; } svg { display: block; width: 100%; height: auto; font-size: 13px; }
 }
 .careAnalyticsHeading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; h2 { margin-top: 0; overflow-wrap: anywhere; } }
@@ -15,3 +15,7 @@
 .careAnalyticsFilters { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: baseline; margin: 8px 0; }
 .careHistoryDay li > .btn { margin-inline-start: 6px; }
 @media (max-width: 480px) { .careStatisticsDialog { padding: 14px; } .careAnalytics svg { font-size: 24px; } .careAnalyticsHeading { flex-wrap: wrap; } .careMetricGrid { gap: 6px; div { padding: 10px; } dd { font-size: 17px; } } }
+
+.careAnalyticsFilters :is(select, input) { font: inherit; max-width: 100%; padding: 6px; border: 1px solid #ddd; border-radius: 6px; background: white; }
+.careAnalyticsFilters .btn, .careStatisticsDialog .btn { color: #444; background: white; border: 1px solid #ddd; }
+.careStatisticsDialog .btn[aria-pressed='true'] { color: #006b2c; border-color: #008c38; background: #eaf6ee; }

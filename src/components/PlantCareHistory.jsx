@@ -192,7 +192,7 @@ export default function PlantCareHistory({
           <small>По последним {rows.length} записям</small>
         </div>
       )}
-      {onArchive && <button className='btn' type='button' onClick={() => { close(); onArchive(); }}>Полная история ухода</button>}
+      {onArchive && <button className='btn btnToggle' type='button' onClick={() => { close(); onArchive(); }}>Полная история ухода</button>}
     </div>,
     document.body
   );

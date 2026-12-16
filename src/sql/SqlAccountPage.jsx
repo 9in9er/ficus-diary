@@ -91,7 +91,7 @@ function Account({ auth }) {
       <h1>Личный кабинет</h1>
       <p className='accountEmail'>{user.email}</p>
       <p>{user.emailVerified ? 'Почта подтверждена' : 'Почта не подтверждена'}</p>
-      {!user.emailVerified && <button className='btn' disabled={busy}
+      {!user.emailVerified && <button className='btn btnToggle' disabled={busy}
         onClick={() => void run('account', () => auth.authAction('email/resend', { email: user.email }), 'Запрос на подтверждение принят.')}>Отправить подтверждение ещё раз</button>}
       {status('account')}
       <form className='passwordForm' aria-labelledby='sql-email-title' aria-busy={busy} onSubmit={event => submitCredentials(event, 'email')}>
@@ -121,7 +121,7 @@ function Account({ auth }) {
         {status('settings')}
         <div className='modalButtons'>
           <button className='btn btnSubmit' disabled={busy || !settings || !timezone?.trim() || timezone.trim() === settings.timezone}>Сохранить часовой пояс</button>
-          <button className='btn' type='button' disabled={busy} onClick={() => void run('settings', async () => { await store.refreshSettings(); setTimezone(null); })}>Перечитать настройки</button>
+          <button className='btn btnToggle' type='button' disabled={busy} onClick={() => void run('settings', async () => { await store.refreshSettings(); setTimezone(null); })}>Перечитать настройки</button>
         </div>
       </form>
     </main>

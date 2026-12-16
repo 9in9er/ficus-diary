@@ -16,6 +16,7 @@ export default function useAutoResizeTextarea(text, isEditing, isTrash) {
 
     let resizeFrame = null;
     let previousWidth = textarea.getBoundingClientRect().width;
+    if (!window.ResizeObserver) return;
     const observer = new ResizeObserver(() => {
       const width = textarea.getBoundingClientRect().width;
       if (width !== previousWidth) {

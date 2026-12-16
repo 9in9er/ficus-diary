@@ -13,6 +13,14 @@
     gap: rem.convert(14px);
   }
 
+}
+
+.plantExtraFields {
+  summary { cursor: pointer; color: #666; font-size: rem.convert(14px); }
+  label { margin-top: rem.convert(10px); }
+}
+
+.wishlistForm, .plantExtraFields {
   label { display: grid; gap: rem.convert(6px); min-width: 0; }
   input, textarea { box-sizing: border-box; width: 100%; min-width: 0; font: inherit; }
   .input { padding: rem.convert(10px); border: 1px solid #ddd; border-radius: rem.convert(5px); }
