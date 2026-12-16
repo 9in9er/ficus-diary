@@ -50,6 +50,7 @@ yarn-error.log*
 !/.tools/admin-management-result.md
 !/.tools/account-export-result.md
 !/.tools/account-deletion-result.md
+!/.tools/firebase-migration-tooling-result.md
 /php/vendor/
 /private/
 /storage/
