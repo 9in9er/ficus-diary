@@ -6,7 +6,7 @@ final class MailQueue
 {
     public function __construct(private AuthRepository $db,private Config $config,private AuthConfig $security) {}
     /** Enqueue inside the same transaction as the grant/account change. */
-    public function enqueue(string $to,string $template,?string $token=null,?string $owner=null,?string $invitation=null): void
+    public function enqueue(string $to,string $template,?string $token=null,?string $owner=null,?string $invitation=null,?int $invitationSeconds=null): void
     {
         $titles=[
             'invitation'=>'Приглашение в Ficus Diary', 'verify_email'=>'Подтвердите электронную почту',
@@ -27,7 +27,7 @@ final class MailQueue
         $cipher=$nonce.sodium_crypto_secretbox($payload,$nonce,$this->security->key);
         $tokenHash=$token!==null&&$template!=='invitation'?Tokens::digest($token):null;
         $this->db->execute('INSERT INTO mail_outbox(user_id,invitation_hash,token_hash,encrypted_payload,expires_at) VALUES (?,?,?,?,TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(6)))',
-            [$owner,$invitation===null?null:Tokens::digest($invitation),$tokenHash,$cipher,$token===null?86400:match($template){'reset_password'=>$this->security->resetSeconds,'activation_email'=>$this->security->activationSeconds,default=>$this->security->verifySeconds}]);
+            [$owner,$invitation===null?null:Tokens::digest($invitation),$tokenHash,$cipher,$token===null?86400:match($template){'invitation'=>$invitationSeconds??$this->security->verifySeconds,'reset_password'=>$this->security->resetSeconds,'activation_email'=>$this->security->activationSeconds,default=>$this->security->verifySeconds}]);
     }
     public function work(MailTransport $transport,int $limit=20): array
     {

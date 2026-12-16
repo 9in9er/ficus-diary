@@ -94,7 +94,7 @@ try{
 }finally{if($second->inTransaction())$second->rollBack();proc_terminate($raceProcess);proc_close($raceProcess);}
 require_once __DIR__.'/http-rate-limit.php';$limited=httpWriteRateFixture($db,$security,'http_photo_owner',fn()=>$call('POST','/api/v1/plants/'.$incompleteId.'/care',['kind'=>'invalid'],['Idempotency-Key: '.$photoKey(),'If-Match: 2']));
 check($limited['status']===429&&isset($limited['headers']['retry-after']),'targeted HTTP rate-limit fixture is independent of minute rollover');
-$db->execute("UPDATE users SET status='blocked' WHERE id='http_photo_owner'");check($call('GET',$abortUrl)['status']===401,'HTTP blocked account revokes read');$db->execute("UPDATE users SET status='active' WHERE id='http_photo_owner'");$authSessions->revoke($psid);check($call('GET',$abortUrl)['status']===401,'HTTP revoked session revokes read');
+require __DIR__.'/admin-photo-http.php';
 $logs=file_get_contents($photoLog);foreach($secrets as $secret)check(!str_contains($logs,$secret),'photo HTTP logs omit sensitive fixture value');
 check(!str_contains($logs,$httpPhotoRoot)&&!str_contains($logs,'token=')&&!str_contains($logs,'synthetic rollback'),'photo application and access logs omit capabilities paths exceptions');
 preg_match_all('/PHOTO_HTTP_PEAK (\d+)/',$logs,$peaks);$peak=$peaks[1]?max(array_map('intval',$peaks[1])):null;

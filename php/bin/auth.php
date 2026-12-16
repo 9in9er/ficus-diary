@@ -1,14 +1,22 @@
 <?php
 declare(strict_types=1);
-require dirname(__DIR__).'/vendor/autoload.php';
-use Ficus\Next\{AuthAdmin,AuthConfig,AuthRepository,Config,Connection,MailQueue,Migrations,SmtpTransport};
+use Ficus\LocalFiles;
+use Ficus\Next\{AccountUsage,AuthAdmin,AuthConfig,AuthRepository,Config,Connection,MailQueue,Migrations,SmtpTransport,Validation};
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 ini_set('display_errors','0');ini_set('log_errors','0');
 try {
+    require dirname(__DIR__).'/vendor/autoload.php';
     $command=$argv[1]??'';$options=[];
-    foreach(array_slice($argv,2)as $arg){if(!preg_match('/^--([a-z-]+)(?:=(.*))?$/D',$arg,$match))throw new RuntimeException('Invalid option');$options[$match[1]]=$match[2]??true;}
+    foreach(array_slice($argv,2)as $arg){if(!preg_match('/^--([a-z-]+)(?:=(.*))?$/D',$arg,$match)||isset($options[$match[1]]))throw new RuntimeException('Invalid option');$options[$match[1]]=$match[2]??true;}
     $required=static function(string $name)use($options):string{if(!isset($options[$name])||!is_string($options[$name])||$options[$name]==='')throw new RuntimeException('Missing option');return $options[$name];};
-    $allowed=match($command){'first-admin'=>['email','identity-confirmed'],'invite'=>['email'],'revoke-invite'=>['handle'],
+    $number=static function(string $name)use($required):int{
+        $value=$required($name);
+        if(!ctype_digit($value)||strlen(ltrim($value,'0'))>10)throw new RuntimeException('Invalid number');
+        return (int)$value;
+    };
+    $allowed=match($command){'first-admin'=>['email','identity-confirmed'],'invite'=>['email','seconds'],'revoke-invite','invitations'=>['handle'],
+        'reissue-invite'=>['handle','seconds'],'accounts','account-usage'=>['uid'],
+        'set-quotas'=>['uid','plant-limit','upload-hourly','upload-daily','parallel-uploads'],
         'registration'=>['state','limit'],'plant-quota'=>['uid','limit'],'block','unblock','revoke-sessions'=>['uid'],'activation'=>['uid','email','identity-confirmed','output'],
         'cleanup','mail-work'=>[],default=>throw new RuntimeException('Unknown command')};
     if(array_diff(array_keys($options),$allowed))throw new RuntimeException('Unknown option');
@@ -20,8 +28,22 @@ try {
             if(($options['identity-confirmed']??false)!==true||stream_isatty(STDIN))throw new RuntimeException('Use independently verified identity and a private stdin pipe');
             $password=stream_get_contents(STDIN,1026);if($password===false||strlen($password)>1025)throw new RuntimeException('Invalid password input');
             $admin->firstAdmin($required('email'),preg_replace('/\r?\n\z/','',$password));sodium_memzero($password);break;
-        case 'invite': $handle=$admin->invite($required('email'));fwrite(STDOUT,'Invitation handle: '.$handle."\n");break;
+        case 'invite':case 'reissue-invite':
+            $seconds=isset($options['seconds'])?$number('seconds'):86400;
+            $handle=$command==='invite'?$admin->invite($required('email'),$seconds):$admin->reissueInvite($required('handle'),$seconds);
+            fwrite(STDOUT,'Invitation handle: '.$handle."\n");break;
         case 'revoke-invite': $admin->revokeInvite($required('handle'));break;
+        case 'invitations':
+            echo Validation::json($admin->invitations(isset($options['handle'])?$required('handle'):null)),"\n";exit;
+        case 'accounts':
+            echo Validation::json($admin->accounts(isset($options['uid'])?$required('uid'):null)),"\n";exit;
+        case 'account-usage':
+            $usage=new AccountUsage($db,$config,new LocalFiles(getenv('FICUS_PHOTO_STORAGE_ROOT')?:''));
+            echo Validation::json($usage->report($required('uid'))),"\n";exit;
+        case 'set-quotas':
+            $changes=[];
+            foreach(array_diff_key($options,['uid'=>true]) as $field=>$value)$changes[$field]=$value==='default'?null:$number($field);
+            $admin->quotas($required('uid'),$changes);break;
         case 'registration':
             $state=$required('state');if(!in_array($state,['open','closed'],true))throw new RuntimeException('Invalid state');
             if(isset($options['limit'])&&(!is_string($options['limit'])||!ctype_digit($options['limit'])))throw new RuntimeException('Invalid limit');

@@ -19,7 +19,7 @@ try{
         $identity??=$session;$headers=['origin'=>$config->origin,'content-type'=>'application/json','x-csrf-token'=>$identity['csrf'],'idempotency-key'=>'collection_'.bin2hex(random_bytes(12))];if($revision!==null)$headers['if-match']=(string)$revision;
         return $app->handle($method,$path,array_replace($headers,$extra),[SessionRepository::COOKIE=>$identity['token']],$query,$method==='GET'?'':json_encode((object)$body,JSON_THROW_ON_ERROR));
     };
-    check((int)$pdo->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn()===13,'collection schema13');
+    check((int)$pdo->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn()===14,'collection schema14');
     check($request('GET','/api/v1/plants')['body']['data']['total']===0,'new collection empty');
     $fields=['name'=>'Фикус','price'=>'0','acquiredAt'=>'2026-03-29','description'=>'Synthetic','links'=>['https://example.invalid/plant']];$key=['idempotency-key'=>'collection_create_replay'];
     $created=$request('POST','/api/v1/plants',$fields,null,[],null,$key);$id=$created['body']['data']['id'];$path='/api/v1/plants/'.$id;
