@@ -17,7 +17,7 @@ function rejects(callable $work,string $label,?int $status=null):void{
 }
 try{
     $pdo=Connection::open($config);(new Migrations($pdo,dirname(__DIR__).'/migrations'))->apply();
-    check((int)$pdo->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn()===14,'auth target schema14');
+    check((int)$pdo->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn()===15,'auth target schema15');
     require __DIR__.'/auth-scenarios.php';require __DIR__.'/auth-http.php';
     echo "PASS $count focused auth assertions\n";
 }finally{$pdo=null;$admin->exec("DROP DATABASE `$database`");}

@@ -22,7 +22,10 @@ final readonly class PhotoBackupProtection
     public function protected(AuthRepository $db,?string $key=null,?string $owner=null,?string $plant=null):bool
     {
         if(!$this->enabled)return true;
-        $where=$key!==null?'i.storage_key=?':'i.user_id=? AND i.plant_id=?';$args=$key!==null?[$key]:[$owner,$plant];
+        $exportScope=$key!==null?'storage_key=?':'user_id=? AND plant_id=?';
+        $args=$key!==null?[$key]:[$owner,$plant];
+        if($db->execute("SELECT 1 FROM account_export_pins WHERE $exportScope AND expires_at>UTC_TIMESTAMP(6) LIMIT 1 FOR SHARE",$args)->fetchColumn()!==false)return true;
+        $where=$key!==null?'i.storage_key=?':'i.user_id=? AND i.plant_id=?';
         return $db->execute("SELECT i.backup_id FROM photo_backup_items i JOIN photo_backups b ON b.id=i.backup_id WHERE $where AND b.state IN ('ready','verified') LIMIT 1 FOR SHARE",$args)->fetchColumn()!==false;
     }
     /** Capture never takes owner/parent/file locks while holding this fence. */

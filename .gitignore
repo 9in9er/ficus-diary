@@ -48,6 +48,7 @@ yarn-error.log*
 # PHP runtime, private deployment data and local verification tools.
 /.tools/*
 !/.tools/admin-management-result.md
+!/.tools/account-export-result.md
 /php/vendor/
 /private/
 /storage/

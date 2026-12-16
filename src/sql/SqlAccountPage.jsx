@@ -8,6 +8,10 @@ import { errorText } from './SqlApp';
 import '../styles/AccountPage.scss';
 
 const messages = {
+  export_busy: 'Сейчас уже готовится выгрузка. Повторите попытку чуть позже.',
+  export_too_large: 'Выгрузка превышает допустимый размер. Попробуйте скачать данные без фотографий.',
+  export_timeout: 'Сервер не успел подготовить выгрузку. Повторите попытку.',
+  export_storage_unavailable: 'Хранилище для выгрузки временно недоступно.',
   reauth_required: 'Для продолжения подтвердите текущий пароль.',
   invalid_password: 'Введите новый пароль длиной от 12 символов.',
   invalid_email: 'Проверьте адрес электронной почты.',
@@ -29,13 +33,15 @@ function Account({ auth }) {
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [exporting, setExporting] = useState(false);
   const lock = useRef(false);
   const alive = useRef(false);
+  const exportRequest = useRef(null);
   useEffect(() => {
     alive.current = true;
     const unsubscribe = store.subscribe(state => setSettings(state.settings));
     void store.refreshSettings().catch(error => { if (alive.current) setFeedback({ error }); });
-    return () => { alive.current = false; unsubscribe(); store.dispose(); };
+    return () => { alive.current = false; exportRequest.current?.abort(); unsubscribe(); store.dispose(); };
   }, [store]);
 
   async function run(section, operation, message) {
@@ -75,6 +81,36 @@ function Account({ auth }) {
         if (alive.current) void store.refreshSettings().catch(() => {});
       }
     }, section === 'email' ? 'Запрос принят. Подтвердите новый адрес по ссылке из письма.' : null);
+  }
+
+  function download(format) {
+    void run('export', async () => {
+      const controller = new AbortController();
+      exportRequest.current = controller;
+      setExporting(true);
+      try {
+        const expectedType = format === 'zip' ? 'application/zip' : 'application/json';
+        const file = await apiClient.request('/api/v1/account/export', {
+          method: 'POST', body: { format }, response: 'blob', accept: expectedType, timeoutMs: 120000, signal: controller.signal,
+        });
+        if (!alive.current) return;
+        if (!file.size || file.type.split(';')[0] !== expectedType) throw new Error('Invalid export');
+        const url = URL.createObjectURL(file);
+        const link = document.createElement('a');
+        try {
+          link.href = url;
+          link.download = `ficus-data.${format}`;
+          document.body.append(link);
+          link.click();
+        } finally {
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 30000);
+        }
+      } finally {
+        exportRequest.current = null;
+        if (alive.current) setExporting(false);
+      }
+    }, 'Файл передан браузеру для скачивания.');
   }
 
   const status = section => {
@@ -124,6 +160,14 @@ function Account({ auth }) {
           <button className='btn btnToggle' type='button' disabled={busy} onClick={() => void run('settings', async () => { await store.refreshSettings(); setTimezone(null); })}>Перечитать настройки</button>
         </div>
       </form>
+      <section className='passwordForm' aria-labelledby='sql-export-title' aria-busy={exporting}>
+        <h2 id='sql-export-title'>Мои данные</h2>
+        <div className='passwordActions'>
+          <button type='button' className='btn btnSubmit' disabled={busy} onClick={() => download('json')}>Скачать данные</button>
+          <button type='button' className='btn btnToggle' disabled={busy} onClick={() => download('zip')}>Скачать данные с фотографиями</button>
+        </div>
+        {exporting ? <p role='status'>Готовим выгрузку…</p> : status('export')}
+      </section>
     </main>
   </div><Footer /></>;
 }

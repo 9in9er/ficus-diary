@@ -28,10 +28,13 @@ function createGateway({ key, cert, api, frontend, directory, port = 3443 }) {
             res.writeHead(incoming.statusCode, incoming.headers); res.end(html);
           }); return;
         }
-        res.writeHead(incoming.statusCode, incoming.headers); incoming.pipe(res);
+        res.writeHead(incoming.statusCode, incoming.headers);
+        incoming.on('aborted', () => res.destroy()); incoming.pipe(res);
       });
       upstream.on('error', () => { if (!res.headersSent) { res.writeHead(503, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { code: 'backend_unavailable' } })); } else res.destroy(); });
-      req.on('aborted', () => upstream.destroy()); req.pipe(upstream); return;
+      req.on('aborted', () => upstream.destroy());
+      res.on('close', () => { if (!res.writableFinished) upstream.destroy(); });
+      req.pipe(upstream); return;
     }
     if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405); res.end(); return; }
     let name;

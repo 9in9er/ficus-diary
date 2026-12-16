@@ -49,5 +49,6 @@ try{
     }
     $wish=$call('POST','/api/v1/photo-drafts',['name'=>'HTTP photo wishlist','isWishlisted'=>true,'price'=>null],['Idempotency-Key: '.$photoKey()]);$wid=$wish['body']['data']['plant']['id'];$wt=$startUpload($wid,1,true);
     check($call('POST','/api/v1/plants/'.$wid.'/photo-uploads/'.$wt['uploadId'].'/commit',[],['Idempotency-Key: '.$photoKey(),'If-Match: 1'])['body']['data']['plant']['isWishlisted'],'HTTP wishlist local photo publication works');
+    require __DIR__.'/account-export-http.php';
     require __DIR__.'/photo-http-boundaries.php';
 }finally{proc_terminate($photoProcess);proc_close($photoProcess);}

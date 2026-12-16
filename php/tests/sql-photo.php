@@ -20,7 +20,7 @@ function rejects(callable $work,string $label,?int $status=null):void{
 try{
     $pdo=Connection::open($config);$second=Connection::open($config);
     $migrations=new Migrations($pdo,dirname(__DIR__).'/migrations');$migrations->apply();$migrations->apply();$migrations->assertCompatible();
-    check((int)$pdo->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn()===14,'photo schema migrations and checksums');
+    check((int)$pdo->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn()===15,'photo schema migrations and checksums');
     $security=new AuthConfig(random_bytes(32));$db=new AuthRepository($pdo);$authSessions=new SessionRepository($pdo,$config,$security);$repo=new PlantRepository($pdo);
     (new UserRepository($pdo))->create('domain_other','other@example.invalid');$db->execute("UPDATE users SET status='active' WHERE id='domain_other'");
     $otherSession=$authSessions->issue('domain_other');
@@ -32,6 +32,7 @@ try{
     require __DIR__.'/photo-cleanup.php';
     require __DIR__.'/photo-lifecycle.php';
     require __DIR__.'/photo-backup-integration.php';
+    require __DIR__.'/account-export-scenarios.php';
     echo "SQL photo: $count assertions passed.\n";
 }finally{
     if(isset($pdo)&&$pdo->inTransaction())$pdo->rollBack();

@@ -140,6 +140,7 @@ final class AuthAdmin
             'auth_tokens'=>'expires_at<=UTC_TIMESTAMP(6) OR consumed_at IS NOT NULL',
             'invitations'=>'COALESCE(reissued_at,consumed_at,revoked_at,expires_at)<=UTC_TIMESTAMP(6)-INTERVAL 7 DAY',
             'rate_buckets'=>'expires_at<=UTC_TIMESTAMP(6)',
+            'account_export_pins'=>'expires_at<=UTC_TIMESTAMP(6)',
             'mail_outbox'=>"expires_at<=UTC_TIMESTAMP(6) OR (state IN ('sent','failed') AND created_at<TIMESTAMPADD(DAY,-1,UTC_TIMESTAMP(6)))",
         ] as $table=>$condition)$counts[$table]=$this->db->execute("DELETE FROM $table WHERE $condition LIMIT 1000")->rowCount();
         return $counts;

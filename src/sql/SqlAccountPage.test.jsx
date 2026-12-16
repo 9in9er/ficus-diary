@@ -74,3 +74,39 @@ test('timezone is persisted with the existing SQL settings revision and no colle
   expect(wire.mock.calls[1][1]).toMatchObject({ method: 'PATCH', headers: { 'If-Match': '1' }, body: '{"timezone":"Europe/Paris"}' });
   expect(timezone).toHaveValue('Europe/Paris');
 });
+
+test('data export sends the selected format once and downloads with a fixed filename', async () => {
+  const { wire } = setup();
+  await screen.findByLabelText('Часовой пояс');
+  const region = screen.getByRole('region', { name: 'Мои данные' });
+  let send;
+  wire.mockImplementationOnce(() => new Promise(resolve => { send = resolve; }));
+  const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+    expect(this.download).toBe('ficus-data.zip');
+  });
+  try {
+    const zip = within(region).getByRole('button', { name: 'Скачать данные с фотографиями' });
+    fireEvent.click(zip);
+    fireEvent.click(zip);
+    expect(within(region).getByRole('status')).toHaveTextContent('Готовим выгрузку');
+    expect(within(region).getByRole('button', { name: 'Скачать данные', exact: true })).toBeDisabled();
+    expect(wire.mock.calls.filter(([url]) => url.endsWith('/api/v1/account/export'))).toHaveLength(1);
+    expect(wire.mock.calls.at(-1)[1]).toMatchObject({ method: 'POST', body: '{"format":"zip"}', headers: { Accept: 'application/zip', 'X-CSRF-Token': 'a'.repeat(64) } });
+    send({ ok: true, blob: async () => new Blob(['synthetic'], { type: 'application/zip' }) });
+    expect(await within(region).findByText('Файл передан браузеру для скачивания.')).toBeInTheDocument();
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(zip).toBeEnabled();
+  } finally { click.mockRestore(); }
+});
+
+test('data export shows a useful error and restores both controls', async () => {
+  const { wire } = setup();
+  await screen.findByLabelText('Часовой пояс');
+  const region = screen.getByRole('region', { name: 'Мои данные' });
+  wire.mockResolvedValueOnce({ ok: false, status: 503, headers: new Headers(), json: async () => ({ error: { code: 'export_storage_unavailable' } }) });
+  const json = within(region).getByRole('button', { name: 'Скачать данные', exact: true });
+  fireEvent.click(json);
+  expect(await within(region).findByRole('alert')).toHaveTextContent('Хранилище для выгрузки временно недоступно.');
+  expect(json).toBeEnabled();
+  expect(wire.mock.calls.at(-1)[1].body).toBe('{"format":"json"}');
+});

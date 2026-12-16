@@ -6,6 +6,7 @@ export interface SessionData { user: SqlUser | null; csrfToken: string; expiresA
 export interface ApiOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT';
   body?: unknown; binary?: Blob; response?: 'json' | 'blob'; signal?: AbortSignal;
+  accept?: 'application/json' | 'application/zip';
   timeoutMs?: number; idempotencyKey?: string; revision?: number;
   contentType?: 'image/jpeg' | 'image/png' | 'image/webp' | 'application/octet-stream';
   allowExpiredLogout?: boolean; handleUnauthorized?: boolean;
@@ -51,7 +52,7 @@ export class SqlApiClient {
     const method = options.method || 'GET';
     const timeout = options.timeoutMs ?? 30000;
     if (!Number.isFinite(timeout) || timeout < 1 || timeout > 120000) throw new ApiError(0, 'invalid_timeout');
-    const headers: Record<string, string> = { Accept: options.response === 'blob' ? 'image/webp' : 'application/json' };
+    const headers: Record<string, string> = { Accept: options.accept ?? (options.response === 'blob' ? 'image/webp' : 'application/json') };
     if (method !== 'GET') {
       if (!this.csrf && !options.allowExpiredLogout) throw new ApiError(403, 'csrf_not_ready');
       if (this.csrf) headers['X-CSRF-Token'] = this.csrf;
