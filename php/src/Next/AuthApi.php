@@ -22,7 +22,11 @@ final class AuthApi
     private function execute(string $method,string $path,array $headers,array $cookies,string $body,string $ip): array
     {
         $sid=$cookies[SessionRepository::COOKIE]??'';if(!is_string($sid))throw new HttpError(401,'unauthorized');
-        if($method==='GET'&&$path==='/api/v1/auth/session')return $this->result($this->service->bootstrap($sid,$ip));
+        if($method==='GET'&&$path==='/api/v1/auth/session'){
+            $reply=$this->service->bootstrap($sid,$ip);
+            if($this->service->deletionEnabled())$reply['data']['accountDeletionEnabled']=true;
+            return $this->result($reply);
+        }
         if($method==='GET'&&$path==='/api/v1/account')return ['data'=>$this->service->account($sid)];
         if($method==='GET'&&$path==='/api/v1/account/sessions')return ['data'=>$this->service->sessions($sid)];
         $routes=[
@@ -33,6 +37,7 @@ final class AuthApi
             'POST /api/v1/auth/activation/start'=>['grant','email'], 'POST /api/v1/auth/activation/finish'=>['grant','emailToken','newPassword'],
             'PATCH /api/v1/account/password'=>['currentPassword','newPassword'], 'POST /api/v1/account/email-change'=>['newEmail'],
             'POST /api/v1/auth/email-change/confirm'=>['token'], 'POST /api/v1/account/sessions/revoke-all'=>[],
+            'POST /api/v1/auth/reauth/account-deletion'=>['password'], 'POST /api/v1/account/deletion'=>['proof'],
         ];
         $key=$method.' '.$path;$delete=$method==='DELETE'&&preg_match('~^/api/v1/account/sessions/([0-9a-f]{32})$~D',$path,$matches);
         if(!$delete&&!isset($routes[$key]))throw new HttpError(404,'not_found');
@@ -58,6 +63,8 @@ final class AuthApi
             '/api/v1/auth/password/forgot'=>['data'=>$this->service->requestEmail('reset_password',$input['email'],$ip),'status'=>202],
             '/api/v1/auth/password/reset'=>['data'=>$this->service->resetPassword($input['token'],$input['newPassword'],$ip)],
             '/api/v1/auth/reauth'=>$this->service->reauth($sid,$input['password'],$ip),
+            '/api/v1/auth/reauth/account-deletion'=>$this->service->reauth($sid,$input['password'],$ip,true),
+            '/api/v1/account/deletion'=>['data'=>$this->service->deleteAccount($sid,$input['proof']),'status'=>202,'cookie'=>$this->cookie('',0)],
             '/api/v1/auth/activation/start'=>['data'=>$this->service->startActivation($input['grant'],$input['email'],$ip),'status'=>202],
             '/api/v1/auth/activation/finish'=>['data'=>$this->service->finishActivation($input['grant'],$input['emailToken'],$input['newPassword'],$ip)],
             '/api/v1/account/password'=>['data'=>$this->service->changePassword($sid,$input['currentPassword'],$input['newPassword'],$ip),'cookie'=>$this->cookie('',0)],

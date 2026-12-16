@@ -30,6 +30,7 @@ final class AuthAdmin
     {
         $email=AuthRepository::email($email);$this->inviteLifetime($seconds);
         return Connection::transaction($this->db->pdo,function()use($email,$seconds):string{
+            $this->db->execute('SELECT id FROM auth_policy WHERE id=1 FOR UPDATE');
             $handle=$this->issueInvite($email,$seconds);
             $this->audit('invite');
             return $handle;
@@ -43,6 +44,7 @@ final class AuthAdmin
 
     private function issueInvite(string $email,int $seconds): string
     {
+        if(($this->db->byEmail($email)['status']??null)==='deleting')throw new HttpError(409,'invitation_unavailable');
         $token=Tokens::generate();$hash=Tokens::digest($token);
         $this->db->execute('INSERT INTO invitations(token_hash,email_normalized,expires_at) VALUES (?,?,TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(6)))',[$hash,$email,$seconds]);
         $this->mail->enqueue($email,'invitation',$token,null,$token,$seconds);

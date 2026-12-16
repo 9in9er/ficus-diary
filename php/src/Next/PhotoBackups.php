@@ -31,7 +31,7 @@ final class PhotoBackups
                 $this->db->pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
                 return Connection::transaction($this->db->pdo,function()use($id,$apply,$maxPlants,$deadline,$snapshotExporter,$start){
                     // This first consistent read fixes the SQL view. No owner/parent row locks.
-                    $rows=$this->db->execute("SELECT user_id,id,photo_generation,photo_key,photo_thumb_key,external_photo_url FROM plants WHERE publication_state='published' ORDER BY id LIMIT ".($maxPlants+1))->fetchAll();
+                    $rows=$this->db->execute("SELECT p.user_id,p.id,p.photo_generation,p.photo_key,p.photo_thumb_key,p.external_photo_url FROM plants p JOIN users u ON u.id=p.user_id WHERE p.publication_state='published' AND u.status<>'deleting' ORDER BY p.id LIMIT ".($maxPlants+1))->fetchAll();
                     if(count($rows)>$maxPlants)throw new \RuntimeException('backup_capture_limit');$items=[];
                     foreach($rows as $p){
                         if(microtime(true)>=$deadline)throw new \RuntimeException('backup_deadline');

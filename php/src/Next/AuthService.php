@@ -8,6 +8,7 @@ final class AuthService
         private AuthRepository $db,private SessionRepository $sessions,private Passwords $passwords,
         private MailQueue $mail,private RateLimiter $rates,private Config $config,private AuthConfig $security,
     ) {}
+    public function deletionEnabled(): bool { return AccountDeletion::enabled($this->config); }
     private function limit(string $action,string $ip,?string $account,int $perAccount,int $perIp,int $seconds): void
     {
         $this->rates->consume($this->security->bucket($action.':ip:'.$ip),$perIp,$seconds);
@@ -94,7 +95,7 @@ final class AuthService
         $snapshot=$this->db->byEmail($email);
         if($snapshot)Connection::transaction($this->db->pdo,function()use($snapshot,$purpose):void{
             $user=$this->db->user($snapshot['id'],true);
-            if($user['status']!=='active'||($purpose==='reset_password'&&$user['email_verified_at']===null)||($purpose==='verify_email'&&$user['email_verified_at']!==null))return;
+            if(!$user||$user['status']!=='active'||($purpose==='reset_password'&&$user['email_verified_at']===null)||($purpose==='verify_email'&&$user['email_verified_at']!==null))return;
             $token=$this->db->issueToken($user['id'],$purpose,$purpose==='reset_password'?$this->security->resetSeconds:$this->security->verifySeconds,$user['email_normalized']);
             $this->mail->enqueue($user['email'],$purpose,$token,$user['id']);
         });
@@ -126,14 +127,36 @@ final class AuthService
             $this->mail->enqueue($user['email'],'password_changed',null,$user['id']);return ['reset'=>true];
         });
     }
-    public function reauth(string $sid,string $password,string $ip): array
+    public function reauth(string $sid,string $password,string $ip,bool $deletion=false): array
     {
+        if($deletion&&!$this->deletionEnabled())throw new HttpError(404,'not_found');
         $owner=$this->owner($sid);$this->limit('reauth',$ip,$owner,5,30,900);$snapshot=$this->db->user($owner);
         if(!$this->passwords->verify($password,$snapshot['password_hash']??''))throw new HttpError(401,'invalid_credentials');
-        return Connection::transaction($this->db->pdo,function()use($sid,$snapshot):array{
+        return Connection::transaction($this->db->pdo,function()use($sid,$snapshot,$deletion):array{
             $user=$this->lockedOwner($sid);
             if(!hash_equals($user['password_hash']??'',$snapshot['password_hash']??''))throw new HttpError(401,'invalid_credentials');
-            $session=$this->sessions->rotate($sid,true);return ['data'=>['reauthenticated'=>true,'csrfToken'=>$session['csrf'],'validUntil'=>AuthRepository::iso($this->sessions->resolve($session['token'])['fresh_until'])],'session'=>$session];
+            $session=$this->sessions->rotate($sid,true);
+            $current=$this->sessions->resolve($session['token']);
+            $data=['reauthenticated'=>true,'csrfToken'=>$session['csrf'],'validUntil'=>AuthRepository::iso($current['fresh_until'])];
+            if($deletion){
+                $proof=$this->db->issueToken($user['id'],'delete_account',$this->security->freshSeconds);
+                $this->db->execute('UPDATE auth_tokens SET session_handle=? WHERE token_hash=?',[$current['handle'],Tokens::digest($proof)]);
+                $data['proof']=$proof;
+            }
+            return ['data'=>$data,'session'=>$session];
+        });
+    }
+    public function deleteAccount(string $sid,string $proof): array
+    {
+        if(!$this->deletionEnabled())throw new HttpError(404,'not_found');
+        return Connection::transaction($this->db->pdo,function()use($sid,$proof):array{
+            $this->db->execute('SELECT id FROM auth_policy WHERE id=1 FOR UPDATE');
+            $user=$this->lockedOwner($sid,true);
+            $session=$this->sessions->resolve($sid,false,true);
+            $grant=$this->db->token($proof,'delete_account',true);
+            if(!$grant||$grant['user_id']!==$user['id']||$grant['session_handle']!==$session['handle'])throw new HttpError(422,'invalid_token');
+            AccountDeletion::request($this->db,$user['id']);
+            return ['accepted'=>true];
         });
     }
     public function changePassword(string $sid,string $oldPassword,string $password,string $ip): array

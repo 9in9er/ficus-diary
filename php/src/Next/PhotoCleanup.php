@@ -76,7 +76,9 @@ final class PhotoCleanup
         foreach (['user_id','plant_id','storage_key','reason','source_upload_id'] as $field) if ($job[$field]!==$candidate[$field]) return $this->finish($job,'diagnostic','job_identity_changed',$apply);
         if ($apply && (int)$job['attempts']>self::MAX_ATTEMPTS) return $this->finish($job,'diagnostic','attempts_exhausted',$apply);
         $base=preg_replace('/\.[a-f0-9]{24}\.part$/D','',$job['storage_key']);
-        if (!$user || !$parent || !\Ficus\Rules::id($owner) || !LocalFiles::validKey($base)
+        $held=!$parent&&$user&&$user['status']==='deleting'&&$job['reason']==='detached'
+            && AccountDeletion::heldReference($this->db,$owner,$plant,$job['storage_key']);
+        if (!$user || (!$parent&&!$held) || !LocalFiles::validKey($base)
             || (!LocalFiles::owns($owner,$plant,$base) && !LocalFiles::owns($owner,$plant,$base,'uploads'))
             || ($job['reason']!=='uncommitted' && !LocalFiles::owns($owner,$plant,$base))) return $this->finish($job,'diagnostic','identity_conflict',$apply);
         // Global indexed lookups also catch corrupted cross-owner references.

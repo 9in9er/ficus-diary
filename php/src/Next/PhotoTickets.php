@@ -142,12 +142,16 @@ final class PhotoTickets
     }
 
     /** Caller holds owner/parent/ticket locks. Terminal transitions and jobs are atomic. */
-    public static function retire(AuthRepository $db,array $ticket):void
+    public static function retire(AuthRepository $db,array $ticket,bool $preserveJobs=false):void
     {
         if(!$db->pdo->inTransaction())throw new \LogicException('Retirement requires transaction');
         if(!in_array($ticket['state'],['issued','uploaded','prepared'],true))return;
         $db->execute("UPDATE photo_uploads SET state='failed',cleanup_safe_at=UTC_TIMESTAMP(6) WHERE id=?",[$ticket['id']]);
-        foreach(self::cleanupKeys($ticket) as $key)PhotoCleanupPolicy::enqueue($db,$ticket['user_id'],$ticket['plant_id'],$key,'uncommitted',$ticket['id']);
+        foreach(self::cleanupKeys($ticket) as $key){
+            $job=$db->execute('SELECT user_id,plant_id FROM photo_file_jobs WHERE storage_key=? FOR UPDATE',[$key])->fetch();
+            if($job&&($job['user_id']!==$ticket['user_id']||$job['plant_id']!==$ticket['plant_id']))throw new HttpError(409,'photo_integrity_conflict');
+            if(!$job||!$preserveJobs)PhotoCleanupPolicy::enqueue($db,$ticket['user_id'],$ticket['plant_id'],$key,'uncommitted',$ticket['id']);
+        }
     }
 
     private function verifyPrepared(LocalFiles $files,string $owner,string $plant,array $ticket):void

@@ -1,5 +1,10 @@
 import { ApiError, SessionData, SqlAuthApi, SqlUser } from './client';
-export interface AuthState { status: 'checking' | 'authenticated' | 'anonymous' | 'error'; user: SqlUser | null; error: ApiError | null; }
+export interface AuthState {
+  status: 'checking' | 'authenticated' | 'anonymous' | 'error';
+  user: SqlUser | null;
+  error: ApiError | null;
+  accountDeletionEnabled?: boolean;
+}
 /** Context owns no bearer/CSRF. This coordinator suppresses late account responses. */
 export class SqlSession {
   private epoch = 0; private disposed = false; private busy = false; private pendingLogout = false;
@@ -17,7 +22,8 @@ export class SqlSession {
     const value = data.user;
     const user = value === null ? null : { id: value.id, email: value.email, emailVerified: value.emailVerified, role: value.role, status: value.status, revision: value.revision };
     if (user && (typeof user.id !== 'string' || typeof user.email !== 'string' || typeof user.emailVerified !== 'boolean' || !['member', 'admin'].includes(user.role) || !Number.isSafeInteger(user.revision) || user.revision < 1 || user.status !== 'active')) throw new ApiError(0, 'invalid_response');
-    this.publish({ status: user ? 'authenticated' : 'anonymous', user, error: null });
+    const accountDeletionEnabled = data.accountDeletionEnabled ?? this.state.accountDeletionEnabled;
+    this.publish({ status: user ? 'authenticated' : 'anonymous', user, error: null, accountDeletionEnabled });
   }
   async check(background = false): Promise<void> {
     if (this.disposed || this.busy) return;
@@ -92,6 +98,39 @@ export class SqlSession {
       }
       this.finish();
       if (uncertain && epoch === this.epoch && !this.disposed) void this.check(true);
+    }
+  }
+  async deleteAccount(password: string, accepted: () => void): Promise<void> {
+    if (this.busy) throw new ApiError(0, 'auth_busy');
+    this.busy = true;
+    const epoch = ++this.epoch;
+    let rotated = false;
+    let deleted = false;
+    let submitting = false;
+    try {
+      const { csrfToken, proof } = await this.api.reauthForDeletion(password);
+      if (epoch !== this.epoch || this.disposed) throw new ApiError(0, 'stale_response');
+      rotated = true;
+      this.api.client.invalidate();
+      this.api.client.setCsrf(csrfToken);
+      if (typeof proof !== 'string' || !proof) throw new ApiError(0, 'invalid_response');
+      submitting = true;
+      const result = await this.api.deleteAccount(proof);
+      if (!result.accepted) throw new ApiError(0, 'invalid_response');
+      deleted = true;
+      if (!this.disposed) accepted();
+      this.broadcast('logout');
+    } catch (error) {
+      if (submitting && error instanceof ApiError && (!error.status || error.status >= 500)) this.refreshAfterBusy = true;
+      throw error;
+    } finally {
+      if (rotated && !deleted) this.broadcast('changed');
+      if (deleted && !this.disposed) {
+        this.api.client.invalidate();
+        this.publish({ status: 'checking', user: null, error: null });
+        this.refreshAfterBusy = true;
+      }
+      this.finish();
     }
   }
   dispose(): void { this.disposed = true; ++this.epoch; this.api.client.invalidate(); this.api.client.onUnauthorized = null; this.listeners.clear(); }

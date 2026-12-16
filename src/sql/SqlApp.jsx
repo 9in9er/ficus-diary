@@ -87,6 +87,7 @@ export function SqlAuthScreen({ initialAction = null, consumeAction }) {
   return <div className='mainBlock'><Header showCount={false} /><div className='authScreen'>
     <form className='authForm' onSubmit={submit} aria-busy={busy}>
       <h1 className='appTitle'>{titles[mode]}</h1>
+      {auth.deletionAccepted && <p role='status'>Запрос на удаление аккаунта принят. Очистка данных и фотографий продолжается на сервере.</p>}
       {email && <label className='authField'>Email<input className='inputLogin' placeholder='Email' name='email' type='email' autoComplete='username' required disabled={busy} value={fields.email} onChange={e => setFields({ ...fields, email: e.target.value })} /></label>}
       {password && <label className='authField'>Пароль<input className='inputPass' placeholder='Пароль' name='password' type='password' autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'login' ? undefined : 12} required disabled={busy} value={fields.password} onChange={e => setFields({ ...fields, password: e.target.value })} /></label>}
       {grant && <label className='authField'>Код активации<input className='inputPass' name='grant' type='password' autoComplete='off' required disabled={busy} value={fields.grant} onChange={e => setFields({ ...fields, grant: e.target.value })} /></label>}

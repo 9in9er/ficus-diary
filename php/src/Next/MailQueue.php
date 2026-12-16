@@ -38,12 +38,14 @@ final class MailQueue
                 $this->db->execute("UPDATE mail_outbox SET state='failed',encrypted_payload=NULL WHERE encrypted_payload IS NOT NULL AND (expires_at<=UTC_TIMESTAMP(6) OR attempts>=?) AND (state<>'leased' OR lease_until<UTC_TIMESTAMP(6))",[$this->security->mailAttempts]);
                 $row=$this->db->execute("SELECT * FROM mail_outbox WHERE encrypted_payload IS NOT NULL AND expires_at>UTC_TIMESTAMP(6) AND attempts<? AND ((state='pending' AND available_at<=UTC_TIMESTAMP(6)) OR (state='leased' AND lease_until<UTC_TIMESTAMP(6))) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED",[$this->security->mailAttempts])->fetch();
                 if(!$row)return null;
+                $owner=$row['user_id']===null?null:$this->db->user($row['user_id']);
                 if($row['token_hash']!==null){
                     $valid=$this->db->execute('SELECT 1 FROM auth_tokens WHERE token_hash=? AND consumed_at IS NULL AND expires_at>UTC_TIMESTAMP(6)',[$row['token_hash']])->fetchColumn();
                 } elseif($row['invitation_hash']!==null){
-                    $valid=$this->db->execute('SELECT 1 FROM invitations WHERE token_hash=? AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>UTC_TIMESTAMP(6)',[$row['invitation_hash']])->fetchColumn();
+                    $valid=$this->db->execute("SELECT 1 FROM invitations i WHERE token_hash=? AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>UTC_TIMESTAMP(6)
+                        AND NOT EXISTS (SELECT 1 FROM users u WHERE u.email_normalized=i.email_normalized AND u.status='deleting')",[$row['invitation_hash']])->fetchColumn();
                 } else $valid=true;
-                if(!$valid){$this->db->execute("UPDATE mail_outbox SET state='failed',encrypted_payload=NULL WHERE id=?",[$row['id']]);return ['cancelled'=>true];}
+                if(!$valid||($owner['status']??null)==='deleting'){$this->db->execute("UPDATE mail_outbox SET state='failed',encrypted_payload=NULL WHERE id=?",[$row['id']]);return ['cancelled'=>true];}
                 $row['lease_id']=random_bytes(16);$row['attempts']++;
                 $this->db->execute("UPDATE mail_outbox SET state='leased',attempts=attempts+1,lease_id=?,lease_until=TIMESTAMPADD(SECOND,300,UTC_TIMESTAMP(6)) WHERE id=?",[$row['lease_id'],$row['id']]);return $row;
             });

@@ -9,7 +9,7 @@ jest.mock('firebase/auth', () => { throw Error('SQL account must not load Fireba
 
 beforeAll(() => Object.defineProperty(globalThis, 'crypto', { configurable: true, value: require('crypto').webcrypto }));
 
-function setup(verified = true) {
+function setup(verified = true, accountDeletionEnabled = false) {
   let settings = { timezone: 'Europe/Moscow', preferences: {}, revision: 1 };
   const wire = jest.fn(async (_, options) => {
     if (options.method === 'PATCH') settings = { ...settings, ...JSON.parse(options.body), revision: settings.revision + 1 };
@@ -22,6 +22,7 @@ function setup(verified = true) {
     reauth: jest.fn().mockResolvedValue(undefined), changeEmail: jest.fn().mockResolvedValue(undefined),
     changePassword: jest.fn().mockResolvedValue(undefined), authAction: jest.fn().mockResolvedValue({}),
     logout: jest.fn().mockResolvedValue(undefined),
+    accountDeletionEnabled, deleteAccount: jest.fn().mockResolvedValue(undefined),
   };
   render(<MemoryRouter><AuthContext.Provider value={auth}><SqlAccountPage /></AuthContext.Provider></MemoryRouter>);
   return { auth, wire };
@@ -33,6 +34,35 @@ test('account renders SQL identity, refreshes confirmation and never initializes
   fireEvent.click(screen.getByRole('button', { name: 'Отправить подтверждение ещё раз' }));
   expect(await screen.findByText('Запрос на подтверждение принят.')).toBeInTheDocument();
   expect(auth.authAction).toHaveBeenCalledWith('email/resend', { email: 'account@example.invalid' });
+});
+
+test('deletion asks for the password, explains export, and can be cancelled', async () => {
+  const { auth } = setup(true, true);
+  const show = jest.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function () { this.setAttribute('open', ''); });
+  const close = jest.spyOn(HTMLDialogElement.prototype, 'close').mockImplementation(function () { this.removeAttribute('open'); });
+  try {
+    const action = screen.getByRole('button', { name: 'Удалить аккаунт' });
+    fireEvent.click(action);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Мои данные');
+    expect(dialog).toHaveTextContent('отменить удаление нельзя');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Отмена' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(auth.deleteAccount).not.toHaveBeenCalled();
+    fireEvent.click(action);
+    const password = screen.getByLabelText('Текущий пароль для удаления аккаунта');
+    auth.deleteAccount.mockRejectedValueOnce({ code: 'invalid_credentials' });
+    fireEvent.change(password, { target: { value: 'synthetic wrong password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Подтвердить удаление' }));
+    expect(password).toHaveValue('');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Проверьте текущий пароль');
+    expect(auth.deleteAccount).toHaveBeenCalledTimes(1);
+    expect(auth.deleteAccount).toHaveBeenCalledWith('synthetic wrong password');
+  } finally {
+    if (screen.queryByRole('dialog')) fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+    show.mockRestore();
+    close.mockRestore();
+  }
 });
 
 test('email request uses fresh reauth and leaves current address visible until email proof', async () => {

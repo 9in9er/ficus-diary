@@ -42,12 +42,14 @@ final class PhotoLifecycle
             $delta=$out;foreach($delta as $k=>$v)if(is_int($v))$delta[$k]=0;
             try{Connection::transaction($this->db->pdo,function()use($candidate,$operation,$apply,$fileLimit,$deadline,&$delta){
                 $owner=$candidate['user_id'];$plant=$operation==='tickets'?$candidate['plant_id']:$candidate['id'];
-                if(!$this->db->user($owner,true)){$delta['contradictions']++;return;}
+                $user=$this->db->user($owner,true);
+                if(!$user){$delta['contradictions']++;return;}
+                if($user['status']==='deleting'&&$operation!=='tickets')return;
                 $parent=(new PlantRepository($this->db->pdo))->photoParent($owner,$plant,true);
                 if(!$parent){$delta['contradictions']++;return;}
                 if($operation==='tickets'){
                     $ticket=$this->db->execute('SELECT *,expires_at<=UTC_TIMESTAMP(6) expired FROM photo_uploads WHERE user_id=? AND plant_id=? AND id=? FOR UPDATE',[$owner,$plant,$candidate['id']])->fetch();
-                    if($ticket)$this->ticket($ticket,$parent,$apply,$delta);
+                    if($ticket)$this->ticket($ticket,$parent,$apply,$delta,$user['status']==='deleting');
                 }else{
                     $delta['drafts_checked']++;
                     if($parent['draft_finalized_at']!==null||$parent['publication_state']==='published')return;
@@ -69,23 +71,23 @@ final class PhotoLifecycle
         return $out;
     }
 
-    private function ticket(array $t,array $parent,bool $apply,array &$out):void
+    private function ticket(array $t,array $parent,bool $apply,array &$out,bool $deleting):void
     {
         $out['tickets_checked']++;
         foreach(PhotoTickets::cleanupKeys($t) as $key)if(!LocalFiles::owns($t['user_id'],$t['plant_id'],$key)&&!LocalFiles::owns($t['user_id'],$t['plant_id'],$key,'uploads')){$out['contradictions']++;return;}
         $active=in_array($t['state'],['issued','uploaded','prepared'],true);
-        $stale=(bool)$t['expired']||(int)$parent['revision']!==(int)$t['expected_revision']||(int)$parent['photo_generation']!==(int)$t['expected_generation']||$parent['publication_state']==='cancelled'||($parent['publication_state']==='draft'&&!(bool)$parent['draft_valid'])||$parent['deleted_at']!==null;
+        $stale=$deleting||(bool)$t['expired']||(int)$parent['revision']!==(int)$t['expected_revision']||(int)$parent['photo_generation']!==(int)$t['expected_generation']||$parent['publication_state']==='cancelled'||($parent['publication_state']==='draft'&&!(bool)$parent['draft_valid'])||$parent['deleted_at']!==null;
         if($active&&!$stale){$out['protected_operations']++;return;}
         if($active)$out['expired_stale']++;
-        $this->retireAndRegister($t,$apply,$out);
+        $this->retireAndRegister($t,$apply,$out,$deleting);
     }
-    private function retireAndRegister(array $t,bool $apply,array &$out):void
+    private function retireAndRegister(array $t,bool $apply,array &$out,bool $deleting=false):void
     {
         $this->withinBudget();
         $active=in_array($t['state'],['issued','uploaded','prepared'],true);
-        $keys=$t['state']==='committed'?[$t['upload_key']]:PhotoTickets::cleanupKeys($t);$known=[];
+        $keys=$t['state']==='committed'&&!$deleting?[$t['upload_key']]:PhotoTickets::cleanupKeys($t);$known=[];
         if($active&&$apply)foreach($keys as $key)$known[$key]=$this->db->execute('SELECT id FROM photo_file_jobs WHERE storage_key=? FOR UPDATE',[$key])->fetchColumn()!==false;
-        if($active){$out[$apply?'terminal':'retirable']++;if($apply)PhotoTickets::retire($this->db,$t);}
+        if($active){$out[$apply?'terminal':'retirable']++;if($apply)PhotoTickets::retire($this->db,$t,$deleting);}
         elseif($apply&&$t['cleanup_safe_at']===null)$this->db->execute('UPDATE photo_uploads SET cleanup_safe_at=UTC_TIMESTAMP(6) WHERE id=?',[$t['id']]);
         foreach($keys as $key)$this->register($t,$key,$apply,$out,$active&&$apply&&!$known[$key]);
     }
@@ -134,6 +136,13 @@ final class PhotoLifecycle
         $base=preg_replace('/\.[a-f0-9]{24}\.part$/D','',$key);$parts=explode('/',$base);
         try{Connection::transaction($this->db->pdo,function()use($key,$base,$parts,$scopeOwner,$apply,&$out){
             $candidate=$this->db->execute('SELECT user_id FROM plants WHERE id=?',[$parts[2]])->fetchColumn();
+            if($candidate===false&&$scopeOwner!==null&&$key===$base&&hash('sha256',$scopeOwner)===$parts[1]){
+                $user=$this->db->user($scopeOwner,true);
+                if(($user['status']??null)==='deleting'&&AccountDeletion::heldReference($this->db,$scopeOwner,$parts[2],$key)){
+                    $job=$this->db->execute("SELECT state FROM photo_file_jobs WHERE user_id=? AND plant_id=? AND storage_key=? FOR UPDATE",[$scopeOwner,$parts[2],$key])->fetchColumn();
+                    if($job!==false&&$job!=='done'){$out['registered']++;return;}
+                }
+            }
             if($candidate===false||($scopeOwner!==null&&$candidate!==$scopeOwner)||hash('sha256',$candidate)!==$parts[1]){$out['unknown']++;return;}
             $this->db->user($candidate,true);$parent=(new PlantRepository($this->db->pdo))->photoParent($candidate,$parts[2],true);
             if(!$parent){$out['unknown']++;return;}

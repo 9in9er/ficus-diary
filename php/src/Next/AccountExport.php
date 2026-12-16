@@ -76,6 +76,7 @@ final readonly class AccountExport
         if($export!==null)$this->db->execute('DELETE FROM account_export_pins WHERE expires_at<=UTC_TIMESTAMP(6) LIMIT 5000');
         $this->db->pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
         return Connection::transaction($this->db->pdo,function()use($json,$owner,$export):array{
+            if(($this->db->user($owner)['status']??null)!=='active')throw new HttpError(401,'unauthorized');
             $captureDeadline=microtime(true)+25;
             $settings=(new SettingsRepository($this->db->pdo))->get($owner);
             $now=new \DateTimeImmutable('now',new \DateTimeZone('UTC'));

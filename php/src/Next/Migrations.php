@@ -5,7 +5,7 @@ namespace Ficus\Next;
 final class Migrations
 {
     public const MIN_VERSION = 7;
-    public const MAX_VERSION = 15;
+    public const MAX_VERSION = 16;
     public function __construct(private \PDO $pdo, private string $directory) {}
 
     public function apply(): void

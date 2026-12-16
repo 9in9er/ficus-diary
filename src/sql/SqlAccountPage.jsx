@@ -4,6 +4,7 @@ import { useAuth } from '../hooks/useAuth';
 import { PlantApi, PlantStore } from '../api/plants';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
+import ModalDialog from '../components/ModalDialog';
 import { errorText } from './SqlApp';
 import '../styles/AccountPage.scss';
 
@@ -34,6 +35,7 @@ function Account({ auth }) {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [exporting, setExporting] = useState(false);
+  const [confirmDeletion, setConfirmDeletion] = useState(false);
   const lock = useRef(false);
   const alive = useRef(false);
   const exportRequest = useRef(null);
@@ -115,6 +117,7 @@ function Account({ auth }) {
 
   const status = section => {
     if (!feedback || (feedback.section ?? 'settings') !== section) return null;
+    if (section === 'deletion' && feedback.error?.code === 'invalid_credentials') return <p role='alert'>Проверьте текущий пароль и попробуйте ещё раз.</p>;
     if (feedback.error || feedback.invalid) return <p role='alert'>{feedback.message || messages[feedback.error.code] || errorText(feedback.error)}</p>;
     return <p role='status'>{feedback.message}</p>;
   };
@@ -168,6 +171,37 @@ function Account({ auth }) {
         </div>
         {exporting ? <p role='status'>Готовим выгрузку…</p> : status('export')}
       </section>
+      {auth.accountDeletionEnabled && <section className='passwordForm' aria-labelledby='sql-delete-title'>
+        <h2 id='sql-delete-title'>Удаление аккаунта</h2>
+        <button type='button' className='btn btnCancel' disabled={busy} onClick={() => {
+          setFeedback(null);
+          setConfirmDeletion(true);
+        }}>Удалить аккаунт</button>
+      </section>}
     </main>
+    {confirmDeletion && <ModalDialog labelledBy='sql-delete-dialog-title' describedBy='sql-delete-description'
+      isBusy={busy} onClose={() => setConfirmDeletion(false)}>
+      <form className='passwordForm' aria-busy={busy} onSubmit={event => {
+        event.preventDefault();
+        if (lock.current) return;
+        const form = event.currentTarget;
+        const { password } = Object.fromEntries(new FormData(form));
+        form.reset();
+        void run('deletion', () => auth.deleteAccount(password));
+      }}>
+        <h2 id='sql-delete-dialog-title'>Удалить аккаунт?</h2>
+        <p id='sql-delete-description'>Будут удалены растения, вишлист, обе корзины, продажи, заметки, история ухода, черновики, фотографии и настройки. После подтверждения отменить удаление нельзя.</p>
+        <p>Перед удалением можно скачать копию в разделе «Мои данные».</p>
+        <div className='passwordField'>
+          <label htmlFor='sql-delete-password'>Текущий пароль для удаления аккаунта</label>
+          <input id='sql-delete-password' type='password' name='password' autoComplete='current-password' required disabled={busy} />
+        </div>
+        {status('deletion')}
+        <div className='modalButtons'>
+          <button type='button' className='btn btnToggle' disabled={busy} onClick={() => setConfirmDeletion(false)}>Отмена</button>
+          <button type='submit' className='btn btnCancel' disabled={busy}>Подтвердить удаление</button>
+        </div>
+      </form>
+    </ModalDialog>}
   </div><Footer /></>;
 }

@@ -2,7 +2,7 @@ export interface SqlUser {
   id: string; email: string; emailVerified: boolean;
   status: string; role: 'member' | 'admin'; revision: number;
 }
-export interface SessionData { user: SqlUser | null; csrfToken: string; expiresAt?: string }
+export interface SessionData { user: SqlUser | null; csrfToken: string; expiresAt?: string; accountDeletionEnabled?: boolean }
 export interface ApiOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT';
   body?: unknown; binary?: Blob; response?: 'json' | 'blob'; signal?: AbortSignal;
@@ -113,4 +113,10 @@ export class SqlAuthApi {
     return this.client.request('/api/v1/account/password', { method: 'PATCH', body: { currentPassword, newPassword } });
   }
   reauth(password: string): Promise<{ csrfToken: string; reauthenticated: boolean }> { return this.post('reauth', { password }); }
+  reauthForDeletion(password: string): Promise<{ csrfToken: string; proof: string }> {
+    return this.post('reauth/account-deletion', { password });
+  }
+  deleteAccount(proof: string): Promise<{ accepted: boolean }> {
+    return this.client.request('/api/v1/account/deletion', { method: 'POST', body: { proof } });
+  }
 }

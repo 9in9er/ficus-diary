@@ -14,7 +14,7 @@ final class CareRetention
         $report=['plants'=>0,'eligible'=>0,'preserved'=>0,'deleted'=>0,'skippedPlants'=>0,'apply'=>$apply,'next'=>null,'complete'=>count($parents)<$batch];
         foreach($parents as $id){
             $part=Connection::transaction($this->db->pdo,function()use($id,$apply,$batch){
-                $this->db->user($id['user_id'],true);
+                if(($this->db->user($id['user_id'],true)['status']??null)==='deleting')return ['skip'=>true];
                 $p=(new PlantRepository($this->db->pdo))->get($id['user_id'],$id['id'],true);
                 if(!$p)return ['skip'=>true];
                 // Never use retention to hide an existing archive/projection discrepancy.
