@@ -90,10 +90,12 @@ async function* pages(readPage, field) {
 
 async function captureAccounts(project, read, directory) {
   const usersGet = 'firebaseauth.users.get';
-  const hashGet = 'firebaseauth.configs.getHashConfig';
+  const forbidden = ['firebaseauth.configs.getHashConfig', 'firebaseauth.users.create',
+    'firebaseauth.users.update', 'firebaseauth.users.delete'];
   const iam = await read('https://cloudresourcemanager.googleapis.com/v1/projects/' + project + ':testIamPermissions',
-    { permissions: [usersGet, hashGet] });
-  if (!Array.isArray(iam.permissions) || !iam.permissions.includes(usersGet) || iam.permissions.includes(hashGet)) {
+    { permissions: [usersGet, ...forbidden] });
+  if (!Array.isArray(iam.permissions) || !iam.permissions.includes(usersGet)
+    || forbidden.some(permission => iam.permissions.includes(permission))) {
     throw new Error('auth_read_permission_required');
   }
   const capture = async () => {
@@ -129,6 +131,27 @@ async function captureAccounts(project, read, directory) {
   await fs.writeFile(path.join(directory, 'accounts.ndjson'), records, privateFile);
   await fs.writeFile(path.join(directory, 'identity.json'), stringify({ authCapturedAt, profiles: 'unavailable' }), privateFile);
   return { authStartedAt, authCapturedAt, records: records.split('\n').length - 1, bytes: Buffer.byteLength(records), sha256: sha256(records) };
+}
+
+async function captureSavedAccounts(root, project, read) {
+  const source = JSON.parse(await fs.readFile(path.join(root, 'collection-integrity.json'), 'utf8'));
+  if (source.format !== 'ficus-firestore-tree/v1' || source.project !== project) throw new Error('firestore_project_mismatch');
+  const accounts = await captureAccounts(project, read, root);
+  await fs.writeFile(path.join(root, 'auth-integrity.json'), stringify(accounts), privateFile);
+  console.log(JSON.stringify({ authCapturedAt: accounts.authCapturedAt, accounts: accounts.records }));
+}
+
+async function readStdinToken() {
+  if (process.stdin.isTTY) throw new Error('auth_token_pipe_required');
+  let token = '';
+  process.stdin.setEncoding('utf8');
+  for await (const chunk of process.stdin) {
+    token += chunk;
+    if (token.length > 8192) throw new Error('auth_token_pipe_required');
+  }
+  token = token.trim();
+  if (!/^[A-Za-z0-9._~+\/-]{20,8192}={0,2}$/.test(token)) throw new Error('auth_token_pipe_required');
+  return token;
 }
 
 async function inventory(project, readTime, read, directory, plantCount) {
@@ -203,6 +226,23 @@ async function main() {
     return;
   }
   const accountsOnly = process.argv[2] === '--approved-accounts-only';
+  if (process.argv.length === 5 && process.argv[2] === '--approved-accounts-token-stdin') {
+    const root = await privateRoot(process.argv[3]);
+    const project = process.argv[4];
+    if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project) || project.startsWith('demo-ficus-')
+      || ['VERCEL', 'CI', 'GITHUB_ACTIONS', 'FIRESTORE_EMULATOR_HOST', 'FIREBASE_AUTH_EMULATOR_HOST']
+        .some(key => process.env[key])) throw new Error('private_project_required');
+    const token = await readStdinToken();
+    try {
+      await captureSavedAccounts(root, project, googleReader({ getAccessToken: async () => ({ access_token: token }) }));
+    } catch (error) {
+      const code = /^(?:auth_[a-z_]+|google_read_\d+|firestore_project_mismatch)$/.test(error.message)
+        ? error.message : 'read_or_integrity_failed';
+      console.error(JSON.stringify({ stage: 'accounts', error: code }));
+      process.exitCode = 1;
+    }
+    return;
+  }
   if (process.argv.length !== 4 || (!accountsOnly && process.argv[2] !== '--approved-workspace')) {
     throw new Error('explicit_snapshot_approval_required');
   }
@@ -218,11 +258,7 @@ async function main() {
     const credential = auth.app.options.credential;
     const read = googleReader(credential);
     if (accountsOnly) {
-      const source = JSON.parse(await fs.readFile(path.join(root, 'collection-integrity.json'), 'utf8'));
-      if (source.format !== 'ficus-firestore-tree/v1' || source.project !== project) throw new Error('firestore_project_mismatch');
-      const accounts = await captureAccounts(project, read, root);
-      await fs.writeFile(path.join(root, 'auth-integrity.json'), stringify(accounts), privateFile);
-      console.log(JSON.stringify({ authCapturedAt: accounts.authCapturedAt, accounts: accounts.records }));
+      await captureSavedAccounts(root, project, read);
       return;
     }
     const snapshot = await db.collection('plants').select().limit(1).get();

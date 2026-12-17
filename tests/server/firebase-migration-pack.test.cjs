@@ -83,13 +83,17 @@ test('refuses modified archive or unpaired history manifest', async t => {
 test('Auth checks IAM before listing and masks every page before storing account attributes', async t => {
   const { target } = await fixture(t);
   const usersGet = 'firebaseauth.users.get';
-  const hashGet = 'firebaseauth.configs.getHashConfig';
+  const forbidden = ['firebaseauth.configs.getHashConfig', 'firebaseauth.users.create',
+    'firebaseauth.users.update', 'firebaseauth.users.delete'];
   let requests = 0;
-  await assert.rejects(captureAccounts(projectId, async () => {
-    requests++;
-    return { permissions: [usersGet, hashGet] };
-  }, target), /auth_read_permission_required/);
-  assert.equal(requests, 1);
+  for (const permission of forbidden) {
+    await assert.rejects(captureAccounts(projectId, async (_, body) => {
+      requests++;
+      assert.deepEqual(body.permissions, [usersGet, ...forbidden]);
+      return { permissions: [usersGet, permission] };
+    }, target), /auth_read_permission_required/);
+  }
+  assert.equal(requests, forbidden.length);
   assert.deepEqual(await fs.readdir(target), []);
   const read = async (url, body) => {
     if (body) return { permissions: [usersGet] };
