@@ -14,34 +14,38 @@ try {
     if(getenv('FICUS_SQL_TESTS')!=='isolated')throw new FirebaseMigrationError('isolated_mode_required');
     $args=array_slice($argv,1);
     $mode=isset($args[0])&&!str_starts_with($args[0],'--')?array_shift($args):null;
+    $real=in_array($mode,['seal-private','check-private','dry-run-private'],true);
     $options=[];
     foreach($args as $arg){
-        if(!preg_match('/^--(source|database|photo-target|batch|max-batches)=(.+)$/D',$arg,$m)||isset($options[$m[1]]))
+        if(!preg_match('/^--(source|database|photo-target|batch|max-batches|manifest-sha256)=(.+)$/D',$arg,$m)||isset($options[$m[1]]))
             throw new FirebaseMigrationError('invalid_arguments');
         $options[$m[1]]=$m[2];
     }
-    if(!isset($options['source'])||!in_array($mode,[null,'seal','check-source','copy-photos','dry-run','apply','verify'],true))
+    if(!isset($options['source'])||(!$real&&!in_array($mode,[null,'seal','check-source','copy-photos','dry-run','apply','verify'],true)))
         throw new FirebaseMigrationError('invalid_arguments');
     $dbMode=in_array($mode,['dry-run','apply','verify'],true)||($mode===null&&isset($options['database']));
     $mode??=$dbMode?'dry-run':'check-source';
     $allowed=match($mode){
-        'seal'=>['source'],
+        'seal','seal-private'=>['source'],
+        'check-private','dry-run-private'=>['source','manifest-sha256'],
         'check-source','copy-photos'=>['source','photo-target'],
         'apply'=>['source','database','photo-target','batch','max-batches'],
         default=>['source','database','photo-target'],
     };
     if(array_diff(array_keys($options),$allowed)||($dbMode&&!isset($options['database']))||($mode==='copy-photos'&&!isset($options['photo-target'])))
         throw new FirebaseMigrationError('invalid_arguments');
+    if($real&&$mode!=='seal-private'&&!preg_match('/^[a-f0-9]{64}$/D',$options['manifest-sha256']??''))
+        throw new FirebaseMigrationError('invalid_arguments');
     foreach(['batch'=>[100,500,1],'max-batches'=>[0,10000,0]] as $option=>[$default,$max,$min]){
         $value=$options[$option]??(string)$default;
         if(!ctype_digit($value)||strlen($value)>5||(int)$value>$max||(int)$value<$min)throw new FirebaseMigrationError('invalid_arguments');
         $options[$option]=(int)$value;
     }
-    if($mode==='seal'){
-        FirebaseSnapshot::seal($options['source']);
+    if($mode==='seal'||$mode==='seal-private'){
+        FirebaseSnapshot::seal($options['source'],$real);
         echo '{"sealed":true}'."\n";exit;
     }
-    $snapshot=new FirebaseSnapshot($options['source']);
+    $snapshot=new FirebaseSnapshot($options['source'],$real,$options['manifest-sha256']??null);
     $config=$dbMode?FirebaseSqlImport::config($options['database']):new Config('127.0.0.1',3306,'unconnected','','');
     $plan=new FirebaseMigrationPlan($snapshot,$config);
     $target=null;
@@ -53,6 +57,10 @@ try {
     $photos=$plan->photos->check($target,in_array($mode,['apply','verify'],true),$mode==='copy-photos');
     $result=['snapshotId'=>$snapshot->manifest['snapshotId'],'sourceCounts'=>$snapshot->manifest['counts'],'coverage'=>$snapshot->manifest['coverage'],
         'targetCounts'=>array_map('count',$plan->rows),'warnings'=>$plan->warnings,'photos'=>$photos];
+    if($real){
+        unset($result['snapshotId']);
+        $result['offline']=true;
+    }
     if($dbMode){
         $pdo=Connection::open($config);
         (new Migrations($pdo,dirname(__DIR__).'/migrations'))->assertCompatible();

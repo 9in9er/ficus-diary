@@ -7,6 +7,7 @@ const os = require('node:os');
 const { createHash, randomBytes } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { FORMAT, documentId } = require('../../scripts/firestore-backup-format.cjs');
+const { captureAccounts, inventory } = require('../../scripts/capture-firebase-snapshot.cjs');
 
 const script = path.resolve(__dirname, '../../scripts/pack-firebase-migration.cjs');
 const hash = data => createHash('sha256').update(data).digest('hex');
@@ -55,6 +56,7 @@ test('packs verified REST plants and archive with exact typed values and separat
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(target, 'plants.ndjson'), 'utf8')), doc);
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(target, 'care-events.ndjson'), 'utf8')), event);
   const metadata = JSON.parse(await fs.readFile(path.join(target, 'source.json'), 'utf8'));
+  assert.equal(metadata.readTime, readTime);
   assert.deepEqual(metadata.coverage, { history: 'complete', profiles: 'unavailable' });
   assert.deepEqual(metadata.counts, { accounts: 1, profiles: 0, plants: 1, 'care-events': 1, photos: 0 });
   assert.equal(pack(source, target).status, 1);
@@ -76,4 +78,69 @@ test('refuses modified archive or unpaired history manifest', async t => {
   await fs.unlink(path.join(source, 'care-events-integrity.json'));
   assert.equal(pack(source, target).status, 1);
   assert.deepEqual(await fs.readdir(target), []);
+});
+
+test('Auth checks IAM before listing and masks every page before storing account attributes', async t => {
+  const { target } = await fixture(t);
+  const usersGet = 'firebaseauth.users.get';
+  const hashGet = 'firebaseauth.configs.getHashConfig';
+  let requests = 0;
+  await assert.rejects(captureAccounts(projectId, async () => {
+    requests++;
+    return { permissions: [usersGet, hashGet] };
+  }, target), /auth_read_permission_required/);
+  assert.equal(requests, 1);
+  assert.deepEqual(await fs.readdir(target), []);
+  const read = async (url, body) => {
+    if (body) return { permissions: [usersGet] };
+    assert.equal(url.searchParams.get('fields'), 'nextPageToken,users(localId,email,emailVerified,disabled,createdAt)');
+    if (url.searchParams.get('nextPageToken')) return { users: [{ localId: 'without-email' }] };
+    return { users: [{ localId: 'owner', email: 'owner@example.invalid', createdAt: '1000' }], nextPageToken: 'next' };
+  };
+  const result = await captureAccounts(projectId, read, target);
+  assert.equal(result.records, 2);
+  const stored = await fs.readFile(path.join(target, 'accounts.ndjson'), 'utf8');
+  assert.deepEqual(stored.trim().split('\n').map(JSON.parse), [
+    { uid: 'owner', email: 'owner@example.invalid', emailVerified: false, disabled: false, createdAt: '1970-01-01T00:00:01.000Z' },
+    { uid: 'without-email', email: null, emailVerified: false, disabled: false },
+  ]);
+  assert.equal(result.sha256, hash(stored));
+});
+
+test('Auth rejects a response that contains fields outside the server projection', async t => {
+  const { target } = await fixture(t);
+  await assert.rejects(captureAccounts(projectId, async (_, body) => body
+    ? { permissions: ['firebaseauth.users.get'] }
+    : { users: [{ localId: 'owner', passwordHash: 'synthetic-placeholder' }] }, target), /auth_projection_mismatch/);
+  assert.deepEqual(await fs.readdir(target), []);
+});
+
+test('tree capture checks all nested collections including descendants with a missing parent', async t => {
+  const { source, doc, event } = await fixture(t);
+  const resource = prefix.slice(0, -'/plants/'.length);
+  const sparse = prefix + 'deleted';
+  const nestedDoc = { ...event, name: sparse + '/other/child' };
+  const children = new Map([[resource, ['plants']], [doc.name, ['careEvents']], [sparse, ['other']]]);
+  const documents = new Map([
+    [resource + '/plants', [doc, { name: sparse }]], [doc.name + '/careEvents', [event]], [sparse + '/other', [nestedDoc]],
+  ]);
+  const read = async (url, body) => {
+    url = new URL(url);
+    const address = decodeURIComponent(url.pathname.slice('/v1/'.length));
+    assert.equal(body?.readTime ?? url.searchParams.get('readTime'), readTime);
+    if (address.endsWith(':listCollectionIds')) return { collectionIds: children.get(address.split(':')[0]) ?? [] };
+    if (address.endsWith(':runAggregationQuery')) {
+      const target = address.split(':')[0] + '/' + body.structuredAggregationQuery.structuredQuery.from[0].collectionId;
+      const count = documents.get(target).filter(d => d.createTime).length;
+      return [{ result: { aggregateFields: { documentCount: { integerValue: String(count) } } } }];
+    }
+    return { documents: documents.get(address) };
+  };
+  const result = await inventory(projectId, readTime, read, source, 1);
+  assert.equal(result.length, 3);
+  assert.equal(result[0].missingParents, 1);
+  const nested = result.find(item => item.collectionPath === sparse + '/other');
+  const bytes = await fs.readFile(path.join(source, nested.file));
+  assert.equal(nested.sha256, hash(bytes));
+  assert.deepEqual(JSON.parse(bytes).documents, [nestedDoc]);
 });

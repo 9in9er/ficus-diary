@@ -25,14 +25,29 @@ final readonly class FirebaseSnapshot
         return $root;
     }
 
-    public function __construct(string $root)
+    private static function realRoot(string $path): string
     {
-        $this->root=self::privateRoot($root);
+        $root=realpath($path);
+        if(!$root)throw new FirebaseMigrationError('private_snapshot_root_required');
+        $checker=dirname(__DIR__,3).'/scripts/capture-firebase-snapshot.cjs';
+        $process=@proc_open(['node',$checker,'--check-private-workspace',$root],
+            [0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes,null,null,['bypass_shell'=>true]);
+        if(!is_resource($process))throw new FirebaseMigrationError('private_snapshot_root_required');
+        foreach($pipes as $pipe)fclose($pipe);
+        if(proc_close($process)!==0)throw new FirebaseMigrationError('private_snapshot_root_required');
+        return $root;
+    }
+
+    public function __construct(string $root,public bool $real=false,?string $expectedDigest=null)
+    {
+        $this->root=$real?self::realRoot($root):self::privateRoot($root);
         $bytes=$this->smallFile('manifest.json');
-        $this->manifest=self::object($bytes);
         $this->digest=hash('sha256',$bytes);
+        if($real&&($expectedDigest===null||!hash_equals($expectedDigest,$this->digest)))
+            throw new FirebaseMigrationError('snapshot_manifest_digest_mismatch');
+        $this->manifest=self::object($bytes);
         self::keys($this->manifest,['format','snapshotId','projectId','readTime','authCapturedAt','coverage','counts','files']);
-        self::metadata(array_diff_key($this->manifest,['files'=>true]));
+        self::metadata(array_diff_key($this->manifest,['files'=>true]),$real);
         if(!is_array($this->manifest['files']))throw new FirebaseMigrationError('invalid_manifest');
         self::keys($this->manifest['files'],self::DATASETS);
         $size=0;
@@ -48,11 +63,11 @@ final readonly class FirebaseSnapshot
         if($size>self::MAX_BYTES)throw new FirebaseMigrationError('snapshot_budget_exceeded');
     }
 
-    public static function seal(string $root): void
+    public static function seal(string $root,bool $real=false): void
     {
-        $root=self::privateRoot($root);
+        $root=$real?self::realRoot($root):self::privateRoot($root);
         $meta=self::object(self::readSmall($root,'source.json'));
-        self::metadata($meta);
+        self::metadata($meta,$real);
         $items=[];$total=0;
         foreach(self::DATASETS as $name){
             $item=self::inspect($root,$name,null);
@@ -170,12 +185,15 @@ final readonly class FirebaseSnapshot
         return $m[1].'.'.str_pad($fraction,9,'0').'Z';
     }
 
-    private static function metadata(array $meta): void
+    private static function metadata(array $meta,bool $real): void
     {
         self::keys($meta,['format','snapshotId','projectId','readTime','authCapturedAt','coverage','counts']);
+        $project=$meta['projectId'];
+        $isDemo=is_string($project)&&preg_match('/^demo-ficus-[a-z0-9-]{1,19}$/D',$project);
+        $validProject=$real?is_string($project)&&!$isDemo&&preg_match('/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/D',$project):$isDemo;
         if($meta['format']!==self::FORMAT||!is_string($meta['snapshotId'])||!preg_match('/^[a-f0-9]{32}$/D',$meta['snapshotId'])
-            ||!is_string($meta['projectId'])||!preg_match('/^demo-ficus-[a-z0-9-]{1,19}$/D',$meta['projectId'])
-            ||!is_array($meta['coverage'])||!is_array($meta['counts']))throw new FirebaseMigrationError('synthetic_snapshot_required');
+            ||!$validProject||!is_array($meta['coverage'])||!is_array($meta['counts']))
+            throw new FirebaseMigrationError($real?'real_snapshot_required':'synthetic_snapshot_required');
         self::time($meta['readTime']);self::time($meta['authCapturedAt']);
         self::keys($meta['coverage'],['history','profiles']);
         foreach($meta['coverage'] as $value)if(!in_array($value,['complete','partial','unavailable'],true))throw new FirebaseMigrationError('invalid_coverage');

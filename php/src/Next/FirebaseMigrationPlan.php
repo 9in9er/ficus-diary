@@ -32,8 +32,11 @@ final class FirebaseMigrationPlan
         if($snapshot->manifest['coverage']['profiles']==='complete'&&count($this->profiles)!==count($this->owners))
             throw new FirebaseMigrationError('profile_coverage_mismatch','profiles');
         foreach($this->owners as $raw=>$id){
-            $profile=$this->profiles[$raw]??['timezone'=>'UTC','preferences'=>[]];
-            if(!isset($this->profiles[$raw]))$this->warn('profile_unavailable');
+            $profile=$this->profiles[$raw]??['timezone'=>$snapshot->real?null:'UTC','preferences'=>[]];
+            if(!isset($this->profiles[$raw])){
+                $this->warn('profile_unavailable');
+                if($snapshot->real)$this->warn('timezone_unavailable');
+            }
             $this->add('user_settings',['user_id'=>$id,'timezone'=>$profile['timezone'],'preferences'=>self::jsonObject($profile['preferences']),'revision'=>1]);
         }
         $snapshot->read('plants',$this->plant(...));
@@ -55,10 +58,11 @@ final class FirebaseMigrationPlan
         if(!is_string($row['email'])||!is_bool($row['emailVerified'])||!is_bool($row['disabled']))
             throw new FirebaseMigrationError('account_identity_unresolved');
         $email=AuthRepository::email($row['email']);
-        if(!str_ends_with($email,'.invalid'))throw new FirebaseMigrationError('synthetic_account_required');
+        if(!$this->snapshot->real&&!str_ends_with($email,'.invalid'))throw new FirebaseMigrationError('synthetic_account_required');
         if(isset($this->emails[$email]))throw new FirebaseMigrationError('duplicate_normalized_email');
         $this->emails[$email]=true;
         $id=$this->owners[$uid]=self::mappedId($uid,'user');
+        if($this->snapshot->real&&!isset($row['createdAt']))$this->warn('auth_creation_time_unavailable');
         $created=$row['createdAt']??$this->snapshot->manifest['authCapturedAt'];
         $this->add('users',[
             'id'=>$id,'email'=>trim($row['email']),'email_normalized'=>$email,'password_hash'=>null,
@@ -76,8 +80,8 @@ final class FirebaseMigrationPlan
         FirebaseSnapshot::keys($row,['uid'],['timezone','preferences']);
         $uid=FirebaseSnapshot::sourceId($row['uid']);
         if(!isset($this->owners[$uid])||isset($this->profiles[$uid]))throw new FirebaseMigrationError('profile_owner_conflict');
-        $zone=$row['timezone']??'UTC';$prefs=$row['preferences']??[];
-        if(!is_string($zone)||strlen($zone)>64||!in_array($zone,\DateTimeZone::listIdentifiers(),true)||!is_array($prefs))
+        $zone=$row['timezone']??($this->snapshot->real?null:'UTC');$prefs=$row['preferences']??[];
+        if(($zone!==null&&(!is_string($zone)||strlen($zone)>64||!in_array($zone,\DateTimeZone::listIdentifiers(),true)))||!is_array($prefs))
             throw new FirebaseMigrationError('invalid_profile');
         SettingsService::validatePreferences($prefs);
         if(!isset($row['timezone']))$this->warn('timezone_unavailable');
@@ -116,7 +120,8 @@ final class FirebaseMigrationPlan
     private function finishPlant(string $raw,array $parent): void
     {
         $p=$parent['values'];$id=$parent['id'];$user=$parent['owner'];$uid=$parent['uid'];
-        $zone=new \DateTimeZone($this->profiles[$uid]['timezone']??'UTC');
+        $zoneName=$this->profiles[$uid]['timezone']??($this->snapshot->real?null:'UTC');
+        $zone=$zoneName===null?null:new \DateTimeZone($zoneName);
         $wish=self::flag($p,'isWishlisted');
         $price=$this->money($p['price']??null,$wish);
         $sale=$this->money($p['salePrice']??null,false);
@@ -174,7 +179,7 @@ final class FirebaseMigrationPlan
             $this->add('care_events',[
                 'user_id'=>$user,'plant_id'=>$id,'id'=>$event['id'],'type'=>$event['type'],'source_at'=>$at,
                 'at_kind'=>$day?'date':'instant','occurred_at'=>$day?null:Validation::instant($at),
-                'event_day'=>$day?$at:(new \DateTimeImmutable($at))->setTimezone($zone)->format('Y-m-d'),
+                'event_day'=>$day?$at:$this->localDay(new \DateTimeImmutable($at),$zone),
                 'payload'=>self::jsonObject($event['payload']),'deleted'=>(int)$event['deleted'],'revision'=>1,
                 'source_data'=>self::jsonObject($this->provenance($event['rawId']??$event['id'])+['origin'=>isset($event['rawId'])?'archive':'legacy']),
             ]);
@@ -307,13 +312,19 @@ final class FirebaseMigrationPlan
         return $result;
     }
 
-    private function date(mixed $value,\DateTimeZone $zone): ?string
+    private function date(mixed $value,?\DateTimeZone $zone): ?string
     {
         if($value===null||$value==='')return null;
         if(is_string($value)&&strlen($value)===10)return Validation::day($value);
         $this->warn('calendar_date_from_timestamp');
         $time=FirebaseSnapshot::time($value);
-        return (new \DateTimeImmutable(substr($time,0,26).'Z'))->setTimezone($zone)->format('Y-m-d');
+        return $this->localDay(new \DateTimeImmutable(substr($time,0,26).'Z'),$zone);
+    }
+
+    private function localDay(\DateTimeImmutable $time,?\DateTimeZone $zone): string
+    {
+        if($zone===null)throw new FirebaseMigrationError('owner_timezone_required_for_calendar_day');
+        return $time->setTimezone($zone)->format('Y-m-d');
     }
 
     private function dateTime(mixed $value): ?string
