@@ -273,7 +273,7 @@ function Collection({ isWishlist = false }) {
         <button className='btn btnToggle' disabled={pending.has('create')} onClick={cancelAdd}>Отмена</button>
       </div> : (() => {
         const props = { onSubmit: submitAdd, onCancel: cancelAdd, fieldsDisabled: photos.has(createPhotoSlot) || store.hasPending('create:' + draftId.current), isSubmitting: pending.has('create') || add.cancellingUpload, error };
-        return isWishlist ? <WishlistForm form={add} {...props} /> : <PlantForm photoForm={add} name={add.draft.name} acquiredAt={add.draft.acquiredAt} onNameChange={value => add.setField('name', value)} onDateChange={value => add.setField('acquiredAt', value)} isProcessingPhoto={add.isProcessingPhoto} showDetails showWateringSettings {...props} />;
+        return isWishlist ? <WishlistForm form={add} {...props} /> : <PlantForm photoForm={add} name={add.draft.name} acquiredAt={add.draft.acquiredAt} onNameChange={value => add.setField('name', value)} onDateChange={value => add.setField('acquiredAt', value)} isProcessingPhoto={add.isProcessingPhoto} showWateringSettings {...props} />;
       })()}
     </ModalDialog>}
     {state.loading && <p className='startMessage'>Загружаем ваши растения…</p>}

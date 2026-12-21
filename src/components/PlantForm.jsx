@@ -14,11 +14,11 @@ function PlantForm({
   isProcessingPhoto = false,
   error = '',
   showWateringSettings = false,
-  showDetails = false,
+  preserveLegacyPrice = false,
   fieldsDisabled = false,
 }) {
   const locked = isSubmitting || fieldsDisabled || photoForm.cancellingUpload;
-  const legacyPrice = showDetails && photoForm.draft.price && !/^\d+(?:\.\d{1,2})?$/.test(photoForm.draft.price);
+  const legacyPrice = preserveLegacyPrice && photoForm.draft.price && !/^\d+(?:\.\d{1,2})?$/.test(photoForm.draft.price);
   return (
     <form className='mainForm' onSubmit={(event) => {
       if (!photoForm.isPhotoReady) { event.preventDefault(); return; }
@@ -70,11 +70,6 @@ function PlantForm({
         </label>
       </div>}
 
-      {showDetails && <details className='plantExtraFields'>
-        <summary>Описание и ссылки</summary>
-        <label>Описание<textarea className='input' value={photoForm.draft.description ?? ''} disabled={locked} onChange={event => photoForm.setField('description', event.target.value)} /></label>
-        <label>Ссылки, по одной в строке<textarea className='input' value={photoForm.draft.links ?? ''} disabled={locked} onChange={event => photoForm.setField('links', event.target.value)} /></label>
-      </details>}
       <PlantPhotoInput form={photoForm} disabled={locked} />
       {showWateringSettings && <WateringSettingsForm form={photoForm} disabled={locked} />}
       {fieldsDisabled && <small>Результат сохранения неизвестен. Повторите сохранение с прежними данными.</small>}

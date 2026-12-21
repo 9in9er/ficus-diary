@@ -123,7 +123,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
       <div className='plantInfo'>
         {isEditing ? (
           <PlantForm
-            showDetails={sqlMode}
+            preserveLegacyPrice={sqlMode}
             fieldsDisabled={sqlMode && editor.locked}
             photoForm={editor}
             showWateringSettings={!isTrash && isActivePlant(plant)}

@@ -59,6 +59,7 @@ export class CareStore {
   constructor(readonly api: CareApi, private readonly changed: (ids: string[]) => void) {
     this.unregister = api.client.registerCache(() => this.clear());
   }
+  getSnapshot = (): CareState => this.state;
   subscribe(listener: (state: CareState) => void): () => void {
     this.listeners.add(listener);
     listener(this.state);

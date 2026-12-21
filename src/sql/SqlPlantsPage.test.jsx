@@ -131,15 +131,15 @@ test('shared card keeps layout and loads the original only when opened', async (
   expect(s.transport.mock.calls.every(([url]) => url.startsWith('https://localhost:3443/api/v1/'))).toBe(true);
 });
 test('empty list has empty collection message and no fake card', async () => { setup([]); expect(await screen.findByText('Добавьте первое растение!')).toBeInTheDocument(); expect(screen.queryAllByRole('listitem')).toHaveLength(0); });
-test('creation reuses PlantForm with details and watering; a failed creation without photo preserves form', async () => { const s = setup([]); await screen.findByText('Добавьте первое растение!'); fireEvent.click(screen.getByRole('button', { name: 'Добавить растение' })); const form = screen.getByRole('form', { name: 'Данные растения' }); fireEvent.change(within(form).getByLabelText('Название растения'), { target: { value: 'Новый фикус' } }); fireEvent.change(within(form).getByLabelText('Цена покупки, ₽'), { target: { value: '0' } }); expect(form.querySelector('input[type=file]')).toBeInTheDocument();
+test('creation reuses PlantForm without collection description and links, with watering; a failed creation without photo preserves form', async () => { const s = setup([]); await screen.findByText('Добавьте первое растение!'); fireEvent.click(screen.getByRole('button', { name: 'Добавить растение' })); const form = screen.getByRole('form', { name: 'Данные растения' }); fireEvent.change(within(form).getByLabelText('Название растения'), { target: { value: 'Новый фикус' } }); fireEvent.change(within(form).getByLabelText('Цена покупки, ₽'), { target: { value: '0' } }); expect(form.querySelector('input[type=file]')).toBeInTheDocument();
   s.data.failure = (path, options) => options.method === 'POST' ? { ok: false, status: 429, headers: { get: () => '60' }, json: async () => ({ error: { code: 'plant_quota' } }) } : null;
   fireEvent.submit(form); await screen.findAllByText('Достигнут лимит растений.'); expect(within(form).getByLabelText('Название растения')).toHaveValue('Новый фикус'); expect(within(form).getByLabelText('Цена покупки, ₽')).toHaveValue(0);
   s.data.failure = (path, options) => options.method === 'POST' ? { ok: false, status: 503, headers: { get: () => null }, json: async () => ({ error: { code: 'service_unavailable' } }) } : null; fireEvent.submit(form); await screen.findAllByText('Сервис временно недоступен. Повторите позже.'); expect(within(form).getByLabelText('Название растения')).toBeDisabled(); expect(within(form).getByRole('button', { name: 'Сохранить' })).toBeEnabled(); s.data.failure = null; fireEvent.submit(form); await screen.findByRole('listitem', { name: 'Новый фикус' }); expect(s.data.bodies.at(-1).body.price).toBe('0');
 });
-test('edit sends only dirty fields with captured revision and leaves photo references untouched', async () => { const s = setup(); const form = await edit(); fireEvent.change(within(form).getByLabelText('Название растения'), { target: { value: 'Алоказия' } }); fireEvent.submit(form); await screen.findByRole('listitem', { name: 'Алоказия' }); expect(s.data.bodies[0].body).toEqual({ name: 'Алоказия' }); expect(s.data.bodies[0].headers['If-Match']).toBe('1'); expect(s.data.items[0].photoGeneration).toBe(7); expect(s.data.items[0].photoKey).toBe('synthetic-reference'); });
+test('edit sends only dirty fields with captured revision and leaves photo references untouched', async () => { const s = setup(); const form = await edit(); fireEvent.change(within(form).getByLabelText('Название растения'), { target: { value: 'Алоказия' } }); fireEvent.submit(form); await screen.findByRole('listitem', { name: 'Алоказия' }); expect(s.data.bodies[0].body).toEqual({ name: 'Алоказия' }); expect(s.data.bodies[0].headers['If-Match']).toBe('1'); expect(s.data.items[0].photoGeneration).toBe(7); expect(s.data.items[0].photoKey).toBe('synthetic-reference'); expect(s.data.items[0].description).toBe('original'); expect(s.data.items[0].links).toEqual([]); });
 test('conflict keeps draft and rebases only user edits, preserving the other tab description', async () => { const s = setup(); const form = await edit(); fireEvent.change(within(form).getByLabelText('Название растения'), { target: { value: 'Моё имя' } }); s.data.items[0] = makePlant({ revision: 2, description: 'other tab' });
   s.data.failure = (path, options) => options.method === 'PATCH' ? { ok: false, status: 409, headers: { get: () => null }, json: async () => ({ error: { code: 'revision_conflict' } }) } : null;
-  fireEvent.submit(form); await screen.findByRole('button', { name: 'Загрузить актуальное состояние' }); expect(within(form).getByLabelText('Название растения')).toHaveValue('Моё имя'); fireEvent.click(screen.getByRole('button', { name: 'Загрузить актуальное состояние' })); await waitFor(() => expect(within(form).getByLabelText('Описание')).toHaveValue('other tab')); s.data.failure = null; fireEvent.submit(form); await screen.findByRole('listitem', { name: 'Моё имя' }); expect(s.data.bodies.at(-1).body).toEqual({ name: 'Моё имя' }); expect(s.data.items[0].description).toBe('other tab'); expect(s.data.bodies.at(-1).headers['If-Match']).toBe('2');
+  fireEvent.submit(form); await screen.findByRole('button', { name: 'Загрузить актуальное состояние' }); expect(within(form).getByLabelText('Название растения')).toHaveValue('Моё имя'); fireEvent.click(screen.getByRole('button', { name: 'Загрузить актуальное состояние' })); await waitFor(() => expect(screen.queryByRole('button', { name: 'Загрузить актуальное состояние' })).toBeNull()); expect(within(form).queryByLabelText('Описание')).toBeNull(); s.data.failure = null; fireEvent.submit(form); await screen.findByRole('listitem', { name: 'Моё имя' }); expect(s.data.bodies.at(-1).body).toEqual({ name: 'Моё имя' }); expect(s.data.items[0].description).toBe('other tab'); expect(s.data.bodies.at(-1).headers['If-Match']).toBe('2');
 });
 test('watering settings cancel never sends mutation; save uses shared form 1–365 range', async () => { const s = setup(); const form = await edit(); fireEvent.change(within(form).getByLabelText('Прогнозирование проверки грунта'), { target: { value: 'fixed' } }); const interval = within(form).getByLabelText('Интервал проверки, дней'); expect(interval).toHaveAttribute('min','1'); expect(interval).toHaveAttribute('max','365'); fireEvent.change(interval, { target: { value: '365' } }); fireEvent.click(within(form).getByRole('button', { name: 'Отмена' })); expect(s.data.bodies).toHaveLength(0); });
 test('new note uses endpoint and compact card updates; all notes are loaded on demand only', async () => { const s = setup(); await screen.findByRole('listitem', { name: 'Фикус' }); expect(s.transport.mock.calls.some(([url]) => url.includes('/notes'))).toBe(false); fireEvent.change(screen.getByLabelText('Новая заметка'), { target: { value: 'Синтетическая заметка' } }); fireEvent.click(screen.getByRole('button', { name: 'Сохранить заметку' })); await screen.findByText('Синтетическая заметка'); await waitFor(() => expect(screen.getByLabelText('Новая заметка')).toHaveValue('')); expect(screen.queryByText(/Показать все заметки/)).toBeNull();
@@ -241,11 +241,11 @@ test('detach from the shared editor uses the photo endpoint and keeps the remain
   const s = setup();
   const form = await edit();
   fireEvent.click(within(form).getByRole('button', { name: 'Удалить фото' }));
-  fireEvent.change(within(form).getByLabelText('Описание'), { target: { value: 'Ещё описание' } });
+  fireEvent.change(within(form).getByLabelText('Название растения'), { target: { value: 'Другое имя' } });
   fireEvent.submit(form);
   await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
   expect(s.data.bodies[0]).toMatchObject({ method: 'DELETE', path: '/api/v1/plants/p1/photo', body: { photoGeneration: 7 }, headers: { 'If-Match': '1' } });
-  expect(s.data.bodies[1]).toMatchObject({ method: 'PATCH', path: '/api/v1/plants/p1', body: { description: 'Ещё описание' }, headers: { 'If-Match': '2' } });
+  expect(s.data.bodies[1]).toMatchObject({ method: 'PATCH', path: '/api/v1/plants/p1', body: { name: 'Другое имя' }, headers: { 'If-Match': '2' } });
   expect(s.data.items[0]).toMatchObject({ photoKey: null, photoThumbKey: null, photoGeneration: 8 });
 });
 
@@ -276,4 +276,44 @@ test.each(['off', 'today', 'learning', 'empty'])('uses server soil state and ori
   fireEvent.keyDown(menu,{key:'Escape'});
   expect(menu).toHaveAttribute('aria-expanded','false');
   expect(s.data.bodies).toHaveLength(0);
+});
+
+test('returning to care with a retained multi-page dashboard renders before effects subscribe', async () => {
+  const items = Array.from({ length: 51 }, (_, i) => makePlant({ id: 'p' + i, name: 'Fixture ' + i, photoKey: null, photoThumbKey: null }));
+  setup(items, false, true, '/plants');
+  await screen.findByRole('listitem', { name: 'Fixture 0' });
+  fireEvent.click(screen.getByRole('link', { name: /Уход/ }));
+  await screen.findByRole('heading', { name: 'Уход' });
+  await screen.findByRole('listitem', { name: 'Fixture 0' });
+  await screen.findByRole('button', { name: 'Показать ещё' });
+  fireEvent.click(screen.getByRole('link', { name: 'Мои растения' }));
+  await screen.findByRole('listitem', { name: 'Fixture 0' });
+  fireEvent.click(screen.getByRole('link', { name: /Уход/ }));
+  await screen.findByRole('button', { name: 'Показать ещё' });
+  expect(screen.getByRole('heading', { name: 'Уход' })).toBeInTheDocument();
+});
+
+test('collection forms omit description and links while edits retain both stored fields', async () => {
+  const links = ['https://example.invalid/fixture'];
+  const s = setup([makePlant({ links })]);
+  const form = await edit();
+  expect(within(form).queryByText('Описание и ссылки')).toBeNull();
+  expect(within(form).queryByLabelText('Описание')).toBeNull();
+  fireEvent.change(within(form).getByLabelText('Название растения'), { target: { value: 'Изменённое название' } });
+  fireEvent.submit(form);
+  await screen.findByRole('listitem', { name: 'Изменённое название' });
+  expect(s.data.bodies[0].body).toEqual({ name: 'Изменённое название' });
+  expect(s.data.items[0]).toMatchObject({ description: 'original', links });
+  fireEvent.click(screen.getByRole('button', { name: 'Добавить растение' }));
+  const add = screen.getByRole('form', { name: 'Данные растения' });
+  expect(within(add).queryByText('Описание и ссылки')).toBeNull();
+  expect(within(add).getByLabelText('Прогнозирование проверки грунта')).toBeInTheDocument();
+});
+
+test('wishlist creation retains its published description and link fields', async () => {
+  setup([], true);
+  fireEvent.click(await screen.findByRole('button', { name: 'Добавить в вишлист' }));
+  const form = screen.getByRole('form', { name: 'Данные растения в вишлисте' });
+  expect(within(form).getByLabelText('Описание')).toBeInTheDocument();
+  expect(within(form).getByLabelText('Ссылки')).toBeInTheDocument();
 });

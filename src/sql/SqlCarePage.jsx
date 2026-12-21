@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import CareRow from '../components/CareRow';
 import Footer from '../components/Footer';
 import ModalDialog from '../components/ModalDialog';
@@ -49,7 +49,8 @@ function BulkProgress({ care, bulk, actionBusy }) {
 
 export default function SqlCarePage() {
   const { store, care, analytics, state: plantState } = useSqlPlants();
-  const [state, setState] = useState(null);
+  const subscribe = useCallback(listener => care.subscribe(listener), [care]);
+  const state = useSyncExternalStore(subscribe, care.getSnapshot);
   const [tab, setTab] = useState('tasks');
   const [statisticsPlant, setStatisticsPlant] = useState(null);
   const [search, setSearch] = useState(care.query.search);
@@ -63,9 +64,8 @@ export default function SqlCarePage() {
   const selectAll = useRef(null);
   useEffect(() => {
     store.pauseCollection();
-    const unsubscribe = care.subscribe(setState);
     if (tab === 'tasks') care.enter();
-    return () => { unsubscribe(); care.leave(); };
+    return () => care.leave();
   }, [store, care, tab]);
   const dayRefresh = useCallback(() => { analytics.invalidate({ kind: 'care' }); void care.load(); }, [analytics, care]);
   useAccountDay(plantState.settings ? null : state?.page?.timezone, dayRefresh);
