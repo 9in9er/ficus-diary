@@ -25,7 +25,7 @@ final readonly class FirebaseSnapshot
         return $root;
     }
 
-    private static function realRoot(string $path): string
+    public static function realRoot(string $path): string
     {
         $root=realpath($path);
         if(!$root)throw new FirebaseMigrationError('private_snapshot_root_required');

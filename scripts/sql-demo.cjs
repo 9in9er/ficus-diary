@@ -13,9 +13,12 @@ const [command, label = 'owner'] = process.argv.slice(2);
 if (process.platform !== 'win32' || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(label) || process.argv.length > 4) {
   throw Error('Use Windows and a fixture name made of lowercase letters, digits and hyphens.');
 }
-const directory = path.join(root, '.tools', 'demo', label);
+const preview = label === 'migration-preview';
+const directory = preview
+  ? path.join(process.env.LOCALAPPDATA || '', 'FicusDiary', 'PrivateSnapshots', label)
+  : path.join(root, '.tools', 'demo', label);
 const dataDirectory = path.join(directory, 'mysql');
-const buildDirectory = path.join(root, '.tools', 'frontend7z-sql');
+const buildDirectory = path.join(root, '.tools', preview ? 'frontend-migration-preview-sql' : 'frontend7z-sql');
 const port = 3443;
 const databasePort = 33347;
 const phpPort = 8089;
@@ -48,6 +51,7 @@ function localTools() {
 }
 
 function fixtureManifest() {
+  if (preview) checkPrivate(directory);
   if (fs.realpathSync(directory).toLowerCase() !== directory.toLowerCase() || !fs.existsSync(readyFile)) {
     throw Error('Choose a previously created demo fixture.');
   }
@@ -115,10 +119,20 @@ function shutdownDatabase(manifest, child) {
 function fixtureEnv(manifest) {
   return { ...process.env, FICUS_SQL_TESTS: 'isolated', FICUS_LOCAL_PRIVATE_DIR: directory,
     FICUS_TEST_HOST: '127.0.0.1', FICUS_TEST_PORT: String(databasePort), FICUS_TEST_USER: 'root',
-    FICUS_TEST_PASSWORD: manifest.password, FICUS_SMTP_SEND_ENABLED: '0', FICUS_PERMANENT_DELETE_ENABLED: '0' };
+    FICUS_TEST_PASSWORD: manifest.password, FICUS_SMTP_SEND_ENABLED: '0', FICUS_PERMANENT_DELETE_ENABLED: '0', FICUS_ACCOUNT_DELETION: 'disabled' };
+}
+
+function checkPrivate(target) {
+  run(process.execPath, [path.join(root, 'scripts', 'capture-firebase-snapshot.cjs'), '--check-private-workspace', target]);
 }
 
 function createPrivateDirectory() {
+  if (preview) {
+    checkPrivate(path.dirname(directory));
+    fs.mkdirSync(directory);
+    checkPrivate(directory);
+    return;
+  }
   fs.mkdirSync(path.dirname(directory), { recursive: true });
   if (fs.realpathSync(path.dirname(directory)).toLowerCase() !== path.dirname(directory).toLowerCase()) {
     throw Error('Use a regular ignored fixture directory.');
@@ -159,7 +173,7 @@ async function create() {
     ].join('\n'), { flag: 'wx' });
     run(tools.openssl, ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '90',
       '-config', tlsConfig, '-keyout', path.join(directory, 'localhost-key.pem'), '-out', path.join(directory, 'localhost-cert.pem')]);
-    run(tools.php, ['-d', 'extension=pdo_mysql', 'php/dev/sql-local.php', 'init-demo'], { env: fixtureEnv(manifest) });
+    run(tools.php, ['-d', 'extension=pdo_mysql', preview ? 'php/dev/migration-preview.php' : 'php/dev/sql-local.php', preview ? 'import' : 'init-demo'], { env: fixtureEnv(manifest) });
     fs.writeFileSync(readyFile, '1\n', { flag: 'wx' });
   } finally { shutdownDatabase(manifest, mysql); }
 }
@@ -257,13 +271,13 @@ async function serve(manifest) {
     const runtime = JSON.parse(fs.readFileSync(path.join(directory, 'runtime.json'), 'utf8'));
     if (runtime.FICUS_DB_HOST !== '127.0.0.1' || Number(runtime.FICUS_DB_PORT) !== databasePort
       || runtime.FICUS_DB_USER !== 'root' || runtime.FICUS_DB_PASSWORD !== manifest.password
-      || !/^ficus_frontend_[a-f0-9]{12}$/.test(runtime.FICUS_DB_NAME) || runtime.FICUS_API_ORIGIN !== url) {
+      || !(preview ? /^ficus_migration_[a-f0-9]{12}$/ : /^ficus_frontend_[a-f0-9]{12}$/).test(runtime.FICUS_DB_NAME) || runtime.FICUS_API_ORIGIN !== url) {
       throw Error('Invalid demo runtime configuration.');
     }
     phase = 'PHP and HTTPS gateway';
     php = spawn(manifest.tools.php, ['-d', 'extension=pdo_mysql', '-S', '127.0.0.1:' + phpPort, 'php/dev/next-router.php'], {
       cwd: root, windowsHide: true, stdio: 'ignore',
-      env: { ...process.env, ...runtime, FICUS_SMTP_SEND_ENABLED: '0', FICUS_PERMANENT_DELETE_ENABLED: '0',
+      env: { ...process.env, ...runtime, FICUS_SMTP_SEND_ENABLED: '0', FICUS_PERMANENT_DELETE_ENABLED: '0', FICUS_ACCOUNT_DELETION: preview ? 'disabled' : (process.env.FICUS_ACCOUNT_DELETION || 'disabled'),
         FICUS_PHOTO_STORAGE_ROOT: path.join(directory, 'photos') },
     });
     php.once('error', () => void stop());
@@ -336,6 +350,7 @@ async function main() {
     throw Error('Local demo startup timed out.');
   }
   if (command === 'outbox') {
+    if (preview) throw Error('Use the private migration-preview activation workflow.');
     if (!await askSupervisor(manifest, 'status')) throw Error('Start the demo before opening its outbox.');
     verifyDatabase(manifest);
     run(manifest.tools.php, ['-d', 'extension=pdo_mysql', 'php/dev/sql-local.php', 'outbox'], { env: fixtureEnv(manifest) });
