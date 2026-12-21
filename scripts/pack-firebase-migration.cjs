@@ -44,13 +44,10 @@ function takeRows(text, required, optional = []) {
   });
 }
 
-async function verifyCapture(source, project, readTime, accountBytes, identity) {
+async function verifyTree(source, project, readTime) {
   const tree = JSON.parse(await readFile(source, 'collection-integrity.json'));
-  const auth = JSON.parse(await readFile(source, 'auth-integrity.json', false, 32768));
   if (tree.format !== 'ficus-firestore-tree/v1' || tree.project !== project || tree.readTime !== readTime
-    || !Array.isArray(tree.collections) || auth.authCapturedAt !== identity.authCapturedAt
-    || auth.bytes !== Buffer.byteLength(accountBytes) || auth.sha256 !== digest(accountBytes)
-    || auth.records !== accountBytes.split('\n').length - 1) throw new Error('capture_integrity_mismatch');
+    || !Array.isArray(tree.collections)) throw new Error('capture_integrity_mismatch');
   const files = new Set();
   const collections = new Set();
   const care = new Map();
@@ -80,6 +77,14 @@ async function verifyCapture(source, project, readTime, accountBytes, identity) 
   return care;
 }
 
+async function verifyCapture(source, project, readTime, accountBytes, identity) {
+  const auth = JSON.parse(await readFile(source, 'auth-integrity.json', false, 32768));
+  if (auth.authCapturedAt !== identity.authCapturedAt
+    || auth.bytes !== Buffer.byteLength(accountBytes) || auth.sha256 !== digest(accountBytes)
+    || auth.records !== accountBytes.split('\n').length - 1) throw new Error('capture_integrity_mismatch');
+  return verifyTree(source, project, readTime);
+}
+
 const digest = value => createHash('sha256').update(value).digest('hex');
 
 async function pack(backup, output, { real = false } = {}) {
@@ -107,7 +112,7 @@ async function pack(backup, output, { real = false } = {}) {
   if (Object.keys(identity).some(k => !['authCapturedAt', 'profiles'].includes(k))
     || typeof identity.authCapturedAt !== 'string' || !['complete', 'partial', 'unavailable'].includes(identity.profiles)) throw new Error('invalid_identity_metadata');
   const accountBytes = await readFile(source, 'accounts.ndjson');
-  const accounts = takeRows(accountBytes, ['uid', 'email', 'emailVerified', 'disabled'], ['createdAt']);
+  const accounts = takeRows(accountBytes, ['uid', 'email', 'emailVerified', 'disabled'], real ? ['createdAt', 'createdDate'] : ['createdAt']);
   if (real) {
     const care = await verifyCapture(source, integrity.projectId, plants.readTime, accountBytes, identity);
     if (!history || care.size !== history.documents.length
@@ -117,6 +122,27 @@ async function pack(backup, output, { real = false } = {}) {
   }
   const profiles = takeRows(await readFile(source, 'profiles.ndjson', true), ['uid'], ['timezone', 'preferences']);
   const photos = takeRows(await readFile(source, 'photos.ndjson', true), ['uid', 'plantId', 'variant', 'key', 'size', 'sha256']);
+  if (real) {
+    const auth = JSON.parse(await readFile(source, 'auth-integrity.json', false, 32768));
+    const selectionBytes = await readFile(source, 'selection.json', true, 32768);
+    if (auth.method === 'owner_attested_console_record' || selectionBytes !== null) {
+      if (auth.method !== 'owner_attested_console_record' || selectionBytes === null) throw Error('manual_selection_required');
+      const selection = JSON.parse(selectionBytes);
+      const requiredBytes = await readFile(source, 'required-photos.ndjson');
+      const required = takeRows(requiredBytes, ['uid', 'plantId', 'variant', 'key']);
+      const identityOf = row => stringify([row.uid, row.plantId, row.variant, row.key]);
+      if (selection.format !== 'ficus-owner-selection/v1' || selection.readTime !== plants.readTime
+        || selection.derived.plantsSha256 !== verified.sha256 || selection.derived.archiveSha256 !== verified.history.sha256
+        || selection.derived.treeSha256 !== digest(await readFile(source, 'collection-integrity.json'))
+        || selection.derived.photosSha256 !== digest(requiredBytes)
+        || accounts.length !== 1 || accounts[0].uid !== selection.uid
+        || profiles.length !== 1 || profiles[0].uid !== selection.uid
+        || plants.documents.some(row => row.document.fields?.userId?.stringValue !== selection.uid)
+        || history.documents.some(doc => doc.fields?.userId?.stringValue !== selection.uid)
+        || required.some(row => row.uid !== selection.uid)
+        || !isDeepStrictEqual(photos.map(identityOf).sort(), required.map(identityOf).sort())) throw Error('manual_selection_conflict');
+    } else if (accounts.some(row => Object.hasOwn(row, 'createdDate'))) throw Error('manual_selection_required');
+  }
   const datasets = {
     accounts, profiles, plants: plants.documents.map(item => item.document),
     'care-events': history?.documents ?? [], photos,
@@ -149,4 +175,4 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
-module.exports = { pack };
+module.exports = { pack, verifyTree, readFile };

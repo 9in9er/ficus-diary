@@ -52,7 +52,7 @@ final class FirebaseMigrationPlan
 
     private function account(array $row,Config $config): void
     {
-        FirebaseSnapshot::keys($row,['uid','email','emailVerified','disabled'],['createdAt']);
+        FirebaseSnapshot::keys($row,['uid','email','emailVerified','disabled'],$this->snapshot->real?['createdAt','createdDate']:['createdAt']);
         $uid=FirebaseSnapshot::sourceId($row['uid']);
         if(isset($this->owners[$uid]))throw new FirebaseMigrationError('duplicate_source_uid');
         if(!is_string($row['email'])||!is_bool($row['emailVerified'])||!is_bool($row['disabled']))
@@ -63,13 +63,19 @@ final class FirebaseMigrationPlan
         $this->emails[$email]=true;
         $id=$this->owners[$uid]=self::mappedId($uid,'user');
         if($this->snapshot->real&&!isset($row['createdAt']))$this->warn('auth_creation_time_unavailable');
+        $createdDate=null;
+        if(array_key_exists('createdDate',$row)){
+            if(isset($row['createdAt'])||!is_string($row['createdDate']))throw new FirebaseMigrationError('invalid_account_creation_date');
+            $createdDate=Validation::day($row['createdDate']);
+        }
         $created=$row['createdAt']??$this->snapshot->manifest['authCapturedAt'];
         $this->add('users',[
             'id'=>$id,'email'=>trim($row['email']),'email_normalized'=>$email,'password_hash'=>null,
             'status'=>$row['disabled']?'blocked':'pending_activation','role'=>'member','email_verified_at'=>null,
             'auth_version'=>1,'revision'=>1,'plant_limit_override'=>null,'created_at'=>$this->dateTime($created),
             'source_data'=>self::jsonObject($this->provenance($uid)+['firebaseEmailVerified'=>$row['emailVerified'],
-                'firebaseDisabled'=>$row['disabled'],'firebaseCreatedAt'=>$row['createdAt']??null]),
+                'firebaseDisabled'=>$row['disabled'],'firebaseCreatedAt'=>$row['createdAt']??null]
+                +($createdDate===null?[]:['firebaseCreatedDate'=>$createdDate])),
         ]);
         $this->add('user_quotas',['user_id'=>$id,'plant_limit'=>$config->plantLimit,'upload_hourly'=>$config->uploadHourly,
             'upload_daily'=>$config->uploadDaily,'parallel_uploads'=>$config->parallelUploads]);

@@ -8,6 +8,7 @@ const { createHash, randomBytes } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { FORMAT, documentId } = require('../../scripts/firestore-backup-format.cjs');
 const { captureAccounts, inventory } = require('../../scripts/capture-firebase-snapshot.cjs');
+const { selectOwner, manualAccount } = require('../../scripts/select-firebase-owner.cjs');
 
 const script = path.resolve(__dirname, '../../scripts/pack-firebase-migration.cjs');
 const hash = data => createHash('sha256').update(data).digest('hex');
@@ -48,6 +49,44 @@ function pack(source, target) {
     env: { ...process.env, FICUS_SQL_TESTS: 'isolated' }, encoding: 'utf8',
   });
 }
+
+test('owner selection preserves only matching plants and archive, with an attested calendar date', async t => {
+  const { source, target, doc, event } = await fixture(t);
+  const other = { ...doc, name: prefix + 'other', fields: { ...doc.fields, userId: { stringValue: 'friend' } } };
+  const otherEvent = { ...event, name: prefix + 'other/careEvents/watering_20261208',
+    fields: { ...event.fields, userId: { stringValue: 'friend' }, plantId: { stringValue: 'other' } } };
+  const meta = { format: FORMAT, projectId, databaseId: '(default)', collection: 'plants', readTime };
+  const plants = JSON.stringify(meta).slice(0, -1) + ',"documents":[\n'
+    + line({ id: 'fixture', document: doc }) + ',' + line({ id: 'other', document: other }) + '],"documentCount":2}\n';
+  const archive = line({ projectId, readTime, collectionGroup: 'careEvents', documents: [event, otherEvent], documentCount: 2 });
+  await write(source, 'plants.json', plants);
+  await write(source, 'integrity.json', line({ ...meta, file: 'plants.json', jsonValid: true, documentCount: 2, sourceCount: 2,
+    sizeBytes: Buffer.byteLength(plants), sha256: hash(plants) }));
+  await write(source, 'care-events.json', archive);
+  await write(source, 'care-events-integrity.json', line({ file: 'care-events.json', readTime, documentCount: 2, sourceCount: 2, sha256: hash(archive) }));
+  const collections = [{ collectionPath: prefix.slice(0, -1), file: 'plants.json', count: 2, size: Buffer.byteLength(plants), sha256: hash(plants) }];
+  for (const [i, doc] of [event, otherEvent].entries()) {
+    const collectionPath = doc.name.slice(0, doc.name.lastIndexOf('/'));
+    const file = 'collection-' + i + '.json';
+    const contents = line({ readTime, collectionPath, documents: [doc] });
+    await write(source, file, contents);
+    collections.push({ collectionPath, file, count: 1, size: Buffer.byteLength(contents), sha256: hash(contents) });
+  }
+  await write(source, 'collection-integrity.json', line({ format: 'ficus-firestore-tree/v1', project: projectId, readTime, collections }));
+  const counts = await selectOwner(source, target, 'owner');
+  assert.equal(counts.plants, 1);
+  assert.equal(counts.archive, 1);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(target, 'plants.json'), 'utf8')).documents, [{ id:'fixture', document:doc }]);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(target, 'care-events.json'), 'utf8')).documents, [event]);
+  assert.equal(await fs.readFile(path.join(source, 'plants.json'), 'utf8'), plants);
+  const account = { uid: 'owner', email: 'owner@example.invalid', emailVerified: false, disabled: false, createdDate: '2025-12-10' };
+  await assert.rejects(manualAccount(target, { ...account, uid: 'friend' }, {}), /manual_account_invalid/);
+  await assert.rejects(manualAccount(target, { ...account, passwordHash: 'synthetic-placeholder' }, {}), /manual_account_invalid/);
+  await assert.rejects(manualAccount(target, { ...account, createdDate: '2025-02-31' }, {}), /manual_account_invalid/);
+  await manualAccount(target, account, {});
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(target, 'accounts.ndjson'), 'utf8')), account);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(target, 'profiles.ndjson'), 'utf8')), { uid:'owner', timezone:'Europe/Moscow', preferences:{} });
+});
 
 test('packs verified REST plants and archive with exact typed values and separate identity inventory', async t => {
   const { source, target, doc, event } = await fixture(t);
