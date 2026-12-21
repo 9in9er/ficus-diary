@@ -216,7 +216,7 @@ test('local form saves through the hidden draft, preserves input on failure and 
   } finally { URL.createObjectURL = savedCreate; URL.revokeObjectURL = savedRevoke; }
 });
 
-test('photo observer defers requests and image failure allows one automatic-link refresh action', async () => {
+test('photo observer defers requests and image failures allow explicit recovery after repeated temporary failures', async () => {
   const savedObserver = global.IntersectionObserver;
   const observe = jest.fn(), disconnect = jest.fn();
   let reveal;
@@ -231,8 +231,9 @@ test('photo observer defers requests and image failure allows one automatic-link
     fireEvent.error(await within(card).findByRole('img', { name: 'Фикус' }));
     fireEvent.click(within(card).getByRole('button', { name: 'Повторить' }));
     fireEvent.error(await within(card).findByRole('img', { name: 'Фикус' }));
-    expect(within(card).queryByRole('button', { name: 'Повторить' })).toBeNull();
-    expect(calls()).toHaveLength(2);
+    fireEvent.click(within(card).getByRole('button', { name: 'Повторить' }));
+    await within(card).findByRole('img', { name: 'Фикус' });
+    expect(calls()).toHaveLength(3);
   } finally { global.IntersectionObserver = savedObserver; }
 });
 

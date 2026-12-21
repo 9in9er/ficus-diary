@@ -38,7 +38,7 @@ export default function PlantPhotoView({ usePhoto, sql, plant, className, alt = 
   return <>
     {image && (zoomable ? <button type='button' className='plantPhotoButton' disabled={!src || failed}
       aria-label={`Увеличить фото: ${alt}`} onClick={() => setExpandedPhoto(originalIdentity)}>{image}</button> : image)}
-    {failed && <span className='formError' role='status'>Не удалось загрузить фото. {isExternal && 'Изображение недоступно или сайт запрещает его показ. '}{(!sql || revision < 1) && <button type='button' className='btn' onClick={retry}>Повторить</button>}</span>}
+    {failed && <span className='formError' role='status'>Не удалось загрузить фото. {isExternal && 'Изображение недоступно или сайт запрещает его показ. '}<button type='button' className='btn' onClick={retry}>Повторить</button></span>}
     {hasPhoto && zoomable && expandedPhoto === originalIdentity && <ModalDialog labelledBy={titleId}
       className='plantPhotoDialog' onClose={() => setExpandedPhoto(null)}>
       <h2 id={titleId}>{alt}</h2>

@@ -14,7 +14,7 @@ try {
         throw new RuntimeException('isolated_preview_required');
     $base=FirebaseSnapshot::realRoot(getenv('LOCALAPPDATA').'/FicusDiary/PrivateSnapshots');
     $private=FirebaseSnapshot::realRoot(getenv('FICUS_LOCAL_PRIVATE_DIR')?:'');
-    if(dirname($private)!==$base||basename($private)!=='migration-preview'||file_exists($private.'/runtime.json'))
+    if(dirname($private)!==$base||!in_array(basename($private),['migration-preview','migration-preview-recheck'],true)||file_exists($private.'/runtime.json'))
         throw new RuntimeException('fresh_preview_required');
     $sources=glob($base.'/owner-final-*',GLOB_ONLYDIR);
     if(count($sources)!==1)throw new RuntimeException('single_final_snapshot_required');

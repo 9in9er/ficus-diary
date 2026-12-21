@@ -13,12 +13,12 @@ const [command, label = 'owner'] = process.argv.slice(2);
 if (process.platform !== 'win32' || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(label) || process.argv.length > 4) {
   throw Error('Use Windows and a fixture name made of lowercase letters, digits and hyphens.');
 }
-const preview = label === 'migration-preview';
+const preview = ['migration-preview', 'migration-preview-recheck'].includes(label);
 const directory = preview
   ? path.join(process.env.LOCALAPPDATA || '', 'FicusDiary', 'PrivateSnapshots', label)
   : path.join(root, '.tools', 'demo', label);
 const dataDirectory = path.join(directory, 'mysql');
-const buildDirectory = path.join(root, '.tools', preview ? 'frontend-migration-preview-sql' : 'frontend7z-sql');
+const buildDirectory = path.join(root, '.tools', preview ? `frontend-${label}-sql` : 'frontend7z-sql');
 const port = 3443;
 const databasePort = 33347;
 const phpPort = 8089;

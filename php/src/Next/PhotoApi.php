@@ -25,7 +25,16 @@ final class PhotoApi
     {
         $user=$this->auth->authorize($method,$headers,$cookies);$sid=$cookies[SessionRepository::COOKIE];
         $read=$method==='GET'||$path==='/api/v1/photo-links';
-        $this->rates->consume($this->security->bucket(($read?'domain-read:':'domain-write:').$user['id']),$read?($this->policy?->readPerMinute??120):($this->policy?->writePerMinute??60),60);
+        // The image stream fan-out is independent of collection reads and link issuance.
+        // All buckets remain authenticated, owner-bound and bounded.
+        if($method==='GET'&&$path==='/api/v1/photo-files'){
+            $bucket='photo-file-read:';$limit=$this->policy?->photoFilesPerMinute??600;
+        }elseif($path==='/api/v1/photo-links'&&$method==='POST'){
+            $bucket='photo-link-read:';$limit=$this->policy?->readPerMinute??120;
+        }else{
+            $bucket=$read?'domain-read:':'domain-write:';$limit=$read?($this->policy?->readPerMinute??120):($this->policy?->writePerMinute??60);
+        }
+        $this->rates->consume($this->security->bucket($bucket.$user['id']),$limit,60);
         $allowed=$this->allowed($path);if(!$allowed)throw new HttpError(404,'not_found');if(!in_array($method,$allowed,true))throw new HttpError(405,'method_not_allowed');
         if(isset($headers['x-http-method-override']))throw new HttpError(422,'method_override_not_supported');
         if($path==='/api/v1/photo-files'){
@@ -34,7 +43,8 @@ final class PhotoApi
             if($method==='GET'){
                 if($body!=='')throw new HttpError(400,'unexpected_body');
                 if(isset($headers['range']))throw new HttpError(416,'range_not_supported');
-                return $this->reads->open($sid,$query['token'],($this->files)());
+                return $this->reads->open($sid,$query['token'],($this->files)(),fn()=>$this->rates->consume(
+                    $this->security->bucket('photo-original-read:'.$user['id']),$this->policy?->readPerMinute??120,60));
             }
             if(strtolower(trim(explode(';',$headers['content-type']??'')[0]))!=='image/webp')throw new HttpError(415,'webp_required');
             if(isset($headers['content-encoding']))throw new HttpError(415,'content_encoding_not_supported');

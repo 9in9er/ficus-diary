@@ -161,7 +161,7 @@ final class FirebaseMigrationPlan
         $historyRevision=$p['careHistoryRevision']??0;
         if(!is_int($historyRevision)||$historyRevision<0||$historyRevision>9007199254740991)throw new FirebaseMigrationError('invalid_history_revision');
         $sourceDates=[];
-        foreach(['acquiredAt','soldAt','createdAt','deletedAt'] as $name)if(array_key_exists($name,$p))$sourceDates[$name]=$p[$name];
+        foreach(['acquiredAt','soldAt','createdAt','deletedAt'] as $dateField)if(array_key_exists($dateField,$p))$sourceDates[$dateField]=$p[$dateField];
         $source=$this->provenance($raw)+['sourceDates'=>(object)$sourceDates,'firebaseCareVersion'=>$p['careHistoryVersion']??null,
             'firebaseCareRevision'=>$p['careHistoryRevision']??null,'archiveCoverage'=>$this->snapshot->manifest['coverage']['history']];
         if(isset($shadowed))$source['shadowedExternalPhoto']=$shadowed;

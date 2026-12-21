@@ -60,7 +60,7 @@ final class PhotoReads
         return ['data'=>$item];
     }
     /** Caller owns stream and must close it. Do not JSON-serialize this internal response. */
-    public function open(string $sid,string $token,LocalFiles $files):array
+    public function open(string $sid,string $token,LocalFiles $files,?\Closure $limitOriginal=null):array
     {
         try{$claims=$this->links->verify($token,'read');}catch(\Ficus\ApiError){throw new HttpError(403,'invalid_photo_capability');}
         try{$this->item(['plantId'=>$claims['plantId'],'variant'=>$claims['variant']??null,'photoGeneration'=>$claims['photoGeneration']??null]);}
@@ -68,6 +68,7 @@ final class PhotoReads
         if(!is_string($claims['session']??null)||!hash_equals(hash('sha256',$sid),$claims['session']))throw new HttpError(403,'invalid_photo_capability');
         $owner=$this->sessions->resolve($sid)['user_id'];
         if($claims['uid']!==$owner)throw new HttpError(403,'invalid_photo_capability');
+        if($claims['variant']==='original'&&$limitOriginal)$limitOriginal();
         $opened=null;
         try{return Connection::transaction($this->db->pdo,function()use($sid,$owner,$claims,$files,&$opened){
             $user=$this->db->user($owner,true);$this->sessions->resolve($sid,false,true);

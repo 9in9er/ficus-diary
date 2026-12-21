@@ -83,7 +83,7 @@ try {
     $foreign=fixtureAccount('бета','beta@example.invalid',false);
     $disabled=fixtureAccount('disabled','disabled@example.invalid',true,true);
     $long=str_repeat('Длинная заметка с 🌱. ',900);
-    $main=['userId'=>'alpha','name'=>'Фикус','price'=>0,'acquiredAt'=>'2026-11-30','pinned'=>true,'replanted'=>true,
+    $main=['userId'=>'alpha','name'=>'Фикус','description'=>'Синтетическое описание','links'=>['https://example.invalid/fixture'],'price'=>0,'acquiredAt'=>'2026-11-30','pinned'=>true,'replanted'=>true,
         'createdAt'=>'2026-01-01T10:00:00.012345678Z','wateringSettings'=>['mode'=>'fixed','fixedIntervalDays'=>2],
         'wateringLog'=>['2026-12-09','2026-12-10','2026-12-10'],'careHistoryVersion'=>1,'careHistoryRevision'=>4,
         'notes'=>[['id'=>'note-1','text'=>$long,'createdAt'=>'2026-12-11T00:00:00Z'],'старая заметка']];
@@ -154,6 +154,13 @@ try {
     confirmMigration($exit===0&&$full['complete']&&$full['tables']['plants']['actual']===8,'resume imports missing rows from the same sealed source');
     confirmMigration(fixtureCli(['apply',...$args,$targetArg])[1]['inserted']===0&&fixtureCli(['verify',...$args,$targetArg])[0]===0,'repeated import and independent verification are idempotent');
     $imported=$db->execute("SELECT * FROM plants WHERE id='ficus'")->fetch();
+    confirmMigration($imported['name']==='Фикус'&&$imported['description']==='Синтетическое описание'
+        &&json_decode($imported['links'],true)===['https://example.invalid/fixture']
+        &&$db->execute("SELECT name FROM plants WHERE id='trash'")->fetchColumn()==='Корзина',
+        'literal source names, description and links survive independently of migration plan');
+    $card=(new \Ficus\Next\PlantRepository($pdo))->cards('alpha',50,0,'Фикус')[0];
+    confirmMigration($card['id']==='ficus'&&$card['name']==='Фикус'&&$card['description']==='Синтетическое описание',
+        'literal name survives SQL card hydration and search');
     $mapped=$db->byEmail('beta@example.invalid');
     $mappedPlant='fb_plant_'.hash('sha256',Validation::json(['plant','фикус']));
     confirmMigration($mapped['id']!==null&&$mapped['id']!=='бета'&&$db->execute('SELECT user_id FROM plants WHERE id=?',[$mappedPlant])->fetchColumn()===$mapped['id'],
@@ -205,6 +212,35 @@ try {
     catch(InvalidArgumentException){confirmMigration(true,'existing activation requires confirmed identity');}
     $activation=$operator->activation('alpha','alpha@example.invalid',true);
     confirmMigration($db->token($activation,'activation')['user_id']==='alpha','existing activation flow can issue grant for imported UID');
+
+    // Synthetic authenticated traffic: photo fan-out must not consume list read budget.
+    $db->execute("UPDATE users SET status='active' WHERE id='alpha'");
+    $session=(new \Ficus\Next\SessionRepository($pdo,$config,$security))->issue('alpha');
+    putenv('FICUS_AUTH_KEY_BASE64='.base64_encode($security->key));putenv('FICUS_PHOTO_STORAGE_ROOT='.$target);
+    putenv('FICUS_DOMAIN_READ_PER_MINUTE=2');putenv('FICUS_PHOTO_FILES_PER_MINUTE=3');
+    $api=(require dirname(__DIR__).'/next-bootstrap.php')($config);
+    $cookie=[\Ficus\Next\SessionRepository::COOKIE=>$session['token']];
+    $headers=['origin'=>$config->origin,'x-csrf-token'=>$session['csrf'],'content-type'=>'application/json'];
+    $links=$api->handle('POST','/api/v1/photo-links',$headers,$cookie,[],Validation::json(['items'=>[
+        ['plantId'=>'ficus','photoGeneration'=>1,'variant'=>'thumbnail']]]));
+    $url=$links['body']['data']['items'][0]['url'];parse_str(parse_url($url,PHP_URL_QUERY),$query);
+    for($i=0;$i<3;$i++){
+        $image=$api->handle('GET','/api/v1/photo-files',[],$cookie,$query);
+        confirmMigration($image['status']===200&&stream_get_contents($image['stream'])===$bytes,'synthetic thumbnail stream succeeds in independent budget');fclose($image['stream']);
+    }
+    $limited=$api->handle('GET','/api/v1/photo-files',[],$cookie,$query);$page=$api->handle('GET','/api/v1/plants',[],$cookie);
+    confirmMigration($limited['status']===429&&isset($limited['headers']['Retry-After'])&&$page['status']===200,'exhausted photo budget preserves collection reads');
+    confirmMigration($api->handle('GET','/api/v1/plants',[],$cookie)['status']===200&&$api->handle('GET','/api/v1/plants',[],$cookie)['status']===429,'collection rate limit is still enforced');
+    confirmMigration($api->handle('GET','/api/v1/photo-files',[],[],$query)['status']===401,'photo capabilities still require authentication');
+    // Keep originals capped at the existing read budget even with more thumbnail capacity.
+    putenv('FICUS_PHOTO_FILES_PER_MINUTE=10');$api=(require dirname(__DIR__).'/next-bootstrap.php')($config);
+    $originalLink=$api->handle('POST','/api/v1/photo-links',$headers,$cookie,[],Validation::json(['items'=>[
+        ['plantId'=>'ficus','photoGeneration'=>1,'variant'=>'original']]]));
+    parse_str(parse_url($originalLink['body']['data']['items'][0]['url'],PHP_URL_QUERY),$originalQuery);
+    for($i=0;$i<2;$i++){$originalRead=$api->handle('GET','/api/v1/photo-files',[],$cookie,$originalQuery);confirmMigration($originalRead['status']===200,'synthetic original within original-specific budget');fclose($originalRead['stream']);}
+    confirmMigration($api->handle('GET','/api/v1/photo-files',[],$cookie,$originalQuery)['status']===429,'full-size photo rate cap remains bounded');
+    $thumbnail=$api->handle('GET','/api/v1/photo-files',[],$cookie,$query);confirmMigration($thumbnail['status']===200,'original cap does not block a thumbnail');fclose($thumbnail['stream']);
+    putenv('FICUS_DOMAIN_READ_PER_MINUTE');putenv('FICUS_PHOTO_FILES_PER_MINUTE');putenv('FICUS_AUTH_KEY_BASE64');putenv('FICUS_PHOTO_STORAGE_ROOT');
 
     $broken=fixtureSnapshot(['accounts'=>[$account,fixtureAccount('duplicate','ALPHA@example.invalid')]]);
     confirmMigration(fixtureCli(["--source=$broken"])[1]['error']==='duplicate_normalized_email','duplicate normalized email is rejected');

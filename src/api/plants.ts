@@ -172,6 +172,7 @@ export class PlantStore {
   setQuery(patch: Partial<Query>, view = this.active): Promise<void> { const selection = this.selection(view); selection.query = { ...selection.query, ...patch }; selection.dirty = true; return view === this.active ? this.load(false, true) : Promise.resolve(); }
   async load(more = false, changedQuery = false): Promise<void> {
     if (this.disposed || !this.showingCollection || (more && (this.state.loading || this.state.loadingMore || this.state.nextOffset >= this.state.total))) return;
+    if (more && this.state.moreError?.code === 'collection_page_changed') more = false;
     const epoch = this.epoch, view = this.active, selection = this.selection(), queryEpoch = ++selection.version; selection.abort?.abort(); selection.abort = new AbortController();
     const offset = more ? this.state.nextOffset : 0;
     if (!more) {
@@ -181,8 +182,13 @@ export class PlantStore {
     else this.emit({ loadingMore: true, moreError: null });
     try {
       const page = await this.api.list(selection.query, offset, selection.abort.signal); this.current(epoch); if (queryEpoch !== selection.version || this.active !== view) return;
+      const pageIds = page.items.map(plant => plant.id);
+      if (new Set(pageIds).size !== pageIds.length || offset + pageIds.length > page.total || (!pageIds.length && offset < page.total)
+        || (more && (page.total !== this.state.total || pageIds.some(id => this.ids.includes(id))))) {
+        throw new ApiError(409, 'collection_page_changed');
+      }
       page.items.forEach(plant => this.upsert(plant));
-      this.ids = Array.from(new Set([...(more ? this.ids : []), ...page.items.map(plant => plant.id)]));
+      this.ids = [...(more ? this.ids : []), ...pageIds];
       selection.loaded = true; selection.dirty = false;
       this.emit({ items: this.ids.map(id => this.entities.get(id)!), navigation: page.navigation ?? this.state.navigation, total: page.total, nextOffset: offset + page.items.length, quota: page.quota, loading: false, loadingMore: false });
     } catch (error) { if (epoch === this.epoch && queryEpoch === selection.version && this.active === view) this.emit(more ? { loadingMore: false, moreError: error as ApiError } : { loading: false, loadingMore: false, error: error as ApiError }); }
