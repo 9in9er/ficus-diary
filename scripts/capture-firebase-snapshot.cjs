@@ -226,6 +226,7 @@ async function main() {
     return;
   }
   const accountsOnly = process.argv[2] === '--approved-accounts-only';
+  const firestoreOnly = process.argv[2] === '--approved-firestore-only';
   if (process.argv.length === 5 && process.argv[2] === '--approved-accounts-token-stdin') {
     const root = await privateRoot(process.argv[3]);
     const project = process.argv[4];
@@ -243,7 +244,7 @@ async function main() {
     }
     return;
   }
-  if (process.argv.length !== 4 || (!accountsOnly && process.argv[2] !== '--approved-workspace')) {
+  if (process.argv.length !== 4 || (!accountsOnly && !firestoreOnly && process.argv[2] !== '--approved-workspace')) {
     throw new Error('explicit_snapshot_approval_required');
   }
   const root = await privateRoot(process.argv[3]);
@@ -273,6 +274,7 @@ async function main() {
     stage = 'care_archive';
     const history = await exportHistory({ directory: source.directory, projectId: project, readTime, read: createReader({ credential, projectId: project }) });
     console.log(JSON.stringify({ archiveDocuments: history.documentCount }));
+    if (firestoreOnly) return; // Owner identity is attested separately; never enumerate Auth in this mode.
     stage = 'accounts';
     const accounts = await captureAccounts(project, read, source.directory);
     await fs.writeFile(path.join(source.directory, 'auth-integrity.json'), stringify(accounts), privateFile);

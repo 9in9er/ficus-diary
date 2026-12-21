@@ -1,5 +1,7 @@
 # MySQL foundation (isolated development)
 
+**План перехода:** этап 9Б.2 принят владельцем, checkpoint `0f0863f`. Подготовка этапа 9В и условия допуска к окончательному переносу описаны в [runbook Firebase → MySQL](firebase-mysql-final-runbook.md). Production продолжает работать в прежнем режиме. Этап 10 выполняется только по отдельному согласованию владельца.
+
 This document records the c6a4c9a foundation baseline. The subsequent implemented auth extension, schema version3, current routes, environment and CLI contracts are described in [server-auth.md](server-auth.md); it supersedes the deferred-auth paragraphs below. The field mapping and collection contract remain applicable.
 
 This foundation is dormant. The React app, Firebase initialization, deployed PHP photo API, Firestore Rules, deployment workflow and private production configuration are unchanged. Only the dedicated loopback router loads `php/next-bootstrap.php`. Nothing applies migrations during HTTP requests. Do not copy the development router into a public document root.

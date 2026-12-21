@@ -18,6 +18,17 @@ const projectId = 'demo-ficus-pack';
 const readTime = '2026-12-10T00:00:00Z';
 const prefix = `projects/${projectId}/databases/(default)/documents/plants/`;
 
+test('Firestore-only capture still rejects a synthetic project before any cloud access', async t => {
+  const { source } = await fixture(t);
+  const command = path.resolve(__dirname, '../../scripts/capture-firebase-snapshot.cjs');
+  const result = spawnSync(process.execPath, [command, '--approved-firestore-only', source], {
+    env: { ...process.env, FIREBASE_PROJECT_ID: projectId }, encoding: 'utf8',
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Snapshot setup or local access failed/);
+  assert.equal(result.stdout, '');
+});
+
 async function fixture(t) {
   const source = path.join(os.tmpdir(), 'ficus-migration-legacy-' + randomBytes(8).toString('hex'));
   const target = path.join(os.tmpdir(), 'ficus-migration-output-' + randomBytes(8).toString('hex'));
