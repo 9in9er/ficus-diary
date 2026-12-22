@@ -4,6 +4,8 @@ declare(strict_types=1);
 // Private CLI-only inspection of the isolated 10B test schema.
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 
+require_once dirname(__DIR__).'/src/Next/SchemaGrants.php';
+
 final class T10bInspection
 {
     // Child tables precede their referenced parents. The manifest contains only the observed schema 13 tables.
@@ -25,27 +27,7 @@ final class T10bInspection
     public static function verifyGrants(array $grants, string $database, string $role, bool $partialRevokes): void
     {
         $user = self::prefix($database).'_t10'.$role;
-        $expected = match ($role) {
-            'mig' => ['SELECT','INSERT','UPDATE','DELETE','CREATE','DROP','ALTER','INDEX','REFERENCES','TRIGGER'],
-            'app' => ['SELECT','INSERT','UPDATE','DELETE'],
-            'ro' => ['SELECT'],
-            default => throw new RuntimeException('Unexpected test role'),
-        };
-        $optional = $role === 'mig' ? ['CREATE TEMPORARY TABLES'] : [];
-        $scope = $partialRevokes ? $database : str_replace('_', '\_', $database);
-        $actual = [];
-        foreach ($grants as $grant) {
-            if (!preg_match('/^GRANT (.+) ON (.+) TO `([^\x60]+)`@`([^\x60]+)`$/D', $grant, $matches) || $matches[3] !== $user) {
-                throw new RuntimeException('Unexpected grant or role');
-            }
-            if ($matches[1] === 'USAGE' && $matches[2] === '*.*') continue;
-            if ($matches[2] !== "`$scope`.*") throw new RuntimeException('Grant outside literal test schema');
-            foreach (explode(', ', $matches[1]) as $privilege) $actual[] = $privilege;
-        }
-        if (count($actual) !== count(array_unique($actual)) || array_diff($expected, $actual) !== []
-            || array_diff($actual, array_merge($expected, $optional)) !== []) {
-            throw new RuntimeException('Privilege mismatch');
-        }
+        \Ficus\Next\SchemaGrants::verify($grants, $database, $user, $role, $partialRevokes);
     }
 
     public static function assertRole(PDO $pdo, string $database, string $role): void

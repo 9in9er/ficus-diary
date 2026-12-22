@@ -8,7 +8,7 @@ import { useAuth } from '../hooks/useAuth';
 import AuthGuard from '../components/AuthGuard';
 import SqlAccountPage from './SqlAccountPage';
 import Header from '../components/Header';
-import { assertLocalOrigin } from '../api/client';
+import { assertSqlOrigin } from '../api/client';
 import { takeAction } from './action';
 import '../styles/AuthScreen.scss';
 
@@ -107,7 +107,7 @@ export function SqlAuthScreen({ initialAction = null, consumeAction }) {
     </form></div></div>;
 }
 export default function SqlApp() {
-  assertLocalOrigin(window.location.origin);
+  assertSqlOrigin(window.location.origin);
   const SqlPlantsPage = require('./SqlPlantsPage').default;
   const SqlPlantDomain = require('./SqlPlantsPage').SqlPlantDomain;
   const SqlCarePage = require('./SqlCarePage').default;

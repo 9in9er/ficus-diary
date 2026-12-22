@@ -47,3 +47,10 @@ jobs:
           FICUS_TEST_PORT: '3306'
           FICUS_TEST_USER: root
           FICUS_TEST_PASSWORD: disposable-ci-only
+      - run: php php/tests/firebase-final.php
+        env:
+          FICUS_SQL_TESTS: isolated
+          FICUS_TEST_HOST: 127.0.0.1
+          FICUS_TEST_PORT: '3306'
+          FICUS_TEST_USER: root
+          FICUS_TEST_PASSWORD: disposable-ci-only

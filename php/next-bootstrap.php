@@ -5,6 +5,8 @@ use Ficus\Next\{AuthApi,AuthConfig,AuthRepository,AuthService,MailQueue,Password
 use Ficus\Next\{CollectionService,DomainApi,DomainConfig,DomainMutations,NoteService,PlantDomainService,SettingsService};
 require __DIR__.'/vendor/autoload.php';
 return static function(Config $config): Api {
+    $readOnly=getenv('FICUS_SQL_READ_ONLY');
+    if($readOnly!==false&&!in_array($readOnly,['0','1'],true))throw new RuntimeException('Invalid read-only configuration');
     $pdo=Connection::open($config);
     // Verify only: HTTP must never apply migrations.
     (new Migrations($pdo,__DIR__.'/migrations'))->assertCompatible();
@@ -27,5 +29,5 @@ return static function(Config $config): Api {
         $storage,$policy);
     $export=new \Ficus\Next\AccountExportApi($middleware,$rates,$security,new \Ficus\Next\AccountExport($db,$sessions,$storage));
     return new Api($middleware,new PlantService(new PlantRepository($pdo)),$rates,
-        static function(array $entry): void { error_log(json_encode($entry,JSON_THROW_ON_ERROR)); },new AuthApi($auth,$config,$security),$domainApi,$photoApi,$export);
+        static function(array $entry): void { error_log(json_encode($entry,JSON_THROW_ON_ERROR)); },new AuthApi($auth,$config,$security),$domainApi,$photoApi,$export,$readOnly==='1');
 };

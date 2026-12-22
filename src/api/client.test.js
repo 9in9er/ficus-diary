@@ -1,9 +1,15 @@
-import { ApiError, SqlApiClient, SqlAuthApi, idempotencyKey } from './client';
+import { ApiError, SqlApiClient, SqlAuthApi, assertSqlOrigin, idempotencyKey } from './client';
 beforeAll(() => { Object.defineProperty(globalThis, 'crypto', { configurable: true, value: require('crypto').webcrypto }); });
 const csrf = 'a'.repeat(64);
 const response = (data, status = 200, retry = null) => ({ ok: status < 400, status, json: async () => status < 400 ? { data } : { error: { code: data, message: 'do not expose' } }, headers: { get: () => retry } });
 const setup = () => { const transport = jest.fn().mockResolvedValue(response({ ok: true })); return { transport, client: new SqlApiClient(transport, 'https://localhost:3443') }; };
 test.each(['http://localhost', 'https://production.invalid', 'https://localhost/path'])('rejects nonlocal/nonHTTPS origin %s', origin => expect(() => new SqlApiClient(jest.fn(), origin)).toThrow('local_https_required'));
+test('explicit SQL release origin permits only the approved canonical HTTPS origin', () => {
+  expect(() => assertSqlOrigin('https://diary.example.invalid', 'https://diary.example.invalid')).not.toThrow();
+  expect(() => assertSqlOrigin('https://other.example.invalid', 'https://diary.example.invalid')).toThrow('configured_https_required');
+  expect(() => assertSqlOrigin('http://diary.example.invalid', 'http://diary.example.invalid')).toThrow('configured_https_required');
+  expect(() => assertSqlOrigin('https://diary.example.invalid', 'https://diary.example.invalid/path')).toThrow('configured_https_required');
+});
 test.each(['https://evil.invalid/api/v1/a', '//evil.invalid/api/v1/a', '/api/v1/../secret', '/api/v1/%2e%2e/a', '/api/v1/a\\b', '/api/photos'])('rejects API escape %s', async path => { const { client, transport } = setup(); await expect(client.request(path)).rejects.toThrow('invalid_api_path'); expect(transport).not.toHaveBeenCalled(); });
 test.each(['POST', 'PATCH', 'PUT', 'DELETE'])('%s uses JSON cookie CSRF and explicit mutation identity', async method => {
   const { client, transport } = setup(); client.setCsrf(csrf);

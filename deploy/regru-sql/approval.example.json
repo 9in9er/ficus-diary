@@ -1,0 +1,15 @@
+{
+  "format": "ficus-final-cutover/v1",
+  "frozen": false,
+  "database": "example_database",
+  "appUser": "example_app",
+  "readUser": "example_reader",
+  "socket": "/path/to/mysql.sock",
+  "sourceRoot": "/private/example/sealed-source",
+  "photoRoot": "/private/example/photos",
+  "publicRoot": "/private/example/release/public",
+  "ownerId": "example_owner",
+  "manifestSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "readTime": "2026-01-01T00:00:00Z",
+  "warnings": {}
+}

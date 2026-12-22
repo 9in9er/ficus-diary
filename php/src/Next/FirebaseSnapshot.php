@@ -29,6 +29,16 @@ final readonly class FirebaseSnapshot
     {
         $root=realpath($path);
         if(!$root)throw new FirebaseMigrationError('private_snapshot_root_required');
+        if(PHP_OS_FAMILY!=='Windows'){
+            if($root!==$path||!is_dir($root)||!function_exists('posix_geteuid')
+                ||fileowner($root)!==posix_geteuid()||(fileperms($root)&0077)!==0)
+                throw new FirebaseMigrationError('private_snapshot_root_required');
+            for($parent=$root;;$parent=dirname($parent)){
+                if(file_exists($parent.'/.git')||is_link($parent.'/.git'))throw new FirebaseMigrationError('private_snapshot_root_required');
+                if(dirname($parent)===$parent)break;
+            }
+            return $root;
+        }
         $checker=dirname(__DIR__,3).'/scripts/capture-firebase-snapshot.cjs';
         $process=@proc_open(['node',$checker,'--check-private-workspace',$root],
             [0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes,null,null,['bypass_shell'=>true]);

@@ -3,7 +3,7 @@ declare(strict_types=1);
 namespace Ficus\Next;
 final class Api
 {
-    public function __construct(private AuthMiddleware $auth,private PlantService $plants,private RateLimiter $rates,private \Closure $logger,private ?AuthApi $authApi=null,private ?DomainApi $domainApi=null,private ?PhotoApi $photoApi=null,private ?AccountExportApi $exportApi=null) {}
+    public function __construct(private AuthMiddleware $auth,private PlantService $plants,private RateLimiter $rates,private \Closure $logger,private ?AuthApi $authApi=null,private ?DomainApi $domainApi=null,private ?PhotoApi $photoApi=null,private ?AccountExportApi $exportApi=null,private bool $readOnly=false) {}
     /** Pure HTTP adapter; no superglobal access and no production routing registration. */
     public function handle(string $method,string $path,array $headers,array $cookies,array $query=[],string $body='',string $peer='127.0.0.1'): array
     {
@@ -12,6 +12,10 @@ final class Api
         try {
             $limit=$this->photoApi&&$path==='/api/v1/photo-files'&&$method==='PUT'?\Ficus\LocalFiles::MAX_BYTES:262144;
             if (strlen($body)>$limit || strlen($path)>2048) throw new HttpError(413,'request_too_large');
+            if($this->readOnly&&$method!=='GET'&&!($method==='POST'&&in_array($path,[
+                '/api/v1/photo-links','/api/v1/auth/login','/api/v1/auth/logout',
+                '/api/v1/auth/activation/start','/api/v1/auth/activation/finish',
+            ],true)))throw new HttpError(503,'maintenance_read_only');
             if($this->exportApi&&$path===AccountExportApi::PATH){
                 $route=AccountExportApi::PATH;
                 $reply=$this->exportApi->dispatch($method,array_change_key_case($headers,CASE_LOWER),$cookies,$query,$body);

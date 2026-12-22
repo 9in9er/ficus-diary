@@ -26,6 +26,17 @@ export function assertLocalOrigin(origin: string): void {
     throw new ApiError(0, 'local_https_required');
   }
 }
+declare const process: { env: { REACT_APP_SQL_ORIGIN?: string } };
+export function assertSqlOrigin(origin: string, configured = process.env.REACT_APP_SQL_ORIGIN): void {
+  if (configured === undefined) {
+    assertLocalOrigin(origin);
+    return;
+  }
+  const url = new URL(configured);
+  if (url.protocol !== 'https:' || url.origin !== configured || origin !== configured) {
+    throw new ApiError(0, 'configured_https_required');
+  }
+}
 /** Same-origin cookies are exclusively browser-managed. No bearer is read or persisted. */
 export class SqlApiClient {
   private csrf = '';
@@ -34,7 +45,7 @@ export class SqlApiClient {
   private resets = new Set<() => void>();
   onUnauthorized: (() => void) | null = null;
   constructor(private transport: typeof fetch = globalThis.fetch.bind(globalThis), private origin: string = window.location.origin) {
-    assertLocalOrigin(origin);
+    assertSqlOrigin(origin);
   }
   setCsrf(token: string): void {
     if (!/^[a-f0-9]{64}$/.test(token)) throw new ApiError(0, 'invalid_response');
