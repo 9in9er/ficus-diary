@@ -1,5 +1,7 @@
 name: Isolated MySQL foundation
 on:
+  push:
+    branches: [feat/mysql-foundation]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -22,7 +24,13 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Scan branch history for secrets
+        run: |
+          mkdir -p "$RUNNER_TEMP/ficus-tools"
+          bash scripts/install-gitleaks.sh "$RUNNER_TEMP/ficus-tools"
+          "$RUNNER_TEMP/ficus-tools/gitleaks" git --log-opts='HEAD --full-history -m' --redact --no-banner .
       - uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea
         with:
           php-version: '8.4'
