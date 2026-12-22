@@ -16,15 +16,22 @@ final class SmtpTransport implements MailTransport
     {
         $mail=new PHPMailer(true);
         try {
-            $mail->isSMTP();$mail->Host=$this->settings['host'];$mail->Port=(int)$this->settings['port'];
-            $mail->SMTPAuth=true;$mail->Username=$this->settings['username'];$mail->Password=$this->settings['password'];
-            $mail->SMTPSecure=$this->settings['encryption'];$mail->SMTPDebug=0;$mail->Timeout=10;$mail->Timelimit=15;
-            $mail->SMTPOptions=['ssl'=>['verify_peer'=>true,'verify_peer_name'=>true,'allow_self_signed'=>false]];
+            $this->configure($mail);
             $mail->CharSet='UTF-8';$mail->setFrom($this->settings['from'],'Ficus Diary');$mail->addAddress($message['to']);
-            $mail->Subject=$message['subject'];$mail->Body=$message['text'];$mail->isHTML(false);$mail->send();
+            $mail->Subject=$message['subject'];$mail->Body=$message['text'];$mail->isHTML(false);
+            if(!$mail->send())throw new \RuntimeException('SMTP submission failed');
         } catch(\Throwable) {
             $code=(int)($mail->getSMTPInstance()->getError()['smtp_code']??0);
             throw new DeliveryError($code>=500&&$code<600);
         } finally { $mail->smtpClose(); }
+    }
+
+    private function configure(PHPMailer $mail): void
+    {
+        $mail->isSMTP();$mail->Host=$this->settings['host'];$mail->Port=(int)$this->settings['port'];
+        $mail->SMTPAuth=true;$mail->Username=$this->settings['username'];$mail->Password=$this->settings['password'];
+        $mail->SMTPSecure=$this->settings['encryption']==='smtps'?PHPMailer::ENCRYPTION_SMTPS:PHPMailer::ENCRYPTION_STARTTLS;
+        $mail->SMTPDebug=0;$mail->Timeout=10;$mail->getSMTPInstance()->Timelimit=15;
+        $mail->SMTPOptions=['ssl'=>['verify_peer'=>true,'verify_peer_name'=>true,'allow_self_signed'=>false]];
     }
 }

@@ -40,6 +40,7 @@ jobs:
       - run: composer install --working-dir=php --no-interaction --prefer-dist --no-dev
       - run: find php/src/Next php/src/LocalFiles.php php/bin/photo-cleanup.php php/bin/photo-lifecycle.php php/bin/photo-maintenance.php php/tests/photo-cleanup*.php php/tests/photo-lifecycle*.php php/tests/photo-backup*.php php/tests/sql-cleanup.php php/tests/sql-lifecycle.php php/tests/sql-backup.php php/dev php/next-public php/next-http.php php/next-bootstrap.php -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: php php/tests/photo-symlink-preflight.php
+      - run: php php/tests/smtp-transport.php
       - run: php php/tests/sql-integration.php
         env:
           FICUS_SQL_TESTS: isolated
