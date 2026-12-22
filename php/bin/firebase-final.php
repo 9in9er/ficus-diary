@@ -24,7 +24,8 @@ try{
         ||!is_array($receipt['warnings']))throw new FirebaseMigrationError('final_receipt_mismatch');
     $source=FirebaseSnapshot::realRoot($receipt['sourceRoot']);$photos=FirebaseSnapshot::realRoot($receipt['photoRoot']);
     $public=realpath($receipt['publicRoot']);
-    if(!$public||$public!==$receipt['publicRoot']||!is_dir($public))throw new FirebaseMigrationError('final_public_root_required');
+    if(!$public||$public!==$receipt['publicRoot']||$public!==getenv('FICUS_PUBLIC_ROOT')||!is_dir($public))
+        throw new FirebaseMigrationError('final_public_root_required');
     $paths=[$root,$source,$photos,$public];
     foreach($paths as $i=>$a)foreach($paths as $j=>$b){
         if($i!==$j&&($a===$b||str_starts_with($a,$b.'/')))throw new FirebaseMigrationError('final_paths_overlap');

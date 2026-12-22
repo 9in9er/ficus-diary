@@ -23,6 +23,8 @@ try{
         if(!is_string($key)||!preg_match('/^FICUS_[A-Z0-9_]+$/D',$key)||!is_string($value)||!putenv($key.'='.$value))
             throw new RuntimeException('Invalid config');
     }
+    $public=realpath(dirname(__DIR__).'/public');
+    if(!$public||!is_dir($public)||!putenv('FICUS_PUBLIC_ROOT='.$public))throw new RuntimeException('Invalid public root');
     $argv=array_merge([$script],array_slice($argv,2));
     if($action==='migrate'){
         require_once __DIR__.'/php/vendor/autoload.php';
