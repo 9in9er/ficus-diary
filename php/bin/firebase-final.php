@@ -11,6 +11,7 @@ use Ficus\Next\{Config,Connection,FirebaseMigrationError,FirebaseSnapshot,FinalM
 try{
     if(count($argv)!==3||!in_array($argv[1],['dry-run','apply','verify','export'],true)||PHP_OS_FAMILY==='Windows')
         throw new FirebaseMigrationError('final_cli_arguments');
+    if(getenv('FICUS_SQL_READ_ONLY')!=='1')throw new FirebaseMigrationError('final_read_only_required');
     $mode=$argv[1];$root=FirebaseSnapshot::realRoot($argv[2]);
     $file=$root.'/approval.json';$stat=@lstat($file);
     if(!$stat||($stat['mode']&0170000)!==0100000||($stat['mode']&0077)!==0||$stat['nlink']!==1||$stat['size']>32768)

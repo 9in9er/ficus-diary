@@ -23,6 +23,13 @@ try{
         rejectFinal(fn()=>FirebaseSnapshot::realRoot($root),'public POSIX directory rejected');
         chmod($root,0700);clearstatcache(true,$root);
         symlink($root,$root.'/alias');rejectFinal(fn()=>FirebaseSnapshot::realRoot($root.'/alias'),'symlink root rejected');unlink($root.'/alias');
+        $env=getenv();$env['FICUS_SQL_READ_ONLY']='0';
+        $child=proc_open([PHP_BINARY,dirname(__DIR__).'/bin/firebase-final.php','apply',$root],
+            [0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes,null,$env);
+        if(!is_resource($child))throw new RuntimeException('CLI test unavailable');
+        fclose($pipes[0]);$output=stream_get_contents($pipes[1]);$error=stream_get_contents($pipes[2]);
+        fclose($pipes[1]);fclose($pipes[2]);
+        checkFinal(proc_close($child)===2&&$error===''&&json_decode($output,true)===['error'=>'final_read_only_required'],'CLI requires closed mode');
     }
     $scope='`'.str_replace('_','\\_',$database).'`.*';
     $admin->exec("CREATE DATABASE `$database` CHARACTER SET utf8mb4");
