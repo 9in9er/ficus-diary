@@ -8,6 +8,10 @@ if(getenv('FICUS_SQL_TESTS')!=='isolated'||getenv('FICUS_TEST_HOST')!=='127.0.0.
 $port=(int)getenv('FICUS_TEST_PORT');$password=getenv('FICUS_TEST_PASSWORD');
 if($port<1||$port>65535||!is_string($password)||$password==='')exit(1);
 $admin=new PDO("mysql:host=127.0.0.1;port=$port;charset=utf8mb4",'root',$password,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+$clientHost=$admin->query("SELECT SUBSTRING_INDEX(USER(),'@',-1)")->fetchColumn();
+// The disposable MySQL service may see the runner's bridge address instead of loopback.
+if(!is_string($clientHost)||!preg_match('/^[a-zA-Z0-9.:-]+$/D',$clientHost))throw new RuntimeException('Unexpected fixture client host');
+$accountHost=$admin->quote($clientHost);
 $suffix=bin2hex(random_bytes(6));$database='ficus_final_'.$suffix;$app='app_'.$suffix;$ro='ro_'.$suffix;
 $root=sys_get_temp_dir().DIRECTORY_SEPARATOR.'ficus-migration-'.$suffix;
 function checkFinal(bool $value,string $label):void{if(!$value)throw new RuntimeException($label);echo "PASS $label\n";}
@@ -34,8 +38,8 @@ try{
     $scope='`'.str_replace('_','\\_',$database).'`.*';
     $admin->exec("CREATE DATABASE `$database` CHARACTER SET utf8mb4");
     foreach([$app=>'SELECT, INSERT, UPDATE, DELETE',$ro=>'SELECT'] as $user=>$grants){
-        $admin->exec("CREATE USER '$user'@'127.0.0.1' IDENTIFIED BY ".$admin->quote($password));
-        $admin->exec("GRANT $grants ON $scope TO '$user'@'127.0.0.1'");
+        $admin->exec("CREATE USER '$user'@$accountHost IDENTIFIED BY ".$admin->quote($password));
+        $admin->exec("GRANT $grants ON $scope TO '$user'@$accountHost");
     }
     $rootConfig=new Config('127.0.0.1',$port,$database,'root',$password);
     (new Migrations(Connection::open($rootConfig),dirname(__DIR__).'/migrations'))->apply();
@@ -89,7 +93,7 @@ try{
 }finally{
     putenv('FICUS_SQL_READ_ONLY');putenv('FICUS_AUTH_KEY_BASE64');
     $admin->exec("DROP DATABASE IF EXISTS `$database`");
-    foreach([$app,$ro] as $user)$admin->exec("DROP USER IF EXISTS '$user'@'127.0.0.1'");
+    foreach([$app,$ro] as $user)$admin->exec("DROP USER IF EXISTS '$user'@$accountHost");
     if(is_dir($root)){
         $it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);
         foreach($it as $entry){if($entry->isDir()&&!$entry->isLink())rmdir($entry->getPathname());else unlink($entry->getPathname());}
