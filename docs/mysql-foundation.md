@@ -8,6 +8,8 @@ This foundation is dormant. The React app, Firebase initialization, deployed PHP
 
 ## Running the isolated tests
 
+SQL application and CLI commands share `Ficus\Next\Config::environment()` and `Connection::open()`. For TCP, set `FICUS_DB_HOST` and optionally `FICUS_DB_PORT` (default 3306). For a local Unix socket, set `FICUS_DB_SOCKET` to the absolute socket path and leave both host and port unset. A missing socket or mixed configuration fails closed. Keep database credentials and the actual socket path in private configuration. Future database dump/restore commands must use the same selected transport: `--protocol=SOCKET --socket` for socket deployments, or `--protocol=TCP --host --port` for TCP deployments. Use interactive or private client credential handling.
+
 Requirements: PHP 8.4 with pdo_mysql/mbstring and the existing Composer dependencies, MySQL 8.0.16+ (validated here against 8.0.46). The hosting database version remains an independent release gate; MariaDB is deliberately rejected by the migration runner until separately validated.
 
 ```sh

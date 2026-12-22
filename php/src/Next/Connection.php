@@ -6,9 +6,10 @@ final class Connection
 {
     public static function open(Config $config): \PDO
     {
-        // Host is a separate field, never an arbitrary caller-supplied DSN.
-        if (!preg_match('/^[a-zA-Z0-9.:-]+$/D', $config->host)) throw new \InvalidArgumentException('Invalid database host');
-        $pdo = new \PDO("mysql:host={$config->host};port={$config->port};dbname={$config->database};charset=utf8mb4",
+        if ($config->unixSocket !== null && (PHP_OS_FAMILY === 'Windows' || @filetype($config->unixSocket) !== 'socket')) {
+            throw new \RuntimeException('Configured database Unix socket is unavailable');
+        }
+        $pdo = new \PDO($config->dsn(),
             $config->username, $config->password, [
                 \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
                 \PDO::ATTR_EMULATE_PREPARES => false,
