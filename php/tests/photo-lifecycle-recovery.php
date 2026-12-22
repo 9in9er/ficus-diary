@@ -3,7 +3,7 @@ declare(strict_types=1);
 // Transaction, process and concurrent operation cases use real independent connections.
 $lchild=function(array $job,string $script='photo-lifecycle-worker.php')use($database,$security,$lr,$lu):array{
     $job+=['database'=>$database,'key'=>base64_encode($security->key),'root'=>$lr,'owner'=>$lu];
-    $p=proc_open([PHP_BINARY,'-d','extension_dir='.ini_get('extension_dir'),'-d','extension=pdo_mysql',__DIR__.'/'.$script],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
+    $p=proc_open([PHP_BINARY,...(PHP_OS_FAMILY==='Windows'?['-d','extension_dir='.ini_get('extension_dir'),'-d','extension=pdo_mysql']:[]),__DIR__.'/'.$script],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
     if(!is_resource($p))throw new RuntimeException('Lifecycle child unavailable');fwrite($pipes[0],json_encode($job,JSON_THROW_ON_ERROR));fclose($pipes[0]);return [$p,$pipes];
 };
 $lresult=function(array $child):array{[$p,$pipes]=$child;$out=stream_get_contents($pipes[1]);$err=stream_get_contents($pipes[2]);fclose($pipes[1]);fclose($pipes[2]);if(proc_close($p)!==0||$err!=='')throw new RuntimeException('Lifecycle child failed');return json_decode($out,true,32,JSON_THROW_ON_ERROR);};

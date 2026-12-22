@@ -3,7 +3,7 @@ declare(strict_types=1);
 function photoChild(array $job):array{
     global $database,$security,$root;
     $job+=['database'=>$database,'key'=>base64_encode($security->key),'root'=>$root];
-    $cmd=[PHP_BINARY,'-d','extension_dir='.ini_get('extension_dir'),'-d','extension=pdo_mysql',__DIR__.'/photo-worker.php'];
+    $cmd=[PHP_BINARY,...(PHP_OS_FAMILY==='Windows'?['-d','extension_dir='.ini_get('extension_dir'),'-d','extension=pdo_mysql']:[]),__DIR__.'/photo-worker.php'];
     $child=proc_open($cmd,[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
     if(!is_resource($child))throw new RuntimeException('Photo worker unavailable');
     fwrite($pipes[0],json_encode($job,JSON_THROW_ON_ERROR));fclose($pipes[0]);return [$child,$pipes];

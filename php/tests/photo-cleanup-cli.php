@@ -4,7 +4,7 @@ $cliEnv=['FICUS_DB_HOST'=>$config->host,'FICUS_DB_PORT'=>(string)$config->port,'
 $cli=function(array $args)use($cliEnv):array{
     $saved=[];foreach($cliEnv as $key=>$value){$saved[$key]=getenv($key);putenv($key.'='.$value);}
     try{
-        $p=proc_open([PHP_BINARY,'-d','extension_dir='.ini_get('extension_dir'),'-d','extension=pdo_mysql',__DIR__.'/../bin/photo-cleanup.php',...$args],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
+        $p=proc_open([PHP_BINARY,...(PHP_OS_FAMILY==='Windows'?['-d','extension_dir='.ini_get('extension_dir'),'-d','extension=pdo_mysql']:[]),__DIR__.'/../bin/photo-cleanup.php',...$args],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
         if(!is_resource($p))throw new RuntimeException('Cleanup CLI unavailable');fclose($pipes[0]);$out=stream_get_contents($pipes[1]);$err=stream_get_contents($pipes[2]);fclose($pipes[1]);fclose($pipes[2]);$exit=proc_close($p);
         if($err!=='')throw new RuntimeException('Unsafe CLI output');return ['exit'=>$exit,'result'=>json_decode($out,true,32,JSON_THROW_ON_ERROR),'raw'=>$out];
     }finally{foreach($saved as $key=>$value)putenv($value===false?$key:$key.'='.$value);}

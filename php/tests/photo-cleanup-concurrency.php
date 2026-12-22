@@ -12,7 +12,7 @@ $raceNow=$cget('cleanup_race');$next=$ct->issue($cs,$ck(),'cleanup_race',['size'
 $ct->upload($cs,substr($next['url'],strpos($next['url'],'token=')+6),$cbytes,$cf);$ct->prepare($cs,'cleanup_race',$next['uploadId'],$cf);$cage();
 $cactor=function(array $job)use($database,$security,$cr):array{
     $job+=['database'=>$database,'key'=>base64_encode($security->key),'root'=>$cr];
-    $process=proc_open([PHP_BINARY,'-d','extension_dir='.ini_get('extension_dir'),'-d','extension=pdo_mysql',__DIR__.'/photo-worker.php'],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
+    $process=proc_open([PHP_BINARY,...(PHP_OS_FAMILY==='Windows'?['-d','extension_dir='.ini_get('extension_dir'),'-d','extension=pdo_mysql']:[]),__DIR__.'/photo-worker.php'],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
     if(!is_resource($process))throw new RuntimeException('Photo concurrency child unavailable');fwrite($pipes[0],json_encode($job,JSON_THROW_ON_ERROR));fclose($pipes[0]);return [$process,$pipes];
 };
 $second->beginTransaction();$q=$second->prepare('SELECT id FROM users WHERE id=? FOR UPDATE');$q->execute([$cu]);

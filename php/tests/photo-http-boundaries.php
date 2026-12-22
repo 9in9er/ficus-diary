@@ -79,7 +79,7 @@ check($call('POST','/api/v1/photo-links',['items'=>array_fill(0,31,$item)])['sta
 $db->execute("UPDATE user_quotas SET upload_hourly=1 WHERE user_id='http_photo_owner'");check($call('POST','/api/v1/plants/'.$wid.'/photo-uploads',['size'=>strlen($source)],['Idempotency-Key: '.$photoKey(),'If-Match: 2'])['status']===429,'HTTP upload quotas enforced');$db->execute("UPDATE user_quotas SET upload_hourly=60 WHERE user_id='http_photo_owner'");
 // Two actual HTTP server processes race the same SQL parent (no service-call substitute).
 $raceId=$extCreate['body']['data']['id'];$socket=stream_socket_server('tcp://127.0.0.1:0',$errCode,$errString);$racePort=(int)substr(strrchr(stream_socket_get_name($socket,false),':'),1);fclose($socket);
-$raceCommand=[PHP_BINARY,'-d','extension_dir='.ini_get('extension_dir'),'-d','extension=pdo_mysql','-S','127.0.0.1:'.$racePort,__DIR__.'/photo-http-router.php'];
+$raceCommand=[PHP_BINARY,...(PHP_OS_FAMILY==='Windows'?['-d','extension_dir='.ini_get('extension_dir'),'-d','extension=pdo_mysql']:[]),'-S','127.0.0.1:'.$racePort,__DIR__.'/photo-http-router.php'];
 $raceProcess=proc_open($raceCommand,[0=>['pipe','r'],1=>['file',$photoLog,'a'],2=>['file',$photoLog,'a']],$racePipes,null,$photoEnv);fclose($racePipes[0]);
 try{
     for($i=0;$i<50;$i++){$probe=@stream_socket_client('tcp://127.0.0.1:'.$racePort,$e,$s,.1);if($probe){fclose($probe);break;}usleep(100000);}

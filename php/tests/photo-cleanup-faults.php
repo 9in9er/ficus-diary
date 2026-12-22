@@ -2,7 +2,7 @@
 declare(strict_types=1);
 use Ficus\LocalFiles;
 $cchild=function(int $batch=1,?string $owner='cleanup_owner',?int $marker=null,int $seconds=10)use($database,$cr):array{
-    $child=proc_open([PHP_BINARY,'-d','extension_dir='.ini_get('extension_dir'),'-d','extension=pdo_mysql',__DIR__.'/photo-cleanup-worker.php'],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
+    $child=proc_open([PHP_BINARY,...(PHP_OS_FAMILY==='Windows'?['-d','extension_dir='.ini_get('extension_dir'),'-d','extension=pdo_mysql']:[]),__DIR__.'/photo-cleanup-worker.php'],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
     if (!is_resource($child)) throw new RuntimeException('Cleanup subprocess unavailable');
     fwrite($pipes[0],json_encode(['database'=>$database,'root'=>$cr,'owner'=>$owner,'batch'=>$batch,'seconds'=>$seconds]+($marker===null?[]:['marker'=>$marker]),JSON_THROW_ON_ERROR));fclose($pipes[0]);return [$child,$pipes];
 };
