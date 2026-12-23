@@ -1,8 +1,11 @@
 Options -Indexes -MultiViews
 DirectoryIndex index.html
 RewriteEngine On
+RewriteCond %{HTTP_HOST} ^www[.]ficus-diary[.]ru(:[0-9]+)?$ [NC]
+RewriteRule ^ https://ficus-diary.ru%{REQUEST_URI} [R=308,END,NE]
 RewriteRule (^|/)\. - [F,END]
-RewriteRule ^(?:api(?:/.*)?|auth/action|dev/auth-action\.js)$ api.php [END,QSA]
+RewriteRule ^dev(?:/|$) - [F,END,NC]
+RewriteRule ^api(?:/.*)?$ api.php [END,QSA]
 RewriteRule ^api\.php$ - [END]
 RewriteRule \.(?:php[0-9]?|phtml|phar|ini|env|log|sql|bak|jsonl|ndjson|zip|tar|gz)$ - [F,END,NC]
 RewriteCond %{REQUEST_FILENAME} -f [OR]
