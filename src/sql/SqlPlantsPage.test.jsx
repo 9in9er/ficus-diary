@@ -25,6 +25,60 @@ const makePlant = (extra = {}) => ({ id: 'p1', name: 'Фикус', price: '0.00'
 beforeAll(() => Object.defineProperty(globalThis, 'crypto', { configurable: true, value: require('crypto').webcrypto }));
 afterAll(() => { if (previousMode === undefined) delete process.env.REACT_APP_BACKEND; else process.env.REACT_APP_BACKEND = previousMode; });
 const careForecast = { mode: 'fixed', state: 'today', daysUntilCheck: 0, progress: 100, count: 1, elapsedDays: 1, intervalDays: 1, intervals: [], lastWatering: '2026-12-13T10:00:00.000Z', nextCheck: '2026-12-14T00:00:00.000Z' };
+
+test('collection sentinel loads consecutive pages once, stops on error, and disappears at the end', async () => {
+  const original = global.IntersectionObserver;
+  const observers = [];
+  global.IntersectionObserver = class {
+    constructor(callback, options) { this.callback = callback; this.options = options; }
+    observe(target) { if (this.options.rootMargin === '600px 0px') { this.target = target; observers.push(this); } }
+    disconnect() { this.disconnected = true; }
+    unobserve() {}
+  };
+  const items = Array.from({ length: 151 }, (_, i) => makePlant({ id: `page-${i}`, name: `Fixture ${i}`, photoKey: null, photoThumbKey: null }));
+  const s = setup(items);
+  const cards = () => within(screen.getByRole('list', { name: 'Растения' })).getAllByRole('listitem');
+  const offsets = () => s.transport.mock.calls.filter(([url]) => new URL(url).pathname === '/api/v1/plants').map(([url]) => Number(new URL(url).searchParams.get('offset')));
+  const intersect = () => {
+    const observer = observers.at(-1);
+    observer.callback([{ isIntersecting: true, target: observer.target }]);
+    observer.callback([{ isIntersecting: true, target: observer.target }]);
+  };
+  try {
+    await screen.findByRole('listitem', { name: 'Fixture 0' });
+    expect(cards()).toHaveLength(50);
+    expect(screen.queryByRole('button', { name: 'Показать ещё' })).not.toBeInTheDocument();
+    const firstObserver = observers.at(-1);
+    act(intersect);
+    await waitFor(() => expect(cards()).toHaveLength(100));
+    expect(firstObserver.disconnected).toBe(true);
+    act(() => firstObserver.callback([{ isIntersecting: true }]));
+    expect(offsets()).toEqual([0, 50]);
+    s.data.failure = path => path === '/api/v1/plants' ? { ok: false, status: 503, headers: { get: () => null }, json: async () => ({ error: { code: 'unavailable' } }) } : null;
+    act(intersect);
+    const retry = await screen.findByRole('button', { name: 'Повторить дозагрузку' });
+    expect(cards()).toHaveLength(100);
+    act(intersect);
+    expect(offsets()).toEqual([0, 50, 100]);
+    s.data.failure = null;
+    fireEvent.click(retry);
+    await waitFor(() => expect(cards()).toHaveLength(150));
+    act(intersect);
+    await waitFor(() => expect(cards()).toHaveLength(151));
+    expect(offsets()).toEqual([0, 50, 100, 100, 150]);
+    expect(observers.at(-1).disconnected).toBe(true);
+    expect(screen.queryByText('Загружаем…')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Показать ещё|Повторить дозагрузку/ })).not.toBeInTheDocument();
+  } finally { s.view.unmount(); global.IntersectionObserver = original; }
+});
+
+test('without IntersectionObserver the existing manual control loads a page and disappears at the end', async () => {
+  const items = Array.from({ length: 51 }, (_, i) => makePlant({ id: `manual-${i}`, name: `Fixture ${i}`, photoKey: null, photoThumbKey: null }));
+  setup(items);
+  fireEvent.click(await screen.findByRole('button', { name: 'Показать ещё' }));
+  await screen.findByRole('listitem', { name: 'Fixture 50' });
+  expect(screen.queryByRole('button', { name: 'Показать ещё' })).not.toBeInTheDocument();
+});
 function setup(items = [makePlant()], wishlist = false, shared = false, initialPath) {
   const data = { items, settings: { timezone: 'UTC', preferences: {}, revision: 1 }, failure: null, bodies: [], draft: null };
   const transport = jest.fn(async (url, options) => {

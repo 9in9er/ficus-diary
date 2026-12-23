@@ -2,6 +2,163 @@ import { PlantApi, PlantStore, plantDto, userFields, belongs } from './plants';
 import { ApiError, SqlApiClient } from './client';
 export const plant = (id = 'p1', extra = {}) => ({ id, name: id, price: '0.00', acquiredAt: '2026-03-29', description: null, links: [], revision: 1, photoGeneration: 7, photoKey: 'synthetic-reference', photoThumbKey: null, photo: null, pinned: false, hidden: false, replanted: false, isWishlisted: false, soldAt: null, deletedAt: null, salePrice: null, createdAt: null, notes: [], notesCount: 0, wateringLog: ['2026-03-28'], fertilizingLog: [], soilCheckLog: [], wateringSettings: { mode: 'smart' }, wateringCheckOverride: null, careHistoryRevision: 3, careHistoryVersion: 1, ...extra });
 beforeAll(() => Object.defineProperty(globalThis, 'crypto', { configurable: true, value: require('crypto').webcrypto }));
+
+function pagedSetup(sort = 'date') {
+  const s = setup();
+  const rows = Array.from({ length: 151 }, (_, i) => plant(`p${String(i).padStart(3, '0')}`, {
+    wateringLog: [new Date(Date.UTC(2026, 0, i + 1)).toISOString()],
+    forecast: { state: 'today', daysUntilCheck: i },
+  }));
+  const matching = query => rows.filter(row => belongs(row, 'collection') && !row.hidden && (!query.due || row.forecast.state === 'today') && row.name.includes(query.search))
+    .sort((a, b) => {
+      if (query.sort === 'watering') return a.wateringLog[0].localeCompare(b.wateringLog[0]);
+      if (query.sort === 'check') return a.forecast.daysUntilCheck - b.forecast.daysUntilCheck;
+      return a.id.localeCompare(b.id);
+    });
+  const page = (query, offset) => {
+    const list = matching(query);
+    return { items: list.slice(offset, offset + 50), total: list.length, quota: s.quota };
+  };
+  s.api.settings.mockResolvedValue({ timezone: 'UTC', preferences: { plantsSortMode: sort }, revision: 1 });
+  s.api.list.mockImplementation(async (query, offset) => page(query, offset));
+  s.api.get.mockImplementation(async id => rows.find(row => row.id === id));
+  const change = (id, patch) => {
+    const i = rows.findIndex(row => row.id === id);
+    rows[i] = { ...rows[i], ...patch, revision: rows[i].revision + 1 };
+  };
+  return { ...s, rows, page, matching, change };
+}
+
+test('ordinary care, notes, edit and photo updates keep both loaded pages and continue at offset 100', async () => {
+  const s = pagedSetup(); await s.store.start(); await s.store.load(true);
+  const before = s.state().items.map(row => row.id);
+  for (const [id, command] of [
+    ['p000', { kind: 'water' }], ['p099', { kind: 'water' }], ['p025', { kind: 'fertilize' }],
+    ['p050', { kind: 'check', wateringAt: s.rows[50].wateringLog[0], condition: 'wet', days: 1, water: false }],
+    ['p051', { kind: 'postpone', wateringAt: s.rows[51].wateringLog[0], days: 2 }],
+    ['p052', { kind: 'delete', eventId: 'event', eventRevision: 1 }],
+  ]) {
+    s.change(id, { forecast: { state: 'soon', daysUntilCheck: 3 } });
+    await s.store.care(id, command, s.store.entity(id).revision);
+  }
+  s.change('p001', { notesCount: 1 }); await s.store.note('p001', 'add', 'Synthetic');
+  s.change('p001', { notesCount: 0 }); await s.store.note('p001', 'delete', '', { id: 'note', revision: 1 });
+  s.change('p002', { name: 'Updated', replanted: true }); await s.store.patch('p002', { name: 'Updated', replanted: true }, 1);
+  s.change('p003', { photoGeneration: 8 }); s.store.acceptPhoto(s.rows[3]);
+  expect(s.state().items.map(row => row.id)).toEqual(before);
+  expect(s.state().items[99].revision).toBe(2);
+  expect(s.state().items[3].photoGeneration).toBe(8);
+  expect(s.state().nextOffset).toBe(100);
+  expect(s.api.list.mock.calls.map(call => call[1])).toEqual([0, 50]);
+  await s.store.load(true); await s.store.load(true); await s.store.load(true);
+  expect(s.api.list.mock.calls.map(call => call[1])).toEqual([0, 50, 100, 150]);
+  expect(s.state().items.map(row => row.id)).toEqual(s.rows.map(row => row.id));
+});
+
+test.each(['watering', 'check'])('care rank changes under %s preserve the loaded prefix with just one detail request', async sort => {
+  const s = pagedSetup(sort); await s.store.start(); await s.store.load(true);
+  const inside = sort === 'watering' ? { wateringLog: ['2026-03-16T12:00:00.000Z'] } : { forecast: { state: 'soon', daysUntilCheck: 75.5 } };
+  s.change('p000', inside); await s.store.care('p000', { kind: 'water' }, 1);
+  expect(s.state().items.map(row => row.id)).toEqual(s.matching(s.store.query).slice(0, 100).map(row => row.id));
+  const outside = sort === 'watering' ? { wateringLog: ['2026-12-01T00:00:00.000Z'] } : { forecast: { state: 'soon', daysUntilCheck: 200 } };
+  s.change('p099', outside); await s.store.care('p099', { kind: 'water' }, 1);
+  expect(s.state().items.map(row => row.id)).toEqual([...s.matching(s.store.query).slice(0, 99).map(row => row.id), 'p099']);
+  expect(s.state().nextOffset).toBe(99);
+  expect(s.api.list.mock.calls.map(call => call[1])).toEqual([0, 50]);
+  expect(s.api.get).toHaveBeenCalledTimes(2);
+  await s.store.load(true); await s.store.load(true);
+  expect(s.api.list.mock.calls.map(call => call[1])).toEqual([0, 50, 99, 149]);
+  expect(s.state().items.map(row => row.id)).toEqual(s.matching(s.store.query).map(row => row.id));
+});
+
+test('watering removes a plant from the due filter without skipping the next unloaded plant', async () => {
+  const s = pagedSetup(); await s.store.start(); await s.store.setQuery({ due: true }); await s.store.load(true);
+  s.change('p005', { forecast: { state: 'soon', daysUntilCheck: 4 } });
+  await s.store.care('p005', { kind: 'water' }, 1);
+  expect(s.state()).toMatchObject({ total: 150, nextOffset: 99 });
+  expect(s.state().items).toHaveLength(99);
+  await s.store.load(true); await s.store.load(true);
+  expect(s.state().items.map(row => row.id)).toEqual(s.matching(s.store.query).map(row => row.id));
+  expect(s.api.list.mock.calls.map(call => call[1])).toEqual([0, 0, 50, 99, 149]);
+});
+
+test('a retained card can move back into the server prefix before its next page arrives', async () => {
+  const s = pagedSetup('watering'); await s.store.start(); await s.store.load(true);
+  s.change('p000', { wateringLog: ['2026-12-01T00:00:00.000Z'] });
+  await s.store.care('p000', { kind: 'water' }, 1);
+  expect(s.state().items).toHaveLength(100);
+  expect(s.state().nextOffset).toBe(99);
+  s.change('p000', { wateringLog: ['2026-01-01T00:00:00.000Z'] });
+  await s.store.care('p000', { kind: 'delete' }, 2);
+  expect(s.state().nextOffset).toBe(100);
+  expect(s.state().items[0].id).toBe('p000');
+  await s.store.load(true); await s.store.load(true);
+  expect(s.state().items.map(row => row.id)).toEqual(s.matching(s.store.query).map(row => row.id));
+});
+
+test('a concurrent page cannot overwrite a detail mutation or issue duplicate page requests', async () => {
+  const s = pagedSetup(); await s.store.start();
+  let release;
+  s.api.list.mockImplementationOnce((query, offset) => new Promise(resolve => { release = () => resolve(s.page(query, offset)); }));
+  const more = s.store.load(true); await s.store.load(true); await s.store.load(true);
+  s.change('p000', { forecast: { state: 'soon', daysUntilCheck: 3 } });
+  await s.store.care('p000', { kind: 'water' }, 1);
+  release(); await more;
+  expect(s.state().items).toHaveLength(100);
+  expect(s.state().items[0].revision).toBe(2);
+  expect(s.api.list.mock.calls.map(call => call[1])).toEqual([0, 50]);
+});
+
+test('sorted mutation overlapping a page cancels that response and repairs the loaded range atomically', async () => {
+  const s = pagedSetup('watering'); await s.store.start(); await s.store.load(true);
+  let release;
+  s.api.list.mockImplementationOnce((query, offset) => new Promise(resolve => { const old = s.page(query, offset); release = () => resolve(old); }));
+  const more = s.store.load(true); const oldSignal = s.api.list.mock.calls.at(-1)[2];
+  s.change('p000', { wateringLog: ['2026-12-01T00:00:00.000Z'] });
+  await s.store.care('p000', { kind: 'water' }, 1);
+  expect(oldSignal.aborted).toBe(true);
+  release(); await more;
+  expect(s.state().items.map(row => row.id)).toEqual(s.matching(s.store.query).slice(0, 100).map(row => row.id));
+  await s.store.load(true); await s.store.load(true);
+  expect(s.state().items.map(row => row.id)).toEqual(s.matching(s.store.query).map(row => row.id));
+});
+
+test('delete and hide preserve loaded depth, and a failed range refresh keeps cards until retry', async () => {
+  const s = pagedSetup(); await s.store.start(); await s.store.load(true);
+  s.change('p000', { deletedAt: '2026-12-23' }); await s.store.lifecycle('p000', 'trash', {}, 1);
+  expect(s.state().items).toHaveLength(100);
+  expect(s.state().items[0].id).toBe('p001');
+  s.change('p001', { hidden: true }); s.api.list.mockRejectedValueOnce(new ApiError(503, 'unavailable'));
+  await s.store.patch('p001', { hidden: true }, 1);
+  expect(s.state().items).toHaveLength(100);
+  expect(s.state().moreError.status).toBe(503);
+  await s.store.load(true);
+  expect(s.state().items).toHaveLength(100);
+  expect(s.state().items[0].id).toBe('p002');
+  await s.store.load(true);
+  expect(s.state().items.map(row => row.id)).toEqual(s.matching(s.store.query).map(row => row.id));
+});
+
+test('focus refresh retains loaded depth; explicit search discards even a late previous page', async () => {
+  const s = pagedSetup(); await s.store.start(); await s.store.load(true); await s.store.refresh();
+  expect(s.state().items).toHaveLength(100);
+  let release;
+  s.api.list.mockImplementationOnce((query, offset) => new Promise(resolve => { const old = s.page(query, offset); release = () => resolve(old); }));
+  const more = s.store.load(true); await s.store.setQuery({ search: 'p150' }); release(); await more;
+  expect(s.state().items.map(row => row.id)).toEqual(['p150']);
+  expect(s.state().nextOffset).toBe(1);
+});
+
+test.each([{ due: true }, { sort: 'check' }])('changing %p during append rejects the previous page', async patch => {
+  const s = pagedSetup(); await s.store.start();
+  let release;
+  s.api.list.mockImplementationOnce((query, offset) => new Promise(resolve => { const old = s.page(query, offset); release = () => resolve(old); }));
+  const more = s.store.load(true); const signal = s.api.list.mock.calls.at(-1)[2];
+  await s.store.setQuery(patch); release(); await more;
+  expect(signal.aborted).toBe(true);
+  expect(s.state().nextOffset).toBe(50);
+  expect(s.state().items.map(row => row.id)).toEqual(s.matching(s.store.query).slice(0, 50).map(row => row.id));
+});
 function setup() {
   const client = new SqlApiClient(jest.fn(), 'https://localhost:3443'); client.setCsrf('a'.repeat(64));
   const api = new PlantApi(client), quota = { used: 1, active: 1, limit: 1000 };

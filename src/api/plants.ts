@@ -54,6 +54,14 @@ interface Attempt { fingerprint: string; key: string; revision?: number; path: s
 export interface PlantState { navigation?: Navigation; view: View; items: Plant[]; total: number; nextOffset: number; loading: boolean; loadingMore: boolean; error: ApiError | null; moreError: ApiError | null; settings: Settings | null; quota: Quota | null; summary: SalesSummary | null; summaryLoading: boolean; summaryError: ApiError | null }
 const empty = (view: View = 'collection'): PlantState => ({ view, items: [], total: 0, nextOffset: 0, loading: true, loadingMore: false, error: null, moreError: null, settings: null, quota: null, summary: null, summaryLoading: false, summaryError: null });
 interface Selection { query: Query; state: PlantState; ids: string[]; version: number; abort: AbortController | null; loaded: boolean; dirty: boolean }
+// Match CollectionService's care ordering, including NULLs and the ASCII id tie-breaker.
+function compareCareRank(a: Plant, b: Plant, sort: Query['sort']): number {
+  if (a.pinned !== b.pinned) return Number(b.pinned) - Number(a.pinned);
+  const left = sort === 'watering' ? a.wateringLog.at(-1) ?? '' : a.forecast?.daysUntilCheck ?? Infinity;
+  const right = sort === 'watering' ? b.wateringLog.at(-1) ?? '' : b.forecast?.daysUntilCheck ?? Infinity;
+  return left < right ? -1 : left > right ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+const due = (plant: Plant) => ['overdue', 'today'].includes(plant.forecast?.state ?? '');
 export function belongs(plant: Plant, view: View): boolean {
   if (plant.deletedAt) return view === (plant.isWishlisted ? 'wishlistTrash' : 'trash');
   return view === (plant.isWishlisted ? 'wishlist' : plant.soldAt ? 'sold' : 'collection');
@@ -98,21 +106,60 @@ export class PlantStore {
   reconcileCare(ids?: string[]): void {
     this.invalidateCare();
     this.changed({ kind: 'care', ids });
-    if (this.showingCollection && this.active === 'collection') void this.load();
+    if (this.showingCollection && this.active === 'collection') void this.refreshLoaded();
   }
   async care(id: string, command: CareCommand, revision: number): Promise<void> {
     const epoch = this.epoch;
+    const selection = this.selection('collection');
+    const version = selection.version;
+    const stable = this.active === 'collection' && !this.state.loading && !this.state.loadingMore && !selection.dirty;
     await this.mutate('plant:' + id, this.api.path(id) + '/care', 'POST', command, revision);
     this.current(epoch);
-    await this.afterCare(id);
+    await this.afterCare(id, stable ? version : undefined);
   }
-  private async afterCare(id: string): Promise<void> {
+  private async afterCare(id: string, version?: number): Promise<void> {
     const epoch = this.epoch;
-    this.invalidateCare();
     this.changed({ kind: 'care', ids: [id] });
-    if (!this.showingCollection || this.active !== 'collection') return;
-    if (this.query.due || ['watering', 'check'].includes(this.query.sort)) await this.load();
-    else await this.detail(id).catch(error => { if (epoch === this.epoch) this.emit({ error }); });
+    if (!this.showingCollection || this.active !== 'collection') { this.invalidateCare(); return; }
+    const selection = this.selection();
+    const sensitive = this.query.due || ['watering', 'check'].includes(this.query.sort);
+    if (!sensitive) {
+      await this.detail(id).catch(error => { if (epoch === this.epoch) this.emit({ error }); });
+      if (epoch === this.epoch && this.active === 'collection' && (this.query.due || ['watering', 'check'].includes(this.query.sort))) await this.refreshLoaded();
+      return;
+    }
+    // Offset pagination can be adjusted locally for a known change to one
+    // loaded row. If a list request or query change overlapped the mutation,
+    // revalidate the loaded range against the server instead.
+    if (version !== selection.version || this.state.loading || this.state.loadingMore || selection.dirty || !this.ids.includes(id)) {
+      await this.refreshLoaded();
+      return;
+    }
+    try {
+      const plant = await this.api.get(id);
+      this.current(epoch);
+      if (this.active !== 'collection') { this.upsert(plant); this.invalidateCare(); return; }
+      if (version !== selection.version || this.state.loading || this.state.loadingMore || selection.dirty || !this.ids.includes(id)) {
+        await this.refreshLoaded();
+        return;
+      }
+      const previous = this.entities.get(id)!;
+      // Only the leading nextOffset IDs are a contiguous server prefix. A
+      // card moved beyond it remains rendered until scrolling reaches its
+      // new server position; later pages merge it without counting it twice.
+      const inPrefix = this.ids.indexOf(id) < this.state.nextOffset;
+      const frontier = this.entities.get(this.ids[this.state.nextOffset - 1]);
+      if ((this.query.due || this.query.sort === 'check') && !plant.forecast) { await this.refreshLoaded(); return; }
+      const current = this.upsert(plant);
+      const leaves = this.query.due && !due(current);
+      const ranked = this.query.sort === 'watering' || this.query.sort === 'check';
+      const beyond = ranked && this.state.nextOffset < this.state.total && (!frontier || compareCareRank(current, frontier, this.query.sort) > 0);
+      if (leaves) this.ids = this.ids.filter(key => key !== id);
+      else if (ranked) this.ids = [...this.ids].sort((a, b) => compareCareRank(this.entities.get(a)!, this.entities.get(b)!, this.query.sort));
+      this.emit({ total: this.state.total - Number(leaves), nextOffset: this.state.nextOffset - Number(inPrefix) + Number(!leaves && !beyond), navigation: this.careNavigation(previous, current) });
+    } catch (error) {
+      if (epoch === this.epoch) await this.refreshLoaded();
+    }
   }
   queryFor(view: View): Query { return this.selection(view).query; }
   entity(id: string): Plant | undefined { return this.entities.get(id); }
@@ -122,8 +169,9 @@ export class PlantStore {
     this.state = { ...selection.state, view, items: selection.ids.map(id => this.entities.get(id)!).filter(plant => plant && belongs(plant, view)), settings: this.state.settings, quota: this.state.quota, summary: this.state.summary, summaryLoading: this.state.summaryLoading, summaryError: this.state.summaryError };
     this.emit({});
     if (!this.state.settings) return;
-    this.applySort();
-    if (selection.dirty || !selection.loaded) await this.load();
+    const sort = this.query.sort; this.applySort();
+    if (sort !== this.query.sort) await this.load(false, true);
+    else if (selection.dirty || !selection.loaded) await this.refreshLoaded();
     if (this.active === view && view === 'sold' && this.summaryDirty) await this.loadSummary();
   }
   onChange(listener: (change: PlantChange) => void): () => void {
@@ -147,7 +195,7 @@ export class PlantStore {
   async refresh(): Promise<void> {
     if (this.disposed || !this.showingCollection) return;
     if (this.drafts.size || this.busy.size) { this.refreshPending = true; return; }
-    try { await this.refreshSettings(); if (this.drafts.size || this.busy.size) { this.refreshPending = true; return; } this.selections.forEach(value => { value.dirty = true; }); this.invalidateFinance(); this.applySort(); const view = this.active; await this.load(); if (this.active === view && view === 'sold') await this.loadSummary(); }
+    try { await this.refreshSettings(); if (this.drafts.size || this.busy.size) { this.refreshPending = true; return; } this.selections.forEach(value => { value.dirty = true; }); this.invalidateFinance(); const sort = this.query.sort; this.applySort(); const view = this.active; if (sort !== this.query.sort) await this.load(false, true); else await this.refreshLoaded(); if (this.active === view && view === 'sold') await this.loadSummary(); }
     catch (error) { this.emit({ error: error as ApiError }); }
   }
   private emit(patch: Partial<PlantState>): void { if (this.disposed) return; this.state = { ...this.state, ...patch }; this.state.items = this.ids.map(id => this.entities.get(id)!).filter(plant => plant && belongs(plant, this.active)); this.selection().state = this.state; this.listeners.forEach(fn => fn(this.state)); }
@@ -166,32 +214,57 @@ export class PlantStore {
   dispose(): void { this.clear(); this.disposed = true; this.unregister(); this.listeners.clear(); this.changeListeners.clear(); }
   async start(): Promise<void> {
     const epoch = this.epoch;
-    try { const settings = await this.api.settings(); this.current(epoch); this.acceptSettings(settings); this.applySort(); const view = this.active; await this.load(false); if (this.active === view && view === 'sold' && this.summaryDirty) await this.loadSummary(); }
+    try { const settings = await this.api.settings(); this.current(epoch); this.acceptSettings(settings); const sort = this.query.sort; this.applySort(); const view = this.active; if (sort !== this.query.sort) await this.load(false, true); else await this.refreshLoaded(); if (this.active === view && view === 'sold' && this.summaryDirty) await this.loadSummary(); }
     catch (error) { if (epoch === this.epoch) this.emit({ loading: false, error: error as ApiError }); }
   }
-  setQuery(patch: Partial<Query>, view = this.active): Promise<void> { const selection = this.selection(view); selection.query = { ...selection.query, ...patch }; selection.dirty = true; return view === this.active ? this.load(false, true) : Promise.resolve(); }
-  async load(more = false, changedQuery = false): Promise<void> {
-    if (this.disposed || !this.showingCollection || (more && (this.state.loading || this.state.loadingMore || this.state.nextOffset >= this.state.total))) return;
-    if (more && this.state.moreError?.code === 'collection_page_changed') more = false;
-    const epoch = this.epoch, view = this.active, selection = this.selection(), queryEpoch = ++selection.version; selection.abort?.abort(); selection.abort = new AbortController();
+  setQuery(patch: Partial<Query>, view = this.active): Promise<void> {
+    const selection = this.selection(view);
+    if (Object.entries(patch).every(([key, value]) => selection.query[key as keyof Query] === value)) return Promise.resolve();
+    selection.query = { ...selection.query, ...patch }; selection.dirty = true;
+    if (view === this.active) return this.load(false, true);
+    selection.ids = []; selection.loaded = false; selection.state = empty(view);
+    return Promise.resolve();
+  }
+  private refreshLoaded(): Promise<void> { return this.load(false, false, true); }
+  async load(more = false, changedQuery = false, preserve = false): Promise<void> {
+    if (this.disposed || !this.showingCollection || (more && (this.state.loading || this.state.loadingMore || (!this.state.moreError && this.state.nextOffset >= this.state.total)))) return;
+    const selection = this.selection();
+    if (more && (selection.dirty || this.state.moreError?.code === 'collection_page_changed')) { more = false; preserve = true; }
+    const depth = preserve && selection.loaded ? this.ids.length : 0;
+    const repairing = preserve && selection.loaded;
+    if (repairing) selection.dirty = true;
+    const epoch = this.epoch, view = this.active, queryEpoch = ++selection.version; selection.abort?.abort(); selection.abort = new AbortController();
+    const signal = selection.abort.signal, query = { ...selection.query };
     const offset = more ? this.state.nextOffset : 0;
-    if (!more) {
-      if (changedQuery) { this.ids = []; this.emit({ items: [], total: 0, nextOffset: 0 }); }
-      this.emit({ loading: true, error: null, moreError: null });
+    if (!more && !repairing) {
+      if (changedQuery) { this.ids = []; selection.loaded = false; this.emit({ items: [], total: 0, nextOffset: 0 }); }
+      this.emit({ loading: true, loadingMore: false, error: null, moreError: null });
     }
-    else this.emit({ loadingMore: true, moreError: null });
+    else this.emit({ loading: false, loadingMore: true, error: null, moreError: null });
     try {
-      const page = await this.api.list(selection.query, offset, selection.abort.signal); this.current(epoch); if (queryEpoch !== selection.version || this.active !== view) return;
-      const pageIds = page.items.map(plant => plant.id);
-      if (new Set(pageIds).size !== pageIds.length || offset + pageIds.length > page.total || (!pageIds.length && offset < page.total)
-        || (more && (page.total !== this.state.total || pageIds.some(id => this.ids.includes(id))))) {
-        throw new ApiError(409, 'collection_page_changed');
-      }
-      page.items.forEach(plant => this.upsert(plant));
-      this.ids = [...(more ? this.ids : []), ...pageIds];
+      const ids = new Set(more ? this.ids.slice(0, offset) : []);
+      const retained = more ? this.ids.slice(offset) : [];
+      const items: Plant[] = [];
+      let nextOffset = offset, total = more ? this.state.total : undefined;
+      let page: Page, navigation: Navigation | undefined;
+      do {
+        page = await this.api.list(query, nextOffset, signal);
+        this.current(epoch); if (queryEpoch !== selection.version || this.active !== view) return;
+        if ((total !== undefined && total !== page.total) || nextOffset + page.items.length > page.total || (!page.items.length && nextOffset < page.total)) throw new ApiError(409, 'collection_page_changed');
+        for (const plant of page.items) {
+          if (ids.has(plant.id)) throw new ApiError(409, 'collection_page_changed');
+          ids.add(plant.id); items.push(plant);
+        }
+        total = page.total; nextOffset += page.items.length;
+        navigation = page.navigation ?? navigation;
+      } while (repairing && nextOffset < Math.min(depth, total));
+      const remaining = retained.filter(id => !ids.has(id));
+      if (nextOffset >= total && remaining.length) throw new ApiError(409, 'collection_page_changed');
+      items.forEach(plant => this.upsert(plant));
+      this.ids = [...ids, ...remaining];
       selection.loaded = true; selection.dirty = false;
-      this.emit({ items: this.ids.map(id => this.entities.get(id)!), navigation: page.navigation ?? this.state.navigation, total: page.total, nextOffset: offset + page.items.length, quota: page.quota, loading: false, loadingMore: false });
-    } catch (error) { if (epoch === this.epoch && queryEpoch === selection.version && this.active === view) this.emit(more ? { loadingMore: false, moreError: error as ApiError } : { loading: false, loadingMore: false, error: error as ApiError }); }
+      this.emit({ navigation: navigation ?? this.state.navigation, total, nextOffset, quota: page.quota, loading: false, loadingMore: false });
+    } catch (error) { if (epoch === this.epoch && queryEpoch === selection.version && this.active === view) this.emit(more || repairing ? { loadingMore: false, moreError: error as ApiError } : { loading: false, loadingMore: false, error: error as ApiError }); }
   }
   acceptPhoto(plant: Plant): Plant {
     const current = this.upsert(plant);
@@ -203,7 +276,7 @@ export class PlantStore {
     this.invalidateFinance();
     const view = plant.isWishlisted ? 'wishlist' : 'collection';
     this.selection(view).dirty = true;
-    if (this.showingCollection && this.active === view) await this.load();
+    if (this.showingCollection && this.active === view) await this.refreshLoaded();
     if (this.showingCollection && this.active === 'sold') await this.loadSummary();
   }
   async detail(id: string): Promise<Plant> {
@@ -211,11 +284,13 @@ export class PlantStore {
     this.current(epoch);
     const previous = this.entities.get(id);
     const current = this.upsert(plant);
-    const due = (item: Plant) => Number(!item.hidden && belongs(item, 'collection') && ['overdue', 'today'].includes(item.forecast?.state ?? ''));
-    const navigation = this.state.navigation;
-    if (navigation && previous) this.emit({ navigation: { ...navigation, attention: Math.max(0, navigation.attention + due(current) - due(previous)) } });
-    else this.emit({});
+    this.emit({ navigation: this.careNavigation(previous, current) });
     return current;
+  }
+  private careNavigation(previous: Plant | undefined, current: Plant): Navigation | undefined {
+    const attention = (item: Plant) => Number(!item.hidden && belongs(item, 'collection') && due(item));
+    const navigation = this.state.navigation;
+    return navigation && previous ? { ...navigation, attention: Math.max(0, navigation.attention + attention(current) - attention(previous)) } : navigation;
   }
   async notes(id: string, offset = 0): Promise<NotePage> { const epoch = this.epoch, page = await this.api.notes(id, offset); this.current(epoch); return page; }
   private async mutate<T>(slot: string, path: string, method: 'POST' | 'PATCH' | 'DELETE', body: unknown, revision?: number): Promise<T> {
@@ -239,7 +314,7 @@ export class PlantStore {
   private async afterCreate(): Promise<void> {
     this.invalidateFinance();
     this.selections.forEach(value => { value.dirty = true; });
-    await this.load(false);
+    await this.refreshLoaded();
     if (this.showingCollection && this.active === 'sold') await this.loadSummary();
   }
   async patch(id: string, value: Fields, revision: number): Promise<void> {
@@ -254,7 +329,7 @@ export class PlantStore {
     const financeChanged = 'price' in body || 'acquiredAt' in body;
     if (financeChanged) this.invalidateFinance();
     const reorder = ['pinned','hidden'].some(key => key in body) || ('replanted' in body && this.query.needsReplant) || ('acquiredAt' in body && this.query.sort === 'date') || ('name' in body && (this.query.sort === 'name' || !!this.query.search)) || ('wateringSettings' in body && (this.query.due || this.query.sort === 'check'));
-    if (reorder) await this.load(false); else await this.detail(id).catch(error => this.emit({ error }));
+    if (reorder) await this.refreshLoaded(); else await this.detail(id).catch(error => this.emit({ error }));
     if (financeChanged && this.showingCollection && this.active === 'sold') await this.loadSummary();
   }
   async note(id: string, action: 'add' | 'edit' | 'delete', text: string, note?: Note): Promise<void> {
@@ -304,6 +379,6 @@ export class PlantStore {
     try { await this.detail(id); }
     catch (error) { this.selections.forEach(value => { value.ids = value.ids.filter(key => key !== id); }); this.emit({ error: error as ApiError }); }
     this.changed({ kind: 'membership', ids: [id] });
-    this.invalidateMembership(id); const view = this.active; await this.load(); if (this.active === view && view === 'sold') await this.loadSummary();
+    this.invalidateMembership(id); const view = this.active; await this.refreshLoaded(); if (this.active === view && view === 'sold') await this.loadSummary();
   }
 }
