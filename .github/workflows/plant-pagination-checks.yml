@@ -1,0 +1,111 @@
+name: SQL plant pagination checks
+
+on:
+  push:
+    branches: [fix/plant-list-pagination]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plant-pagination-checks-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan tracked source and history
+        run: |
+          mkdir -p "$RUNNER_TEMP/ficus-tools" "$RUNNER_TEMP/ficus-source"
+          bash scripts/install-gitleaks.sh "$RUNNER_TEMP/ficus-tools"
+          "$RUNNER_TEMP/ficus-tools/gitleaks" git --log-opts='HEAD --full-history -m' --redact --no-banner .
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/ficus-source"
+          "$RUNNER_TEMP/ficus-tools/gitleaks" dir --redact --no-banner "$RUNNER_TEMP/ficus-source"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:server
+      - run: npm run typecheck
+      - run: npm test -- --watchAll=false --runInBand
+        env:
+          CI: 'true'
+      - name: Build SQL frontend
+        run: npm run build
+        env:
+          CI: 'true'
+          GENERATE_SOURCEMAP: 'false'
+          REACT_APP_BACKEND: sql-local
+          REACT_APP_SQL_ORIGIN: https://ficus-diary.ru
+      - name: Scan frontend artifact
+        run: '"$RUNNER_TEMP/ficus-tools/gitleaks" dir --redact --no-banner build'
+
+  php-and-sql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0.46
+        env:
+          MYSQL_ROOT_PASSWORD: disposable-ci-only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s --health-timeout=5s --health-retries=12
+    env:
+      FICUS_SQL_TESTS: isolated
+      FICUS_TEST_HOST: 127.0.0.1
+      FICUS_TEST_PORT: '3306'
+      FICUS_TEST_USER: root
+      FICUS_TEST_PASSWORD: disposable-ci-only
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, curl, fileinfo, gd, mbstring, openssl, sodium, iconv, zip
+          coverage: none
+          tools: composer:v2
+      - run: composer install --working-dir=php --no-interaction --prefer-dist --no-dev
+      - run: composer validate --working-dir=php --strict
+      - run: find php/src php/bin php/tests deploy/regru deploy/regru-sql -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: php php/tests/run.php
+      - run: php php/tests/cli-preflight.php
+      - run: php php/tests/gate-helper.php
+      - run: php php/tests/photo-symlink-preflight.php
+      - run: php php/tests/smtp-transport.php
+      - run: php php/tests/sql-integration.php
+      - run: php php/tests/firebase-final.php
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+      - name: Audit locked dependencies (summary only)
+        shell: bash
+        run: |
+          set +e
+          npm audit --omit=dev --json > "$RUNNER_TEMP/npm-audit.json" 2> "$RUNNER_TEMP/npm-audit-error.log"
+          npm_status=$?
+          composer audit --working-dir=php --locked --format=summary
+          composer_status=$?
+          node -e 'const a=require(process.env.RUNNER_TEMP+"/npm-audit.json"); console.log("npm audit summary",a.metadata?.vulnerabilities ?? "unavailable")'
+          summary_status=$?
+          test "$npm_status" -eq 0 && test "$composer_status" -eq 0 && test "$summary_status" -eq 0
