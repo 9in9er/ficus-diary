@@ -16,7 +16,7 @@ try{
     elseif(in_array($job['action'],['deletion-race-upload','deletion-race-replace'],true)){
         $files=new \Ficus\LocalFiles($job['storage']);
         \Ficus\Next\PhotoBackupProtection::isolated($files);
-        $tickets=new \Ficus\Next\PhotoTickets($db,$sessions,$mutations,$security->key,$config->origin);
+        $tickets=new \Ficus\Next\PhotoTickets($db,$sessions,$mutations);
         $result=$job['action']==='deletion-race-upload'
             ?$tickets->upload($job['sid'],$job['token'],base64_decode($job['bytes'],true),$files)
             :$tickets->commit($job['sid'],'deletion_race_replace_commit',$job['id'],$job['uploadId'],1,$files);

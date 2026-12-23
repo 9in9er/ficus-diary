@@ -1,6 +1,6 @@
 import { ApiError, idempotencyKey } from './client';
 import { Plant, PlantStore } from './plants';
-import { PhotoApi, PhotoForm, PhotoLinks } from './photos';
+import { PhotoApi, PhotoForm, PhotoImages } from './photos';
 
 export type PhotoInput = { file: Blob } | { url: string | null };
 type Stage = 'draft' | 'ticket' | 'upload' | 'prepare' | 'commit' | 'refresh' | 'cancel';
@@ -24,12 +24,12 @@ interface Operation {
 }
 
 export class SqlPhotos {
-  readonly links: PhotoLinks;
+  readonly links: PhotoImages;
   private operations = new Map<string, Operation>();
   private unregister: () => void;
 
   constructor(private api: PhotoApi, private plants: PlantStore, owner: string) {
-    this.links = new PhotoLinks(api, owner);
+    this.links = new PhotoImages(api);
     this.unregister = api.client.registerCache(() => this.clear());
   }
 

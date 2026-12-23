@@ -273,7 +273,7 @@ function runSmoke(SmokeReport $r,PDO $pdo,Config $config,PDO $readOnly,string $s
     $rev=$api->plant($id)['revision'];$admin->quotas($owner['id'],['upload-hourly'=>1]);
     $ticket=$api->call('photo_ticket','POST',$path.'/photo-uploads',['size'=>strlen($bytes)],$rev);
     $api->call('upload_quota_denied','POST',$path.'/photo-uploads',['size'=>strlen($bytes)],$rev,null,429);
-    $foreign->call('foreign_upload_denied','PUT',$ticket['url'],$bytes,null,null,403);
+    $foreign->call('foreign_upload_denied','PUT',$ticket['url'],$bytes,null,null,404);
     $api->call('photo_upload','PUT',$ticket['url'],$bytes);
     $uploadPath=$path.'/photo-uploads/'.$ticket['uploadId'];
     $api->call('photo_prepare','POST',$uploadPath.'/prepare');
@@ -282,11 +282,11 @@ function runSmoke(SmokeReport $r,PDO $pdo,Config $config,PDO $readOnly,string $s
     $plant=(new \Ficus\Next\PlantRepository($pdo))->get($owner['id'],$id);
     $r->check($plant['photo_generation']==1&&LocalFiles::owns($owner['id'],$id,$plant['photo_key'])&&LocalFiles::owns($owner['id'],$id,$plant['photo_thumb_key']),'sql_photo_references');
     foreach(['original'=>'photo_key','thumbnail'=>'photo_thumb_key']as $variant=>$column){
-        $signed=$api->call('photo_link_'.$variant,'GET',$path.'/photo?variant='.$variant.'&photoGeneration=1');
-        $image=$api->call('photo_read_'.$variant,'GET',$signed['url'])['bytes'];
+        $url=$path.'/photo?variant='.$variant.'&photoGeneration=1';
+        $image=$api->call('photo_read_'.$variant,'GET',$url)['bytes'];
         $dimensions=getimagesizefromstring($image);
         $r->check($image===file_get_contents($files->path($plant[$column]))&&$dimensions[2]===IMAGETYPE_WEBP&&max($dimensions[0],$dimensions[1])===($variant==='thumbnail'?300:640),'photo_integrity_'.$variant);
-        $foreign->call('photo_foreign_read_'.$variant,'GET',$signed['url'],[],null,null,403);
+        $foreign->call('photo_foreign_read_'.$variant,'GET',$url,[],null,null,404);
     }
 
     // Only dry-run the SQL cleanup worker; direct file removal is limited to a separately generated unreferenced fixture.

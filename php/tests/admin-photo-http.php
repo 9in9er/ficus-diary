@@ -46,7 +46,7 @@ check(cliAuth(['block','--uid='.$managed],$photoEnv)['exit']===0&&$db->user($man
 check(cliAuth(['unblock','--uid='.$managed],$photoEnv)['exit']===0&&$call('GET',$abortUrl)['status']===401,
     'CLI unblock does not restore revoked session or link');
 $newSid=$authSessions->issue($managed)['token'];
-$newLink=photoHttp($photoPort,'GET','/api/v1/plants/'.$incompleteId.'/photo?variant=original&photoGeneration=1',null,$newSid)['body']['data']['url'];
+$newLink='/api/v1/plants/'.$incompleteId.'/photo?variant=original&photoGeneration=1';
 check(photoHttp($photoPort,'GET',$newLink,null,$newSid)['status']===200,'unblocked account can read preserved photo with new session');
 check(cliAuth(['revoke-sessions','--uid='.$managed],$photoEnv)['exit']===0
     &&photoHttp($photoPort,'GET',$newLink,null,$newSid)['status']===401,'CLI session revocation invalidates freshly signed link');

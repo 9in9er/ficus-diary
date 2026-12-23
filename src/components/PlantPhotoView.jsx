@@ -7,24 +7,31 @@ import '../styles/PlantPhoto.scss';
 export default function PlantPhotoView({ usePhoto, sql, plant, className, alt = plant.name, lazy = true, variant = 'thumbnail', zoomable = lazy, aspectRatio = '4 / 5' }) {
   const imageRef = useRef(null);
   const [nearViewport, setNearViewport] = useState(() => !lazy || typeof IntersectionObserver === 'undefined');
+  const [visible, setVisible] = useState(() => !lazy || typeof IntersectionObserver === 'undefined');
   const enabled = !lazy || nearViewport;
+  const legacyLoaded = !sql && enabled;
   const hasPhoto = !!(plant.photoKey || (sql ? isHttpsPhotoUrl(plant.photo) : plant.photo));
   const photoIdentity = (variant === 'thumbnail' && plant.photoThumbKey) || plant.photoKey || plant.photo;
   const originalIdentity = sql ? JSON.stringify([plant.id, plant.photoGeneration, plant.photoKey, plant.photo]) : plant.photoKey || plant.photo;
   const [expandedPhoto, setExpandedPhoto] = useState(null);
   const titleId = useId();
   useEffect(() => {
-    if (enabled || !hasPhoto || !imageRef.current) return undefined;
+    if (legacyLoaded || !lazy || !hasPhoto || !imageRef.current || typeof IntersectionObserver === 'undefined') return undefined;
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        setNearViewport(true);
-        observer.disconnect();
-      }
+      const near = entries.some((entry) => entry.isIntersecting);
+      if (sql) setNearViewport(near);
+      else if (near) { setNearViewport(true); observer.disconnect(); }
     }, { rootMargin: '300px' });
     observer.observe(imageRef.current.closest('[role="listitem"]') || imageRef.current);
     return () => observer.disconnect();
-  }, [enabled, hasPhoto, photoIdentity]);
-  const { src, failed, retry, onError, revision } = usePhoto(plant, enabled, variant);
+  }, [sql, lazy, legacyLoaded, hasPhoto, photoIdentity]);
+  useEffect(() => {
+    if (!sql || !lazy || !hasPhoto || !imageRef.current || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(entries => setVisible(entries.some(entry => entry.isIntersecting)));
+    observer.observe(imageRef.current.closest('[role="listitem"]') || imageRef.current);
+    return () => observer.disconnect();
+  }, [sql, lazy, hasPhoto, photoIdentity]);
+  const { src, failed, retry, onError, revision } = usePhoto(plant, enabled, variant, variant === 'original' ? 1 : visible ? 0 : 2);
   const isExternal = !plant.photoKey && isHttpPhotoUrl(plant.photo);
   const placeholder = sql && hasPhoto && lazy && (!src || failed);
   const image = (hasPhoto || placeholder) && (sql || !failed || plant.photoKey) && <img ref={imageRef}

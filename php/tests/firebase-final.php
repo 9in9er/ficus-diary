@@ -84,7 +84,7 @@ try{
     foreach([['POST','/api/v1/plants'],['PATCH','/api/v1/settings'],['PUT','/api/v1/photo-files'],['POST','/api/v1/account/deletion'],['POST','/api/v1/account/export']] as [$method,$path])
         checkFinal($api->handle($method,$path,[],[])['status']===503,'closed mode blocks '.$method.' '.$path);
     checkFinal($api->handle('GET','/api/v1/plants',[],[])['status']===401,'read still requires auth');
-    checkFinal($api->handle('POST','/api/v1/photo-links',[],[])['status']===401,'photo link read still requires auth');
+    checkFinal($api->handle('GET','/api/v1/plants/fixture/photo',[],[])['status']===401,'photo link read still requires auth');
     $session=$api->handle('GET','/api/v1/auth/session',[],[]);
     checkFinal($session['status']===200&&str_contains($session['headers']['Set-Cookie']??'','Secure'),'closed mode permits session bootstrap');
     checkFinal($api->handle('POST','/api/v1/auth/activation/start',[],[])['status']!==503,'closed mode permits activation route');

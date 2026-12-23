@@ -8,12 +8,12 @@ $ls=$authSessions->issue($lu)['token'];$lk=fn()=>bin2hex(random_bytes(16));
 $lr=sys_get_temp_dir().DIRECTORY_SEPARATOR.'ficus-photo-cleanup-'.bin2hex(random_bytes(8));mkdir($lr,0700);$lf=new LocalFiles($lr);
 $lp=new PhotoCleanupPolicy();$lb=PhotoBackupProtection::isolated($lf);$lcursors=new PhotoLifecycleCursor($security->key);
 $lifecycle=new PhotoLifecycle($db,$lf,$lp,$lb,$lcursors);$lw=new PhotoCleanup($db,$lf,$lp,$lb);
-$lm=new DomainMutations($db,$authSessions);$ldomain=new PlantDomainService($db,$repo,$lm,$config,new DomainConfig());$lt=new PhotoTickets($db,$authSessions,$lm,str_repeat('x',32),'https://localhost');$ld=new PhotoDrafts($db,$authSessions,$lm,$ldomain,$lt);
+$lm=new DomainMutations($db,$authSessions);$ldomain=new PlantDomainService($db,$repo,$lm,$config,new DomainConfig());$lt=new PhotoTickets($db,$authSessions,$lm);$ld=new PhotoDrafts($db,$authSessions,$lm,$ldomain,$lt);
 $image=imagecreatetruecolor(16,16);ob_start();imagewebp($image,null,80);$lbytes=ob_get_clean();imagedestroy($image);
 $lrow=fn(string $id)=>$db->execute('SELECT * FROM photo_uploads WHERE id=?',[$id])->fetch();
 $lparent=fn(string $id)=>$repo->photoParent($lu,$id);
 $lissue=function(string $plant,string $state='issued',bool $draft=false)use($lt,$ld,$ls,$lk,$lbytes,$lparent,$lf):array{
-    $r=(int)$lparent($plant)['revision'];$request=$lk();$ticket=$draft?$ld->ticket($ls,$request,$plant,['size'=>strlen($lbytes)],$r)['data']:$lt->issue($ls,$request,$plant,['size'=>strlen($lbytes)],$r)['data'];$ticket['token']=substr($ticket['url'],strpos($ticket['url'],'token=')+6);$ticket['request']=$request;$ticket['revision']=$r;
+    $r=(int)$lparent($plant)['revision'];$request=$lk();$ticket=$draft?$ld->ticket($ls,$request,$plant,['size'=>strlen($lbytes)],$r)['data']:$lt->issue($ls,$request,$plant,['size'=>strlen($lbytes)],$r)['data'];$ticket['token']=$ticket['uploadId'];$ticket['request']=$request;$ticket['revision']=$r;
     if($state!=='issued')$lt->upload($ls,$ticket['token'],$lbytes,$lf);
     if(in_array($state,['prepared','committed'],true))$lt->prepare($ls,$plant,$ticket['uploadId'],$lf);
     if($state==='committed')$lt->commit($ls,$lk(),$plant,$ticket['uploadId'],$r,$lf);

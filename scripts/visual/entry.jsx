@@ -41,7 +41,7 @@ function dto(p) {
 const settings = { timezone, revision:1, preferences };
 const apiClient = { registerCache: () => () => {}, async request(url, options) {
   const { pathname, searchParams } = new URL(url,location.href);
-  if (pathname.endsWith('/photo-links')) return {owner:'demo',items:options.body.items.map(item=>({...item,state:'local',expiresIn:600,url:'/api/v1/photo-files?token=fixture'}))};
+  if (pathname.endsWith('/photo')) return (await fetch('/leaf.svg')).blob();
   if (pathname.endsWith('/settings')) return settings;
   if (pathname.endsWith('/care')) {
     const {overdue,today} = care.groups;

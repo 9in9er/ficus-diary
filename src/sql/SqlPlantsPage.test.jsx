@@ -6,6 +6,7 @@ import { AuthContext } from '../contexts/AuthContext';
 import { SqlApiClient } from '../api/client';
 import { resizePlantPhoto } from '../utils/resizePlantPhoto';
 jest.mock('../utils/resizePlantPhoto', () => ({ resizePlantPhoto: jest.fn() }));
+beforeEach(() => { URL.createObjectURL = jest.fn(() => 'blob:synthetic-photo'); URL.revokeObjectURL = jest.fn(); });
 const previousMode = process.env.REACT_APP_BACKEND;
 process.env.REACT_APP_BACKEND = 'sql-local';
 const SqlPlantsPage = require('./SqlPlantsPage').default;
@@ -29,25 +30,25 @@ function setup(items = [makePlant()], wishlist = false, shared = false, initialP
   const data = { items, settings: { timezone: 'UTC', preferences: {}, revision: 1 }, failure: null, bodies: [], draft: null };
   const transport = jest.fn(async (url, options) => {
     const path = new URL(url).pathname, body = typeof options.body === 'string' ? JSON.parse(options.body) : options.body;
-    if (options.method !== 'GET' && path !== '/api/v1/photo-links') data.bodies.push({ path, ...options, body });
+    if (options.method !== 'GET') data.bodies.push({ path, ...options, body });
     if (data.failure) { const result = data.failure(path, options); if (result) return result; }
     let result;
-    if (path === '/api/v1/photo-links') result = { owner: 'local', items: body.items.map(item => ({ ...item, state: 'local', url: '/api/v1/photo-files?token=synthetic-' + item.variant, expiresIn: 600 })) };
+    if (path.endsWith('/photo') && options.method === 'GET') return { ok: true, status: 200, blob: async () => new Blob(['synthetic'], { type: 'image/webp' }) };
     else if (path === '/api/v1/photo-drafts') {
       data.draft = makePlant({ ...body, id: 'hidden-draft', photoGeneration: 0, photoKey: null, photoThumbKey: null });
       result = { plant: data.draft, state: 'draft', expiresAt: null };
     } else if (path.endsWith('/photo-uploads')) {
-      result = { uploadId: 'synthetic-upload', url: '/api/v1/photo-files?token=synthetic-upload', expiresIn: 300 };
-    } else if (path === '/api/v1/photo-files') {
-      result = { uploadId: 'synthetic-upload', state: 'uploaded' };
+      result = { uploadId: '00000000-0000-4000-8000-000000000001', url: '/api/v1/photo-uploads/00000000-0000-4000-8000-000000000001/content', expiresIn: 300 };
+    } else if (path === '/api/v1/photo-uploads/00000000-0000-4000-8000-000000000001/content') {
+      result = { uploadId: '00000000-0000-4000-8000-000000000001', state: 'uploaded' };
     } else if (path.endsWith('/prepare')) {
-      result = { uploadId: 'synthetic-upload', state: 'prepared' };
+      result = { uploadId: '00000000-0000-4000-8000-000000000001', state: 'prepared' };
     } else if (path.endsWith('/commit')) {
       const id = path.split('/')[4];
       const row = id === data.draft?.id ? data.draft : data.items.find(value => value.id === id);
       Object.assign(row, { photo: null, photoKey: 'synthetic-full', photoThumbKey: 'synthetic-thumb', photoGeneration: row.photoGeneration + 1, revision: row.revision + 1 });
       if (row === data.draft) data.items.push(row);
-      result = { plant: row, receipt: { uploadId: 'synthetic-upload', revision: row.revision, photoGeneration: row.photoGeneration } };
+      result = { plant: row, receipt: { uploadId: '00000000-0000-4000-8000-000000000001', revision: row.revision, photoGeneration: row.photoGeneration } };
     } else if (path === '/api/v1/plants/external-photo') {
       const row = makePlant({ ...body.plant, id: 'external-created', photo: body.photo, photoGeneration: 1, photoKey: null, photoThumbKey: null });
       data.items.push(row);
@@ -96,15 +97,19 @@ function setup(items = [makePlant()], wishlist = false, shared = false, initialP
 const edit = async () => { await screen.findByRole('listitem', { name: 'Фикус' }); fireEvent.click(screen.getByAltText('menu').closest('button')); fireEvent.click(screen.getByAltText('iconEmojiPencil').closest('button')); return screen.getByRole('form', { name: 'Данные растения' }); };
 test('collection care writes by revision and refreshes one card with the server forecast', async () => {
   const s = setup([makePlant({ forecast: careForecast, wateringAt: careForecast.lastWatering, nextCheck: '2026-12-14' })]);
+  await screen.findByRole('img', { name: 'Фикус' });
+  const reads = () => s.transport.mock.calls.filter(([url, options]) => options.method === 'GET' && new URL(url).pathname.endsWith('/photo'));
+  expect(reads()).toHaveLength(1);
   fireEvent.click(await screen.findByRole('button', { name: 'Полить' }));
   await waitFor(() => expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0'));
   expect(s.data.bodies[0]).toMatchObject({ path: '/api/v1/plants/p1/care', body: { kind: 'water' }, headers: { 'If-Match': '1' } });
   expect(s.transport.mock.calls.filter(([url]) => new URL(url).pathname === '/api/v1/plants')).toHaveLength(1);
+  expect(reads()).toHaveLength(1);
 });
 test('direct care route uses server counters and writes atomic check against its original cycle', async () => {
   const s = setup([makePlant({ wateringAt: careForecast.lastWatering }), makePlant({ id: 'hidden', hidden: true })], false, true, '/care');
   const row = await screen.findByRole('listitem', { name: 'Фикус' });
-  expect(s.transport.mock.calls.filter(([url]) => !url.endsWith('/photo-links')).map(([url]) => new URL(url).pathname)).toEqual(['/api/v1/care']);
+  expect(s.transport.mock.calls.filter(([url]) => !new URL(url).pathname.endsWith('/photo')).map(([url]) => new URL(url).pathname)).toEqual(['/api/v1/care']);
   fireEvent.click(within(row).getByRole('button', { name: 'Проверить грунт' }));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Полить' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -121,12 +126,12 @@ test('shared card keeps layout and loads the original only when opened', async (
   const thumb = await within(card).findByRole('img', { name: 'Фикус' });
   expect(thumb).toHaveClass('plantPhoto');
   expect(thumb).toHaveAttribute('loading', 'lazy');
-  expect(thumb).toHaveAttribute('src', '/api/v1/photo-files?token=synthetic-thumbnail');
-  const variants = () => s.transport.mock.calls.filter(([url]) => url.endsWith('/photo-links')).flatMap(([, options]) => JSON.parse(options.body).items.map(item => item.variant));
+  expect(thumb).toHaveAttribute('src', 'blob:synthetic-photo');
+  const variants = () => s.transport.mock.calls.filter(([url]) => new URL(url).pathname.endsWith('/photo')).map(([url]) => new URL(url).searchParams.get('variant'));
   expect(variants()).toEqual(['thumbnail']);
   fireEvent.click(within(card).getByRole('button', { name: 'Увеличить фото: Фикус' }));
   const dialog = screen.getByRole('dialog', { name: 'Фикус' });
-  expect(await within(dialog).findByRole('img', { name: 'Фикус' })).toHaveAttribute('src', '/api/v1/photo-files?token=synthetic-original');
+  expect(await within(dialog).findByRole('img', { name: 'Фикус' })).toHaveAttribute('src', 'blob:synthetic-photo');
   expect(variants()).toEqual(['thumbnail', 'original']);
   expect(s.transport.mock.calls.every(([url]) => url.startsWith('https://localhost:3443/api/v1/'))).toBe(true);
 });
@@ -207,10 +212,10 @@ test('local form saves through the hidden draft, preserves input on failure and 
     fireEvent.submit(form);
     await screen.findByRole('listitem', { name: 'Синтетическое фото' });
     expect(s.data.bodies.map(row => row.path)).toEqual([
-      '/api/v1/photo-drafts', '/api/v1/photo-drafts/hidden-draft/photo-uploads', '/api/v1/photo-files',
-      '/api/v1/plants/hidden-draft/photo-uploads/synthetic-upload/prepare',
-      '/api/v1/plants/hidden-draft/photo-uploads/synthetic-upload/prepare',
-      '/api/v1/plants/hidden-draft/photo-uploads/synthetic-upload/commit',
+      '/api/v1/photo-drafts', '/api/v1/photo-drafts/hidden-draft/photo-uploads', '/api/v1/photo-uploads/00000000-0000-4000-8000-000000000001/content',
+      '/api/v1/plants/hidden-draft/photo-uploads/00000000-0000-4000-8000-000000000001/prepare',
+      '/api/v1/plants/hidden-draft/photo-uploads/00000000-0000-4000-8000-000000000001/prepare',
+      '/api/v1/plants/hidden-draft/photo-uploads/00000000-0000-4000-8000-000000000001/commit',
     ]);
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:synthetic-preview');
   } finally { URL.createObjectURL = savedCreate; URL.revokeObjectURL = savedRevoke; }
@@ -219,15 +224,15 @@ test('local form saves through the hidden draft, preserves input on failure and 
 test('photo observer defers requests and image failures allow explicit recovery after repeated temporary failures', async () => {
   const savedObserver = global.IntersectionObserver;
   const observe = jest.fn(), disconnect = jest.fn();
-  let reveal;
-  global.IntersectionObserver = jest.fn(callback => { reveal = callback; return { observe, disconnect }; });
+  const observers = [];
+  global.IntersectionObserver = jest.fn(callback => { observers.push(callback); return { observe, disconnect }; });
   try {
     const s = setup();
     const card = await screen.findByRole('listitem', { name: 'Фикус' });
     expect(observe).toHaveBeenCalledWith(card);
-    const calls = () => s.transport.mock.calls.filter(([url]) => url.endsWith('/photo-links'));
+    const calls = () => s.transport.mock.calls.filter(([url]) => new URL(url).pathname.endsWith('/photo'));
     expect(calls()).toHaveLength(0);
-    act(() => reveal([{ isIntersecting: true }]));
+    act(() => observers.forEach(reveal => reveal([{ isIntersecting: true }])));
     fireEvent.error(await within(card).findByRole('img', { name: 'Фикус' }));
     fireEvent.click(within(card).getByRole('button', { name: 'Повторить' }));
     fireEvent.error(await within(card).findByRole('img', { name: 'Фикус' }));

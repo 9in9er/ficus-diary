@@ -10,6 +10,7 @@ export interface ApiOptions {
   timeoutMs?: number; idempotencyKey?: string; revision?: number;
   contentType?: 'image/jpeg' | 'image/png' | 'image/webp' | 'application/octet-stream';
   allowExpiredLogout?: boolean; handleUnauthorized?: boolean;
+  revalidatePhoto?: boolean;
 }
 export class ApiError extends Error {
   constructor(public readonly status: number, public readonly code: string, public readonly retryAfter: number | null = null) {
@@ -61,6 +62,7 @@ export class SqlApiClient {
     const url = new URL(path, this.origin);
     if (!path.startsWith('/api/v1/') || path.startsWith('//') || /\\|\.\.|%2e|%2f|%5c/i.test(path.split('?')[0]) || url.hash || url.origin !== this.origin || !url.pathname.startsWith('/api/v1/')) throw new ApiError(0, 'invalid_api_path');
     const method = options.method || 'GET';
+    if (options.revalidatePhoto && (method !== 'GET' || options.response !== 'blob' || !/^\/api\/v1\/plants\/[A-Za-z0-9_-]+\/photo$/.test(url.pathname))) throw new ApiError(0, 'invalid_photo_read');
     const timeout = options.timeoutMs ?? 30000;
     if (!Number.isFinite(timeout) || timeout < 1 || timeout > 120000) throw new ApiError(0, 'invalid_timeout');
     const headers: Record<string, string> = { Accept: options.accept ?? (options.response === 'blob' ? 'image/webp' : 'application/json') };
@@ -91,12 +93,12 @@ export class SqlApiClient {
       current();
       const response = await this.transport(url.href, {
         method, headers, body: method === 'GET' ? undefined : options.binary || JSON.stringify(options.body ?? {}),
-        credentials: 'same-origin', mode: 'same-origin', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer', signal: controller.signal,
+        credentials: 'same-origin', mode: 'same-origin', redirect: 'error', cache: options.revalidatePhoto ? 'no-cache' : 'no-store', referrerPolicy: 'no-referrer', signal: controller.signal,
       });
       current();
-      if (response.ok && options.response === 'blob') { const blob = await response.blob(); current(); return blob as unknown as T; }
+      if (response.ok && options.response === 'blob') { const blob = await response.blob(); current(); if (options.revalidatePhoto && blob.type !== 'image/webp') throw new ApiError(0, 'invalid_response'); return blob as unknown as T; }
       let body;
-      try { body = await response.json(); } catch { current(); throw new ApiError(response.status, 'invalid_response'); }
+      try { body = await response.json(); } catch { current(); if (response.ok) throw new ApiError(response.status, 'invalid_response'); }
       current();
       if (!response.ok) {
         const code = typeof body?.error?.code === 'string' ? body.error.code : 'request_failed';

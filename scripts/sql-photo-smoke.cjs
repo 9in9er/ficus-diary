@@ -20,21 +20,19 @@ module.exports = async function photoSmoke({ loadTs, wire, fixture, check, php }
   `)], { type: 'image/webp' });
   const first = makeFile(120), second = makeFile(230);
   let losePath = '', replayKeys = [];
-  let batches = [], gets = 0;
+  let variants = [], gets = 0;
   let holdPut;
   let started;
   const transport = async (url, options) => {
     const pathname = new URL(url).pathname;
-    if (holdPut && pathname.endsWith('/photo-files') && options.method === 'PUT') {
+    if (holdPut && pathname.endsWith('/content') && options.method === 'PUT') {
       started();
       await holdPut;
     }
     const response = await wire(url, options);
-    if (pathname.endsWith('/photo-links')) {
-      const items = JSON.parse(options.body).items;
-      batches.push({ count: items.length, variant: items[0].variant, bytes: response.byteLength });
+    if (pathname.endsWith('/photo') && options.method === 'GET') {
+      gets++; variants.push(new URL(url).searchParams.get('variant'));
     }
-    if (pathname.endsWith('/photo-files') && options.method === 'GET') gets++;
     if (pathname.endsWith('/commit')) replayKeys.push(options.headers['Idempotency-Key']);
     if (losePath && pathname.endsWith(losePath)) {
       losePath = '';
@@ -55,7 +53,7 @@ module.exports = async function photoSmoke({ loadTs, wire, fixture, check, php }
   const photos = new SqlPhotos(api, plants, owner);
   const signal = () => new AbortController().signal;
   const link = (plant, variant = 'thumbnail') => photos.links.read({ plantId: plant.id, photoGeneration: plant.photoGeneration, variant }, signal());
-  const get = async (plant, variant = 'thumbnail') => api.file((await link(plant, variant)).url);
+  const get = (plant, variant = 'thumbnail') => api.file({ plantId: plant.id, photoGeneration: plant.photoGeneration, variant }, signal());
   const dimensions = async blob => {
     assert.equal(blob.type, 'image/webp');
     const result = spawnSync(php, ['-r', '$p=getimagesizefromstring(stream_get_contents(STDIN)); echo json_encode([$p[0],$p[1],$p["mime"]]);'], {
@@ -73,7 +71,7 @@ module.exports = async function photoSmoke({ loadTs, wire, fixture, check, php }
       'local draft publishes both refs and reaches the active collection');
     assert.deepEqual(await dimensions(await get(plant)), [300, 150, 'image/webp']);
     assert.deepEqual(await dimensions(await get(plant, 'original')), [800, 400, 'image/webp']);
-    check(batches.map(batch => batch.variant).join(',') === 'thumbnail,original', 'real WebP variants have distinct sizes and separate on-demand links');
+    check(variants.join(',') === 'thumbnail,original', 'real WebP variants have distinct sizes and separate on-demand reads');
 
     await plants.select('wishlist');
     const wish = await photos.save('photo-wish', { file: first }, { fields: { name: 'Synthetic photo wish', isWishlisted: true, description: 'Synthetic note', links: ['https://example.invalid/item'], price: '1.25' } });
@@ -116,30 +114,19 @@ module.exports = async function photoSmoke({ loadTs, wire, fixture, check, php }
     await plants.setQuery({ search: 'Photo measurement' });
     const measurement = state.items.filter(value => value.photoKey);
     check(measurement.length === 50, '50-card synthetic photo measurement has valid local refs');
-    photos.links.clear(); batches = []; gets = 0;
-    for (const section of [measurement.slice(0, 30), measurement.slice(30)]) {
-      const thumbnails = await Promise.all(section.map(value => link(value)));
-      // Simulated file GETs are separate from the signed link batch and bounded.
-      for (let offset = 0; offset < thumbnails.length; offset += 10) {
-        await Promise.all(thumbnails.slice(offset, offset + 10).map(value => api.file(value.url)));
-      }
-    }
-    check(batches.map(batch => batch.count).join(',') === '30,20' && batches.every(batch => batch.variant === 'thumbnail') && gets === 50, 'cold measurement uses two thumbnail POSTs, 50 file GETs and zero original reads');
-    console.log('MEASURE cold batch response bytes: ' + batches.map(batch => batch.bytes).join(' + '));
-    batches = []; gets = 0;
+    photos.links.clear(); variants = []; gets = 0;
     await Promise.all(measurement.map(value => link(value)));
-    check(batches.length === 0 && gets === 0, 'warm measurement reuses all 50 links before file retrieval');
-    await plants.select('wishlist'); await plants.select('collection');
+    check(gets === 50 && variants.every(variant => variant === 'thumbnail'), 'cold measurement uses 50 direct thumbnail GETs and zero original reads');
+    variants = []; gets = 0;
     await Promise.all(measurement.map(value => link(value)));
-    check(batches.length === 0, 'switching sections does not evict thumbnail links');
+    check(gets === 0, 'active consumers share already displayed thumbnails');
     await plants.care(plant.id, { kind: 'water' }, plant.revision);
     plant = plants.entity(plant.id);
     await Promise.all(measurement.map(value => link(value)));
-    check(batches.length === 0 && gets === 0, 'watering changes revision without evicting valid photo links');
+    check(gets === 0, 'watering changes revision without evicting valid photo images');
     const latest = await photos.save('one-change', { file: second }, { parent: plant });
     await Promise.all(measurement.map(value => link(value.id === latest.id ? latest : value)));
-    check(batches.length === 1 && batches[0].count === 1, 'one replacement refreshes only one thumbnail link');
-
+    check(gets === 1, 'one replacement refreshes only one thumbnail');
     let release;
     holdPut = new Promise(resolve => { release = resolve; });
     const reached = new Promise(resolve => { started = resolve; });
@@ -151,6 +138,6 @@ module.exports = async function photoSmoke({ loadTs, wire, fixture, check, php }
     await rejected;
     check(auth.status === 'anonymous' && photos.slots().length === 0 && plants.entity(latest.id) === undefined, 'real logout clears photo operations and rejects the late upload');
     await assert.rejects(link(latest));
-    check(true, 'cleared cache cannot return an old account signed link');
+    check(true, 'cleared cache cannot return an old account image');
   } finally { photos.dispose(); plants.dispose(); session.dispose(); }
 };

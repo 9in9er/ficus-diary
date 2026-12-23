@@ -221,25 +221,21 @@ try {
     $api=(require dirname(__DIR__).'/next-bootstrap.php')($config);
     $cookie=[\Ficus\Next\SessionRepository::COOKIE=>$session['token']];
     $headers=['origin'=>$config->origin,'x-csrf-token'=>$session['csrf'],'content-type'=>'application/json'];
-    $links=$api->handle('POST','/api/v1/photo-links',$headers,$cookie,[],Validation::json(['items'=>[
-        ['plantId'=>'ficus','photoGeneration'=>1,'variant'=>'thumbnail']]]));
-    $url=$links['body']['data']['items'][0]['url'];parse_str(parse_url($url,PHP_URL_QUERY),$query);
+    $query=['variant'=>'thumbnail','photoGeneration'=>'1'];
     for($i=0;$i<3;$i++){
-        $image=$api->handle('GET','/api/v1/photo-files',[],$cookie,$query);
+        $image=$api->handle('GET','/api/v1/plants/ficus/photo',[],$cookie,$query);
         confirmMigration($image['status']===200&&stream_get_contents($image['stream'])===$bytes,'synthetic thumbnail stream succeeds in independent budget');fclose($image['stream']);
     }
-    $limited=$api->handle('GET','/api/v1/photo-files',[],$cookie,$query);$page=$api->handle('GET','/api/v1/plants',[],$cookie);
+    $limited=$api->handle('GET','/api/v1/plants/ficus/photo',[],$cookie,$query);$page=$api->handle('GET','/api/v1/plants',[],$cookie);
     confirmMigration($limited['status']===429&&isset($limited['headers']['Retry-After'])&&$page['status']===200,'exhausted photo budget preserves collection reads');
     confirmMigration($api->handle('GET','/api/v1/plants',[],$cookie)['status']===200&&$api->handle('GET','/api/v1/plants',[],$cookie)['status']===429,'collection rate limit is still enforced');
-    confirmMigration($api->handle('GET','/api/v1/photo-files',[],[],$query)['status']===401,'photo capabilities still require authentication');
+    confirmMigration($api->handle('GET','/api/v1/plants/ficus/photo',[],[],$query)['status']===401,'photo capabilities still require authentication');
     // Keep originals capped at the existing read budget even with more thumbnail capacity.
     putenv('FICUS_PHOTO_FILES_PER_MINUTE=10');$api=(require dirname(__DIR__).'/next-bootstrap.php')($config);
-    $originalLink=$api->handle('POST','/api/v1/photo-links',$headers,$cookie,[],Validation::json(['items'=>[
-        ['plantId'=>'ficus','photoGeneration'=>1,'variant'=>'original']]]));
-    parse_str(parse_url($originalLink['body']['data']['items'][0]['url'],PHP_URL_QUERY),$originalQuery);
-    for($i=0;$i<2;$i++){$originalRead=$api->handle('GET','/api/v1/photo-files',[],$cookie,$originalQuery);confirmMigration($originalRead['status']===200,'synthetic original within original-specific budget');fclose($originalRead['stream']);}
-    confirmMigration($api->handle('GET','/api/v1/photo-files',[],$cookie,$originalQuery)['status']===429,'full-size photo rate cap remains bounded');
-    $thumbnail=$api->handle('GET','/api/v1/photo-files',[],$cookie,$query);confirmMigration($thumbnail['status']===200,'original cap does not block a thumbnail');fclose($thumbnail['stream']);
+    $originalQuery=['variant'=>'original','photoGeneration'=>'1'];
+    for($i=0;$i<2;$i++){$originalRead=$api->handle('GET','/api/v1/plants/ficus/photo',[],$cookie,$originalQuery);confirmMigration($originalRead['status']===200,'synthetic original within original-specific budget');fclose($originalRead['stream']);}
+    confirmMigration($api->handle('GET','/api/v1/plants/ficus/photo',[],$cookie,$originalQuery)['status']===429,'full-size photo rate cap remains bounded');
+    $thumbnail=$api->handle('GET','/api/v1/plants/ficus/photo',[],$cookie,$query);confirmMigration($thumbnail['status']===200,'original cap does not block a thumbnail');fclose($thumbnail['stream']);
     putenv('FICUS_DOMAIN_READ_PER_MINUTE');putenv('FICUS_PHOTO_FILES_PER_MINUTE');putenv('FICUS_AUTH_KEY_BASE64');putenv('FICUS_PHOTO_STORAGE_ROOT');
 
     $broken=fixtureSnapshot(['accounts'=>[$account,fixtureAccount('duplicate','ALPHA@example.invalid')]]);

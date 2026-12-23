@@ -13,14 +13,14 @@ $cr=sys_get_temp_dir().DIRECTORY_SEPARATOR.'ficus-photo-cleanup-'.bin2hex(random
 $cf=new LocalFiles($cr);$cp=new PhotoCleanupPolicy();$cb=PhotoBackupProtection::isolated($cf);
 $cleanup=new PhotoCleanup($db,$cf,$cp,$cb);
 $cm=new \Ficus\Next\DomainMutations($db,$authSessions);
-$ct=new PhotoTickets($db,$authSessions,$cm,str_repeat('x',32),'https://localhost');
+$ct=new PhotoTickets($db,$authSessions,$cm);
 $cdomain=new \Ficus\Next\PlantDomainService($db,$repo,$cm,$config,new \Ficus\Next\DomainConfig());
 $crefs=new \Ficus\Next\PhotoReferences($db,$cm,$cdomain,$repo);
 $cimg=imagecreatetruecolor(20,10);ob_start();imagewebp($cimg,null,80);$cbytes=ob_get_clean();imagedestroy($cimg);
 $cget=fn(string $p)=>$repo->photoParent($cu,$p);
 $cphoto=function(string $p)use($ct,$cs,$ck,$cget,$cbytes,$cf):array{
     $r=(int)$cget($p)['revision'];$t=$ct->issue($cs,$ck(),$p,['size'=>strlen($cbytes)],$r)['data'];
-    $ct->upload($cs,substr($t['url'],strpos($t['url'],'token=')+6),$cbytes,$cf);
+    $ct->upload($cs,$t['uploadId'],$cbytes,$cf);
     $ct->prepare($cs,$p,$t['uploadId'],$cf);$request=$ck();
     $receipt=$ct->commit($cs,$request,$p,$t['uploadId'],$r,$cf)['data'];
     return ['id'=>$t['uploadId'],'request'=>$request,'revision'=>$r,'receipt'=>$receipt];
@@ -68,7 +68,7 @@ try {
     }
     $repo->create($cu,'cleanup_active','Synthetic active operation');
     $active=$ct->issue($cs,$ck(),'cleanup_active',['size'=>strlen($cbytes)],1)['data'];
-    $ct->upload($cs,substr($active['url'],strpos($active['url'],'token=')+6),$cbytes,$cf);
+    $ct->upload($cs,$active['uploadId'],$cbytes,$cf);
     $at=$db->execute('SELECT * FROM photo_uploads WHERE id=?',[$active['uploadId']])->fetch();
     $aid=$cjob('cleanup_active',$at['upload_key'],'uncommitted');$cage();
     check($cleanup->run($cu,true)['protected_operations']>=1&&is_file($cf->path($at['upload_key'])),'cleanup protects active upload ticket');

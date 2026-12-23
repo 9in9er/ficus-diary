@@ -23,7 +23,7 @@ final class ResponseEmitter
                     }
                     $chunk=fread($stream,65536);if($chunk===false)break;echo $chunk;flush();
                 }
-            }else echo json_encode($response['body'],JSON_THROW_ON_ERROR);
+            }elseif($response['status']!==304) echo json_encode($response['body'],JSON_THROW_ON_ERROR);
         }finally{
             if(is_resource($stream))fclose($stream);
             try{if(isset($response['release']))($response['release'])();}catch(\Throwable){}

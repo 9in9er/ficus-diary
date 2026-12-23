@@ -32,7 +32,7 @@ try{
     check($draft['status']===201&&$call('GET','/api/v1/plants/'.$pid)['status']===404,'HTTP draft remains unpublished in ordinary details');
     $startUpload=function(string $id,int $revision,bool $draft=false)use($call,$photoKey,$source,&$metrics,&$secrets):array{
         $reply=$call('POST',($draft?'/api/v1/photo-drafts/':'/api/v1/plants/').$id.'/photo-uploads',['size'=>strlen($source)],['Idempotency-Key: '.$photoKey(),'If-Match: '.$revision]);
-        if($reply['status']!==200)throw new RuntimeException('HTTP ticket failed');$t=$reply['body']['data'];$secrets[]=substr($t['url'],strpos($t['url'],'token=')+6);$metrics['ticket']=$reply;
+        if($reply['status']!==200)throw new RuntimeException('HTTP ticket failed');$t=$reply['body']['data'];$metrics['ticket']=$reply;
         $put=$call('PUT',$t['url'],$source,[],true);$metrics['put']=$put;check($put['status']===200,'HTTP binary WebP upload accepted');
         $prepare=$call('POST','/api/v1/plants/'.$id.'/photo-uploads/'.$t['uploadId'].'/prepare',[]);$metrics['prepare']=$prepare;check($prepare['status']===200,'HTTP original thumbnail prepare accepted');return $t;
     };
@@ -42,10 +42,10 @@ try{
     check($call('POST',$publishPath,[],['Idempotency-Key: '.$publishKey,'If-Match: 1'])['body']['data']==$publish['body']['data'],'HTTP lost publish response replay returns same result');
     $p=$repo->get('http_photo_owner',$pid);$readUrls=[];
     foreach(['thumbnail'=>'photo_thumb_key','original'=>'photo_key'] as $variant=>$column){
-        $signed=$call('GET','/api/v1/plants/'.$pid.'/photo?variant='.$variant.'&photoGeneration=1');$readUrl=$signed['body']['data']['url'];$readUrls[$variant]=$readUrl;$secrets[]=substr($readUrl,strpos($readUrl,'token=')+6);
+        $readUrl='/api/v1/plants/'.$pid.'/photo?variant='.$variant.'&photoGeneration=1';$readUrls[$variant]=$readUrl;
         $image=photoHttp($photoPort,'GET',$readUrl,null,$psid);$metrics['get_'.$variant]=$image;
         check($image['status']===200&&$image['bytes']===file_get_contents($httpPhotoFiles->path($p[$column])),'HTTP '.$variant.' bytes equal prepared immutable file');
-        check(($image['headers']['content-type']??'')==='image/webp'&&(int)$image['headers']['content-length']===strlen($image['bytes'])&&($image['headers']['cache-control']??'')==='private, no-store'&&($image['headers']['x-content-type-options']??'')==='nosniff','HTTP '.$variant.' streaming headers are private and bounded');
+        check(($image['headers']['content-type']??'')==='image/webp'&&(int)$image['headers']['content-length']===strlen($image['bytes'])&&($image['headers']['cache-control']??'')==='private, no-cache'&&($image['headers']['x-content-type-options']??'')==='nosniff','HTTP '.$variant.' streaming headers are private and bounded');
     }
     $wish=$call('POST','/api/v1/photo-drafts',['name'=>'HTTP photo wishlist','isWishlisted'=>true,'price'=>null],['Idempotency-Key: '.$photoKey()]);$wid=$wish['body']['data']['plant']['id'];$wt=$startUpload($wid,1,true);
     check($call('POST','/api/v1/plants/'.$wid.'/photo-uploads/'.$wt['uploadId'].'/commit',[],['Idempotency-Key: '.$photoKey(),'If-Match: 1'])['body']['data']['plant']['isWishlisted'],'HTTP wishlist local photo publication works');

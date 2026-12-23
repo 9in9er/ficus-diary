@@ -13,7 +13,7 @@ if($_SERVER['REQUEST_METHOD']==='GET'&&in_array($path,['/auth/action','/dev/auth
 try {
     $factory=require __DIR__.'/next-bootstrap.php';
     $app=$factory(\Ficus\Next\Config::environment());
-    $limit=$path==='/api/v1/photo-files'&&$_SERVER['REQUEST_METHOD']==='PUT'?\Ficus\LocalFiles::MAX_BYTES:262144;
+    $limit=is_string($path)&&\Ficus\Next\PhotoApi::isBinaryUpload($_SERVER['REQUEST_METHOD'],$path)?\Ficus\LocalFiles::MAX_BYTES:262144;
     $body=file_get_contents('php://input',false,null,0,$limit+1);
     $result=$app->handle($_SERVER['REQUEST_METHOD'],parse_url($_SERVER['REQUEST_URI'],PHP_URL_PATH),getallheaders(),$_COOKIE,$_GET,$body,$_SERVER['REMOTE_ADDR']);
     \Ficus\Next\ResponseEmitter::send($result);

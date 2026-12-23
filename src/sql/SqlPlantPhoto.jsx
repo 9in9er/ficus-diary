@@ -1,49 +1,48 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { isHttpsPhotoUrl } from '../utils/photoUrl';
 import PlantPhotoView from '../components/PlantPhotoView';
 
 export const SqlPhotoContext = createContext(null);
 
-function useSqlPhoto(plant, enabled, variant) {
+function useSqlPhoto(plant, enabled, variant, priority) {
   const links = useContext(SqlPhotoContext);
   const { id, photoGeneration, photoKey, photo } = plant;
   const [result, setResult] = useState(null);
+  const active = useRef(null);
   const identity = JSON.stringify([id, photoGeneration, variant, photoKey, photo]);
   const [retryState, setRetryState] = useState(null);
   const attempt = retryState?.identity === identity ? retryState.count : 0;
   const current = result?.identity === identity && result.links === links && result.attempt === attempt ? result : null;
-  const item = { plantId: id, photoGeneration, variant };
 
   useEffect(() => {
     if (!enabled || !photoKey || !links || !Number.isSafeInteger(photoGeneration)) return undefined;
     const controller = new AbortController();
+    active.current = controller;
     const request = { plantId: id, photoGeneration, variant };
     const scope = { identity, links, attempt };
     const resolve = async () => {
       try {
-        const link = await links.read(request, controller.signal);
-        if (!controller.signal.aborted) setResult({ ...scope, link });
+        const url = await links.read(request, controller.signal, variant === 'original' ? 1 : 2);
+        if (!controller.signal.aborted) setResult({ ...scope, url });
       } catch {
         if (!controller.signal.aborted) setResult({ ...scope, failed: true });
       }
     };
     void resolve();
-    return () => controller.abort();
+    return () => { controller.abort(); if (active.current === controller) active.current = null; setResult(previous => previous?.identity === identity ? null : previous); };
   }, [links, enabled, id, photoGeneration, variant, photoKey, identity, attempt]);
+  useEffect(() => { if (active.current) links?.prioritize({ plantId: id, photoGeneration, variant }, active.current.signal, priority); }, [links, enabled, id, photoGeneration, variant, priority, attempt]);
 
   const reset = () => {
-    if (current?.link) links.invalidate(item, current.link.url);
     setResult(null);
     setRetryState({ identity, count: attempt + 1 });
   };
   return {
-    src: enabled && !current?.failed ? (photoKey ? current?.link?.url : isHttpsPhotoUrl(photo) ? photo : null) : null,
+    src: enabled && !current?.failed ? (photoKey ? current?.url : isHttpsPhotoUrl(photo) ? photo : null) : null,
     failed: !!current?.failed,
     revision: attempt,
     retry: reset,
     onError: () => {
-      if (attempt === 0 && current?.link && Date.now() >= current.link.refreshAt) { reset(); return; }
-      if (current?.link) links.invalidate(item, current.link.url);
       setResult({ identity, links, attempt, failed: true });
     },
   };

@@ -74,12 +74,9 @@ try {
     $operator->invite($owner.'@example.invalid');
     $mail=new SyntheticMail();$queue->work($mail,100);
     $oldInvitation=$mail->token('invitation',$owner.'@example.invalid');
-    $observed=(new PhotoReads($db,$authSessions,$security->key,$config->origin))->signed($otherSession['token'],$pid,'original',0)['data']['url'];
-    parse_str(parse_url($observed,PHP_URL_QUERY),$signed);
-    $ticketService=new \Ficus\Next\PhotoTickets($db,$authSessions,$mutations,$security->key,$config->origin);
+    $ticketService=new \Ficus\Next\PhotoTickets($db,$authSessions,$mutations);
     $ticket=$ticketService->issue($otherSession['token'],'deletion_ticket_issue_1',$pid,['size'=>strlen($source)],1)['data'];
-    parse_str(parse_url($ticket['url'],PHP_URL_QUERY),$upload);
-    $ticketService->upload($otherSession['token'],$upload['token'],$source,$deletionFiles);
+    $ticketService->upload($otherSession['token'],$ticket['uploadId'],$source,$deletionFiles);
     $ticketService->prepare($otherSession['token'],$pid,$ticket['uploadId'],$deletionFiles);
     $stable=\Ficus\Next\PhotoTickets::preparedKeys($owner,$pid,$ticket['uploadId']);
     file_put_contents($deletionFiles->path($stable['photoKey']).'.'.str_repeat('a',24).'.part',$source);
@@ -103,8 +100,8 @@ try {
         &&(int)$db->execute('SELECT COUNT(*) FROM account_deletions WHERE user_id=?',[$owner])->fetchColumn()===1,'resending the consumed proof cannot duplicate the deletion');
     rejects(fn()=>$authSessions->resolve($otherSession['token']),'all owner sessions are revoked',401);
     rejects(fn()=>$auth->resetPassword($reset,$deletionPassword,'127.0.8.8'),'old recovery link cannot restore account',422);
-    rejects(fn()=>(new PhotoReads($db,$authSessions,$security->key,$config->origin))->open($otherSession['token'],$signed['token'],$deletionFiles),'deletion revokes signed read URLs',401);
-    rejects(fn()=>$ticketService->upload($otherSession['token'],$upload['token'],$source,$deletionFiles),'deletion revokes signed upload URLs',401);
+    rejects(fn()=>(new PhotoReads($db,$authSessions))->open($otherSession['token'],$pid,'original',0,$deletionFiles),'deletion revokes photo reads',401);
+    rejects(fn()=>$ticketService->upload($otherSession['token'],$ticket['uploadId'],$source,$deletionFiles),'deletion revokes photo uploads',401);
     rejects(fn()=>$ticketService->commit($otherSession['token'],'deletion_commit_test_1',$pid,$ticket['uploadId'],1,$deletionFiles),'prepared photo replacement cannot commit after deletion',401);
     check($deletePost('account/deletion',$foreignFresh,['proof'=>$proof])['status']===422&&$authSessions->resolve($foreignFresh['token'])['user_id']===$foreign,'the other owner stays active and cannot use the proof');
 

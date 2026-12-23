@@ -13,7 +13,7 @@ foreach(['XMP ','ICCP'] as $tag)$source.=$tag.pack('V',20).'synthetic metadata!!
 $source=substr_replace($source,pack('V',strlen($source)-8),4,4);
 $make=function(string $plant,int $revision=1)use($photoTickets,$commitSid,$source,$files):string{
     $t=$photoTickets->issue($commitSid,bin2hex(random_bytes(16)),$plant,['size'=>strlen($source)],$revision)['data'];
-    $photoTickets->upload($commitSid,substr($t['url'],strpos($t['url'],'token=')+6),$source,$files);return $t['uploadId'];
+    $photoTickets->upload($commitSid,$t['uploadId'],$source,$files);return $t['uploadId'];
 };
 $row=fn(string $id)=>$db->execute('SELECT * FROM photo_uploads WHERE id=?',[$id])->fetch();
 $prepare=fn(string $plant,string $id)=>$photoTickets->prepare($commitSid,$plant,$id,$files);

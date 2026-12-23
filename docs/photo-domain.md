@@ -1,7 +1,7 @@
 # SQL photo domain: HTTP and service contracts
 
 The SQL photo HTTP API is registered in the SQL backend factory and separate next-public entry.
-Production continues using the existing Firebase photo API. React is unchanged.
+The SQL frontend uses same-origin authenticated photo reads and uploads. The legacy Firebase API is separate.
 
 ## Reuse and compatibility
 
@@ -12,11 +12,9 @@ to 300, incoming server payloads to 5 MiB. The existing frontend already convert
 JPG/PNG/WebP to WebP; the server does not need new decoders or external URL downloading.
 No existing files or keys need renaming or reprocessing.
 
-`SignedLinks` retains its relative capability format and 300/600 second lifetimes.
-The SQL ticket module derives a domain-separated signing key and uses a separate URL
-namespace. A capability is never a substitute for ticket/session/owner checks at the
-registered file endpoint. No signing keys are stored in SQL receipts or frontend config.
-
+SQL photo routes do not issue or verify signed URLs. The legacy Firebase API retains
+its separate implementation. SQL permits only a persisted upload ticket or a current
+published photo selected by plant, generation and variant.
 ## Implemented internal service
 
 `PhotoTickets::issue(sid, requestKey, plant, {size}, revision)` supports existing plants.
@@ -25,20 +23,17 @@ checks ownership, revision, trash state and configured hourly/daily/parallel quo
 stores one owner/parent-bound ticket with its generation and issuing session digest.
 Default upload quotas remain 60/hour, 200/day and two active tickets. Expired tickets
 still count toward the issuance windows. Replay does not create another ticket.
-Receipts store only uploadId, allowing a bounded capability to be reissued separately.
-
-`capability(sid, uploadId)` checks current account/session, issuing session, ticket state
-and remaining lifetime. Expired tickets return 410; inaccessible tickets return 404.
-`verifyUpload(token)` validates the signature and claim shape only. It does not read or
-write a file. The returned relative URL is served by the registered GET/PUT photo-files route.
-
+Receipts store only uploadId. `descriptor(sid, uploadId)` checks the current
+account/session, issuing session, ticket state and remaining lifetime. Expired tickets
+return 410; inaccessible tickets return 404. The descriptor contains a relative
+binary PUT route with the ticket identifier and remaining lifetime.
 Schema 7 adds `plants.photo_generation`, `photo_uploads` with composite parent FK and
 `photo_file_jobs` retaining immutable keys for later lifecycle work. Migrations 001–006
 are unchanged. Jobs have no worker and no physical deletion is enabled.
 
 ## Existing-plant upload service
 
-`upload(sid, capability, bytes, files)` validates the issuing session, live ticket,
+`upload(sid, uploadId, bytes, files)` validates the issuing session, live ticket,
 owner, revision/generation and exact byte size before accepting private staging bytes.
 It stores the input SHA-256 with the uploaded state. The body limit is 5 MiB and the
 existing WebP decoder remains bounded to 1600 pixels per side. Its memory estimate
@@ -205,66 +200,22 @@ Existing file-key formats, WebP processing, upload limits, private storage and d
 rules remain applicable. Plant/card/detail and care dashboard DTOs additionally expose
 integer `photoGeneration`; the external URL remains in the existing `photo` field.
 
-## Signed read and batch contract
+## Authorized photo reads and cache policy
 
-`PhotoReads::signed(sid, plantId, variant, photoGeneration)` returns `data` for one item.
-`PhotoReads::batch(sid, items)` accepts a list of 1–30 objects, each exactly
-`{plantId, variant, photoGeneration}`. Variant is `original` or `thumbnail`, and
-generation is a nonnegative integer. Clients cannot submit file keys. Structurally
-invalid requests fail with 422. Duplicate items count toward 30 and remain in order.
+A stable GET /api/v1/plants/{id}/photo requires variant (thumbnail or original) and
+photoGeneration. It resolves the current session and active account, locks owner,
+session, published parent and filesystem plant, and opens the exact current immutable
+file. Trash, wishlist and sold plants retain reads. Foreign, missing, draft, old
+generation and external-only plants return 404. File keys come only from SQL.
+Regular file, path, symlink, hardlink, size and bounded WebP framing checks run before
+any cache decision. No full-file hash or decode is performed during reads.
 
-Batch uses exactly two SELECTs: one session/account resolution and one owner-scoped
-published-parent query for all unique IDs. It does not stat, open, hash or decode image
-files. One inaccessible item does not fail other items. The response is
-`data: {owner, items}`, with one item per input, preserving the three input fields:
-
-| `state` | Additional fields and meaning |
-|---|---|
-| `local` | `key`, relative `url`, `expiresIn: 600`. Exact current original/thumbnail pair, owner/parent-bound keys and requested generation verified. |
-| `external` | `photo`, the existing external URL; no local capability or proxy. Legacy values are preserved. |
-| `none` | No photo references; no URL. |
-| `stale_generation` | Owned published parent has changed generation. No current key or capability is disclosed. |
-| `unavailable` | Identical result for missing, foreign, unpublished or incoherent local reference state. No key or capability. |
-
-Single issuance maps unavailable to 404 and stale generation to 409, otherwise returns
-the corresponding item. Published trash, wishlist and sold plants may read current
-photographs. Cache identity is `(owner, key, variant, photoGeneration)`; the future
-client must clear account/session caches on logout or session invalidation.
-
-Links use the existing `SignedLinks`, SQL-separated `sql-photo-v1` key derivation and
-read purpose. The relative preparatory namespace remains `/api/v1/photo-files?token=...`.
-Claims bind owner, plant, exact key, variant, generation, issuing-session digest and
-expiry. They contain no raw session token. Capabilities are response data, never
-durable receipts. Production Firebase capabilities and upload capabilities are invalid
-for SQL reads. Issuance is advisory: current authorization is checked again at open.
-
-## Authorized file stream contract
-
-`PhotoReads::open(sid, token, LocalFiles)` verifies signature/domain/purpose/expiry,
-claim shape and exact session digest, resolves the current session/account, then locks
-owner → session → published parent → filesystem plant lock. It checks the current
-generation, exact key and variant, complete local pair and owner/plant namespace.
-Replacement, detach, revocation and account blocking therefore prevent new opens
-through earlier links. Draft/prepared-only, staging and superseded files are denied.
-
-The internal result contains `{stream, length, contentType: "image/webp", headers}`.
-`stream` is an open resource positioned at byte zero. ResponseEmitter owns it:
-set Content-Length from `length`, send the fixed safe headers, stream bytes and close
-the resource in a finally block. Never JSON-serialize the resource, inspect/expose its
-filesystem URI or use an unchecked path/sendfile redirect. Headers include WebP type,
-`nosniff` and `Cache-Control: private, no-store`. The service does not load the complete
-image, decode it or regenerate versions. It opens only regular files in the photos
-namespace, checks size and bounded RIFF/WebP framing and verifies the path/descriptor
-identity through the existing private LocalFiles path and symlink protections.
-
-Malformed capabilities return 403; invalid sessions/accounts 401; no longer current
-references 404; missing/unsafe files 404 `photo_file_unavailable` without an internal
-exception or absolute path; other internal open failures return sanitized 503.
-An authorization already used to open a stream is linearized before a subsequent
-replacement/revocation. Locks are released after opening; already delivered bytes
-cannot be recalled. The storage root must remain private to trusted application code,
-and the future cleanup worker must use the same lock order. No worker exists here.
-
+Both variants use Cache-Control: private, no-cache, Vary: Cookie and an ETag derived
+from owner, plant, variant, generation, immutable key and file length. Matching
+If-None-Match returns 304 without bytes after the same ownership and file checks.
+Errors are no-store. ResponseEmitter streams 64 KiB chunks and closes in finally.
+CORP same-origin, nosniff and no-referrer are included. Already delivered bytes cannot
+be recalled. Browser caches may retain bytes locally; a new network read revalidates.
 ## Metadata retained for stage 6B
 
 No schema extension to `photo_file_jobs` is needed. It retains owner/parent, immutable
@@ -288,27 +239,25 @@ schemas are in [photo-domain.openapi.yaml](photo-domain.openapi.yaml).
 | DELETE `/photo-drafts/{id}` | `{}` → logical cancellation receipt. |
 | POST `/photo-drafts/{id}/photo-uploads` | `{size}` → new/renewed ticket. |
 | POST `/plants/{id}/photo-uploads` | `{size}` → existing-parent ticket. |
-| PUT `/photo-files?token=...` | Exact raw `image/webp` bytes → uploaded state. |
+| PUT `/photo-uploads/{uploadId}/content` | Exact raw `image/webp` bytes → uploaded state. |
 | POST `/plants/{id}/photo-uploads/{uploadId}/prepare` | `{}` → prepared state. |
 | POST `/plants/{id}/photo-uploads/{uploadId}/commit` | `{}` → `{receipt,plant}`; also atomically publishes draft. |
 | POST `/plants/external-photo` | `{plant: <ordinary create form>, photo: <HTTPS URL>}` → 201 ID/revision/generation receipt. |
 | PUT `/plants/{id}/photo` | `{photo,photoGeneration}` → external reference receipt. |
 | DELETE `/plants/{id}/photo` | `{photoGeneration}` → detach/no-op receipt. |
-| GET `/plants/{id}/photo?variant=thumbnail&photoGeneration=G` | Signed item; original is the default variant. |
-| POST `/photo-links` | `{items:[{plantId,variant,photoGeneration}]}` → ordered batch. |
-| GET `/photo-files?token=...` | Current authorized WebP stream; no JSON resource serialization. |
+| GET `/plants/{id}/photo?variant=thumbnail&photoGeneration=G` | Authorized WebP or 304. |
 
-Every request requires the SQL session cookie. Every non-GET mutation, binary PUT and
-POST batch requires exact configured Origin and X-CSRF-Token. GET file reads require
-the bound session/capability without a mutation CSRF token. No owner/session/path input
+Every request requires the SQL session cookie. Every mutation, including binary PUT,
+requires exact configured Origin and X-CSRF-Token. GET file reads require
+the current session without a mutation CSRF token. No owner/session/path input
 is trusted, method overrides are rejected, and unsupported methods return 405/Allow.
 HEAD is unsupported (405); Range is unsupported (416). There is no public caching.
-Photo requests share the configured domain read/write rate buckets with other plant
-operations; batch POST uses the read quota but retains POST CSRF protection.
+Image requests use an independent owner media bucket, with an additional original
+bucket. Photo mutations use the existing domain write bucket.
 
 Idempotency-Key is required for create, cancel, ticket issuance, commit and reference
-mutations. Prepare and binary PUT replay by uploadId/identical bytes; signed issuance
-does not persist a receipt. If-Match is required for ticket/commit/reference mutations.
+mutations. Prepare and binary PUT replay by uploadId/identical bytes; reads do not
+persist receipts. If-Match is required for ticket/commit/reference mutations.
 The URL/detach body and read requests additionally carry the expected photoGeneration.
 Ticket binds its own generation/revision at issue; clients cannot choose storage keys.
 
@@ -320,7 +269,7 @@ corrupt, oversized and interrupted PUT never publish partial staging. PHP/webser
 request limits must be set high enough for this bounded application contract at rollout.
 
 ResponseEmitter reads authorized streams in 64 KiB chunks, sends Content-Type/Length,
-nosniff, private/no-store and no-referrer, and closes in finally even after client abort.
+nosniff, private/no-cache and no-referrer, and closes in finally even after client abort.
 The configured storage root must be private and outside both legacy/SQL/frontend public
 directories. Missing storage is a sanitized temporary failure; missing current file is
 a controlled 404. SQL HTTP initialization verifies schema 10 and never applies migrations.
@@ -342,34 +291,32 @@ sequences R/G mean the current DTO revision/photoGeneration, not client-created 
    prepare, commit with the same expected R. Result increments R/G once.
 6. **Remove:** DELETE `/plants/{id}/photo` with `{photoGeneration:G}`, If-Match R and
    detach key. Do not retry under a new key after a lost response; replay the same key.
-7. **Collection thumbnails:** POST `/photo-links` with at most30 thumbnail items and
-   current generations. Keep valid results even when other items are unavailable/stale.
-8. **Original:** GET `/plants/{id}/photo?variant=original&photoGeneration=G`, then GET
-   its relative URL with the session cookie. Never persist or send capability to analytics.
+7. **Collection thumbnails:** GET the stable URL for visible and nearby cards.
+   A shared queue limits simultaneous requests to four, with four initial permits
+   and one replenished permit every 125 ms.
+8. **Original:** GET the stable URL with variant=original only when opened explicitly.
+   Active subscribers share object URLs; new mounts revalidate using the HTTP cache.
 9. **Expired upload:** GET own draft; if still draft, request a new ticket with a new
    ticket key and existing form/ID/revision. Do not recreate the plant or lose the form.
 10. **Cancel:** DELETE `/photo-drafts/{id}` with `{}` and a cancel key. Outstanding
     tickets become unusable; files/reservations remain for stage6B.
 
-External images should use `referrerPolicy="no-referrer"` in the future frontend.
-Clear owner/session photo caches at logout/revocation. Capabilities, session/CSRF,
+External images use `referrerPolicy="no-referrer"`.
+Clear owner/session photo caches at logout/revocation. Session/CSRF,
 external URLs with private parameters and form/photo content must never enter analytics,
-durable user data or diagnostic logs. React has not been integrated in this stage.
+durable user data or diagnostic logs.
 
 ## Deployment checks and deferred work
 
 Application logs contain only request ID, a fixed route category, status and elapsed
-time. Real HTTP tests inspect application/native PHP dev access logs, including signed
+time. Real HTTP tests inspect application/native PHP dev access logs, including direct
 GET, malformed/interrupted upload and error paths. Exception display/logging is disabled
 in the shared entry; no raw request URI, capability, cookie, form or filesystem URI is logged.
 
-Before any REG.RU rollout, the owner must verify Apache/nginx/proxy/PHP access and error
-log formats exclude capability query strings and sensitive request fields, including
-rejected/oversized requests handled before PHP. This hosting configuration cannot be
-proved locally and is not declared solved. Also verify the selected next-public document
-root, private storage placement/permissions, TLS/session cookies, Origin, body/time/memory
-limits, WebP/GD support, streaming abort behavior and nonpublic backups/configuration.
-The old production Firebase entry is unchanged; no deployment/traffic switch is performed.
+After the coordinated frontend/backend rollout, verify Apache/nginx/proxy/PHP logs
+using aggregate counts, including rejected or oversized requests. Confirm stable photo
+URLs, conditional GETs, binary uploads, current session/owner enforcement and private
+storage boundaries. The production environment is outside the local test scope.
 
 No usable local Linux environment was present; no WSL/container infrastructure was installed.
 Linux CI now runs a mandatory symlink preflight and the full SQL file/directory escape

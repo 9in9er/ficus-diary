@@ -4,22 +4,26 @@ use Ficus\Next\{Passwords,SessionRepository};
 $db->execute('DELETE FROM rate_buckets WHERE bucket_hash=?',[$security->bucket('domain-write:http_photo_owner')]);
 check(photoHttp($photoPort,'PUT',$t['url'],$source,$psid,'',[],true)['status']===403,'binary PUT requires mutation CSRF');
 check($call('PUT',$t['url'],$source,['Origin: https://foreign.invalid'],true)['status']===403,'binary PUT rejects foreign Origin');
-check(photoHttp($photoPort,'GET',$readUrls['original'],null,'')['status']===403||photoHttp($photoPort,'GET',$readUrls['original'],null,'')['status']===401,'signed file GET still requires session');
+check(photoHttp($photoPort,'GET',$readUrls['original'],null,'')['status']===403||photoHttp($photoPort,'GET',$readUrls['original'],null,'')['status']===401,'photo GET requires session');
 check($call('PUT',$t['url'],$source,['Content-Type: image/png'],true)['status']===415,'PUT rejects non-WebP media type');
 check($call('PUT',$t['url'],'invalid bytes',[],true)['status']===422,'PUT checks actual body size independently of content type');
 check($call('PUT',$t['url'],str_repeat('x',\Ficus\LocalFiles::MAX_BYTES+1),[],true)['status']===413,'HTTP PUT rejects payload over five MiB before decode');
 check($call('POST','/api/v1/photo-drafts','{',['Content-Type: application/json'],true)['status']===400,'photo adapter rejects malformed JSON');
 check($call('POST','/api/v1/photo-drafts',['name'=>'No key'])['status']===422,'photo creation requires idempotency key');
-check($call('GET','/api/v1/plants/'.$pid.'/photo?variant[]=original&photoGeneration=1')['status']===422,'signed query rejects non-scalar variant');
-check($call('GET',$readUrls['original'].'x')['status']===403,'HTTP tampered capability rejected');
+check($call('GET','/api/v1/plants/'.$pid.'/photo?variant[]=original&photoGeneration=1')['status']===422,'photo query rejects non-scalar variant');
+check($call('GET',$readUrls['original'].'x')['status']===422,'HTTP invalid generation rejected');
 check($call('GET',$readUrls['original'],null,['Range: bytes=0-9'])['status']===416,'HTTP range request explicitly unsupported');
 check($call('HEAD',$readUrls['original'])['status']===405,'HTTP HEAD request explicitly unsupported');
 check($call('POST',$t['url'],[])['status']===405,'alternate file method cannot bypass upload checks');
-$mintHttp=function(string $key)use($security,$psid,$pid,&$secrets){$url=(new \Ficus\SignedLinks(hash_hmac('sha256','sql-photo-v1',$security->key,true),'https://localhost'))->issue('read',['uid'=>'http_photo_owner','plantId'=>$pid,'key'=>$key,'variant'=>'original','photoGeneration'=>1,'session'=>hash('sha256',$psid)],600);$token=substr($url,strpos($url,'token=')+6);$secrets[]=$token;return '/api/v1/photo-files?token='.$token;};
-check($call('GET',$mintHttp('../../outside.webp'))['status']===403,'HTTP traversal claim rejected by file capability handler');
-$stagingKey=$db->execute('SELECT upload_key FROM photo_uploads WHERE id=?',[$t['uploadId']])->fetchColumn();
-check($call('GET',$mintHttp($stagingKey))['status']===403,'HTTP staging read claim rejected');
-check($call('GET','/api/v1/plants/'.$pid.'/photo?variant=original&photoGeneration=0')['status']===409,'HTTP signed issuance rejects stale generation');
+check($call('GET','/api/v1/photo-files?obsolete=synthetic')['status']===410,'old file route retired');
+check($call('PUT','/api/v1/photo-files?obsolete=synthetic',$source,[],true)['status']===410,'old upload route retired');
+check($call('POST','/api/v1/photo-links',[])['status']===410,'old link route retired');
+check($call('GET',$readUrls['original'].'&key=synthetic')['status']===422,'cannot select storage key');
+check($call('GET','/api/v1/plants/'.$pid.'/photo?variant=original&photoGeneration=0')['status']===404,'HTTP read rejects stale generation');
+$etag=$metrics['get_original']['headers']['etag'];
+$revalidated=$call('GET',$readUrls['original'],null,['If-None-Match: '.$etag]);
+check($revalidated['status']===304&&$revalidated['bytes']===''&&($revalidated['headers']['vary']??'')==='Cookie','HTTP 304 is empty and cookie-varying');
+check($call('GET',$readUrls['original'],null,['Sec-Fetch-Site: cross-site'])['status']===403,'foreign fetch context rejected');
 $foreign=$authSessions->issue('domain_other');
 check(photoHttp($photoPort,'GET','/api/v1/plants/'.$pid.'/photo?variant=original&photoGeneration=1',null,$foreign['token'])['status']===404,'HTTP signed read conceals foreign plant');
 // Current local -> local -> external -> none -> external -> local, and stale old GETs.
@@ -36,7 +40,7 @@ $call('DELETE','/api/v1/plants/'.$pid.'/photo',['photoGeneration'=>3],['Idempote
 check($repo->get('http_photo_owner',$pid)['external_photo_url']===$externalUrl,'HTTP old detach replay preserves later external photo');
 $fromExternal=$startUpload($pid,6);$call('POST','/api/v1/plants/'.$pid.'/photo-uploads/'.$fromExternal['uploadId'].'/commit',[],['Idempotency-Key: '.$photoKey(),'If-Match: 6']);
 check($repo->get('http_photo_owner',$pid)['external_photo_url']===null,'HTTP external to local uses existing pipeline');
-$freshUrl=$call('GET','/api/v1/plants/'.$pid.'/photo?variant=original&photoGeneration=6')['body']['data']['url'];$secrets[]=substr($freshUrl,strpos($freshUrl,'token=')+6);
+$freshUrl='/api/v1/plants/'.$pid.'/photo?variant=original&photoGeneration=6';
 $db->execute("CREATE TRIGGER http_photo_rollback BEFORE INSERT ON domain_operations FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='synthetic rollback'");
 try{$failed=$call('DELETE','/api/v1/plants/'.$pid.'/photo',['photoGeneration'=>6],['Idempotency-Key: '.$photoKey(),'If-Match: 7']);}finally{$db->execute('DROP TRIGGER http_photo_rollback');}
 check($failed['status']===503&&!str_contains($failed['bytes'],'synthetic rollback')&&$repo->get('http_photo_owner',$pid)['photo_key']!==null,'HTTP SQL rollback preserves photo and hides SQL exception');
@@ -69,13 +73,16 @@ $put=$call('PUT',$it['url'],$source,[],true);$again=$call('PUT',$it['url'],$sour
 $call('POST','/api/v1/plants/'.$incompleteId.'/photo-uploads/'.$it['uploadId'].'/prepare',[]);
 $done=$call('POST','/api/v1/plants/'.$incompleteId.'/photo-uploads/'.$it['uploadId'].'/commit',[],['Idempotency-Key: '.$photoKey(),'If-Match: 1']);
 check($done['status']===200,'HTTP interrupted upload resumes through commit');
-$abortUrl=$call('GET','/api/v1/plants/'.$incompleteId.'/photo?variant=original&photoGeneration=1')['body']['data']['url'];
+$abortUrl='/api/v1/plants/'.$incompleteId.'/photo?variant=original&photoGeneration=1';
 $abort=stream_socket_client('tcp://127.0.0.1:'.$photoPort);fwrite($abort,"GET ".$abortUrl." HTTP/1.1\r\nHost: localhost\r\nCookie: ".SessionRepository::COOKIE.'='.$psid."\r\nConnection: close\r\n\r\n");fread($abort,40);fclose($abort);
 check($call('GET',$abortUrl)['status']===200,'HTTP stream survives client abort and closes cleanly for subsequent request');
-// Constant service select count plus full HTTP/bootstrap/auth/rate overhead.
-$item=['plantId'=>$wid,'variant'=>'thumbnail','photoGeneration'=>1];
-foreach([1,10,30] as $n){$before=(int)$db->execute("SHOW GLOBAL STATUS LIKE 'Com_select'")->fetch()['Value'];$reply=$call('POST','/api/v1/photo-links',['items'=>array_fill(0,$n,$item)]);$after=(int)$db->execute("SHOW GLOBAL STATUS LIKE 'Com_select'")->fetch()['Value'];check($reply['status']===200&&count($reply['body']['data']['items'])===$n,'HTTP batch '.$n.' complete');$metrics['batch_'.$n]=$reply+['selects'=>$after-$before];}
-check($call('POST','/api/v1/photo-links',['items'=>array_fill(0,31,$item)])['status']===422,'HTTP batch enforces thirty-item maximum');
+$thumbUrl='/api/v1/plants/'.$wid.'/photo?variant=thumbnail&photoGeneration=1';
+$before=(int)$db->execute("SHOW GLOBAL STATUS LIKE 'Com_select'")->fetch()['Value'];
+$reply=$call('GET',$thumbUrl);$after=(int)$db->execute("SHOW GLOBAL STATUS LIKE 'Com_select'")->fetch()['Value'];
+$metrics['direct_read']=$reply+['selects'=>$after-$before];
+$before=$after;$reply=$call('GET',$thumbUrl,null,['If-None-Match: '.$reply['headers']['etag']]);$after=(int)$db->execute("SHOW GLOBAL STATUS LIKE 'Com_select'")->fetch()['Value'];
+check($reply['status']===304&&$reply['responseBytes']===0,'conditional thumbnail saves response bytes');
+$metrics['conditional_read']=$reply+['selects'=>$after-$before];
 $db->execute("UPDATE user_quotas SET upload_hourly=1 WHERE user_id='http_photo_owner'");check($call('POST','/api/v1/plants/'.$wid.'/photo-uploads',['size'=>strlen($source)],['Idempotency-Key: '.$photoKey(),'If-Match: 2'])['status']===429,'HTTP upload quotas enforced');$db->execute("UPDATE user_quotas SET upload_hourly=60 WHERE user_id='http_photo_owner'");
 // Two actual HTTP server processes race the same SQL parent (no service-call substitute).
 $raceId=$extCreate['body']['data']['id'];$socket=stream_socket_server('tcp://127.0.0.1:0',$errCode,$errString);$racePort=(int)substr(strrchr(stream_socket_get_name($socket,false),':'),1);fclose($socket);

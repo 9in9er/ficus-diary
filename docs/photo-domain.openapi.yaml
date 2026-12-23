@@ -1,10 +1,10 @@
 openapi: 3.0.3
 info:
   title: Ficus Diary SQL photo HTTP API
-  version: 6A.6
+  version: 6A.7
   description: >-
-    Session-cookie SQL backend only. Production Firebase remains separate. No cleanup or frontend activation. Request
-    bodies are bounded; JSON 256 KiB, PUT 5 MiB. Default upload TTL 300s, read 600s, draft 86400s; quotas 60/hour,
+    Session-cookie SQL backend only. Legacy Firebase API remains separate. Request
+    bodies are bounded; JSON 256 KiB, PUT 5 MiB. Default upload TTL 300s, draft 86400s; quotas 60/hour,
     200/day, 2 active tickets/drafts. See photo-domain.md for client recovery, no-op/replay and deployment privacy
     requirements.
   license:
@@ -418,19 +418,18 @@ paths:
       - $ref: '#/components/parameters/Plant'
     get:
       operationId: photoOperation9
-      summary: Issue current local link or external/none status
+      summary: Stream authorized current WebP or revalidate with ETag
       tags:
         - Photos
       parameters:
         - name: variant
           in: query
-          required: false
+          required: true
           schema:
             type: string
             enum:
               - original
               - thumbnail
-            default: original
         - name: photoGeneration
           in: query
           required: true
@@ -438,13 +437,60 @@ paths:
             type: integer
             format: int64
             minimum: 0
+        - name: If-None-Match
+          in: header
+          required: false
+          schema:
+            type: string
       responses:
         '200':
-          description: Successful operation; see replay semantics in photo-domain.md
-          content:
-            application/json:
+          description: Authorized current original/thumbnail; already-open bytes cannot be recalled
+          headers:
+            Content-Length:
               schema:
-                $ref: '#/components/schemas/ReadResultEnvelope'
+                type: integer
+                minimum: 12
+                maximum: 5242880
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - 'private, no-cache'
+            ETag:
+              schema:
+                type: string
+            Vary:
+              schema:
+                type: string
+                enum: [Cookie]
+            Cross-Origin-Resource-Policy:
+              schema:
+                type: string
+                enum: [same-origin]
+            X-Content-Type-Options:
+              schema:
+                type: string
+                enum:
+                  - nosniff
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '304':
+          description: Current authorized, validated file matches If-None-Match; no body
+          headers:
+            ETag:
+              schema:
+                type: string
+            Vary:
+              schema:
+                type: string
+                enum: [Cookie]
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, no-cache']
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -569,62 +615,14 @@ paths:
           $ref: '#/components/responses/E429'
         '503':
           $ref: '#/components/responses/E503'
-  /photo-links:
-    post:
-      operationId: photoOperation12
-      summary: 'Issue 1–30 links; duplicates preserved, unavailable items do not fail valid ones'
-      tags:
-        - Photos
-      parameters:
-        - $ref: '#/components/parameters/Origin'
-        - $ref: '#/components/parameters/Csrf'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/BatchInput'
-      responses:
-        '200':
-          description: Successful operation; see replay semantics in photo-domain.md
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BatchEnvelope'
-        '400':
-          $ref: '#/components/responses/E400'
-        '401':
-          $ref: '#/components/responses/E401'
-        '403':
-          $ref: '#/components/responses/E403'
-        '404':
-          $ref: '#/components/responses/E404'
-        '405':
-          $ref: '#/components/responses/E405'
-        '409':
-          $ref: '#/components/responses/E409'
-        '410':
-          $ref: '#/components/responses/E410'
-        '413':
-          $ref: '#/components/responses/E413'
-        '415':
-          $ref: '#/components/responses/E415'
-        '416':
-          $ref: '#/components/responses/E416'
-        '422':
-          $ref: '#/components/responses/E422'
-        '429':
-          $ref: '#/components/responses/E429'
-        '503':
-          $ref: '#/components/responses/E503'
-  /photo-files:
+  '/photo-uploads/{uploadId}/content':
     parameters:
-      - $ref: '#/components/parameters/Token'
+      - $ref: '#/components/parameters/Upload'
     put:
       operationId: photoBinaryPut
       tags:
         - Photos
-      summary: 'Exact WebP upload, <=5 MiB and <=1600 px per side; CSRF even with capability'
+      summary: 'Exact WebP upload, <=5 MiB and <=1600 px per side; session-bound ticket, CSRF and Origin required'
       parameters:
         - $ref: '#/components/parameters/Origin'
         - $ref: '#/components/parameters/Csrf'
@@ -643,61 +641,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UploadStateEnvelope'
-        '400':
-          $ref: '#/components/responses/E400'
-        '401':
-          $ref: '#/components/responses/E401'
-        '403':
-          $ref: '#/components/responses/E403'
-        '404':
-          $ref: '#/components/responses/E404'
-        '405':
-          $ref: '#/components/responses/E405'
-        '409':
-          $ref: '#/components/responses/E409'
-        '410':
-          $ref: '#/components/responses/E410'
-        '413':
-          $ref: '#/components/responses/E413'
-        '415':
-          $ref: '#/components/responses/E415'
-        '416':
-          $ref: '#/components/responses/E416'
-        '422':
-          $ref: '#/components/responses/E422'
-        '429':
-          $ref: '#/components/responses/E429'
-        '503':
-          $ref: '#/components/responses/E503'
-    get:
-      operationId: photoBinaryGet
-      tags:
-        - Photos
-      summary: 'Stream current authorized WebP; no mutation CSRF, HEAD/Range unsupported'
-      responses:
-        '200':
-          description: Authorized current original/thumbnail; already-open bytes cannot be recalled
-          headers:
-            Content-Length:
-              schema:
-                type: integer
-                minimum: 12
-                maximum: 5242880
-            Cache-Control:
-              schema:
-                type: string
-                enum:
-                  - 'private, no-store'
-            X-Content-Type-Options:
-              schema:
-                type: string
-                enum:
-                  - nosniff
-          content:
-            image/webp:
-              schema:
-                type: string
-                format: binary
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -774,14 +717,6 @@ components:
       schema:
         type: string
         format: uuid
-    Token:
-      name: token
-      in: query
-      required: true
-      schema:
-        type: string
-        maxLength: 4096
-        description: Sensitive capability. Exclude query from access/error/analytics logs.
   responses:
     E400:
       description: Malformed or interrupted request
@@ -796,7 +731,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     E403:
-      description: CSRF/Origin or capability rejected
+      description: CSRF/Origin or cross-site request rejected
       content:
         application/json:
           schema:
@@ -1012,7 +947,7 @@ components:
           format: uuid
         url:
           type: string
-          description: Relative PUT /api/v1/photo-files?token=... capability; sensitive.
+          description: Relative PUT /api/v1/photo-uploads/{uploadId}/content; requires issuing session.
         expiresIn:
           type: integer
           minimum: 1
@@ -1124,92 +1059,6 @@ components:
           type: string
           enum:
             - cancelled
-    ReadItem:
-      type: object
-      additionalProperties: false
-      required:
-        - plantId
-        - variant
-        - photoGeneration
-      properties:
-        plantId:
-          $ref: '#/components/schemas/Id'
-        variant:
-          type: string
-          enum:
-            - original
-            - thumbnail
-        photoGeneration:
-          type: integer
-          format: int64
-          minimum: 0
-    ReadResult:
-      type: object
-      additionalProperties: false
-      required:
-        - plantId
-        - variant
-        - photoGeneration
-        - state
-      properties:
-        plantId:
-          $ref: '#/components/schemas/Id'
-        variant:
-          type: string
-          enum:
-            - original
-            - thumbnail
-        photoGeneration:
-          type: integer
-          format: int64
-          minimum: 0
-        state:
-          type: string
-          enum:
-            - local
-            - external
-            - none
-            - stale_generation
-            - unavailable
-        key:
-          type: string
-        url:
-          type: string
-          description: 'Relative read capability; sensitive, never persist or log.'
-        expiresIn:
-          type: integer
-          enum:
-            - 600
-        photo:
-          type: string
-          nullable: true
-    BatchInput:
-      type: object
-      additionalProperties: false
-      required:
-        - items
-      properties:
-        items:
-          type: array
-          minItems: 1
-          maxItems: 30
-          items:
-            $ref: '#/components/schemas/ReadItem'
-    Batch:
-      type: object
-      additionalProperties: false
-      required:
-        - owner
-        - items
-      properties:
-        owner:
-          type: string
-        items:
-          type: array
-          minItems: 1
-          maxItems: 30
-          items:
-            $ref: '#/components/schemas/ReadResult'
     ExternalCreate:
       type: object
       additionalProperties: false
@@ -1380,40 +1229,6 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/Cancel'
-        meta:
-          type: object
-          additionalProperties: false
-          required:
-            - requestId
-          properties:
-            requestId:
-              type: string
-    ReadResultEnvelope:
-      type: object
-      additionalProperties: false
-      required:
-        - data
-        - meta
-      properties:
-        data:
-          $ref: '#/components/schemas/ReadResult'
-        meta:
-          type: object
-          additionalProperties: false
-          required:
-            - requestId
-          properties:
-            requestId:
-              type: string
-    BatchEnvelope:
-      type: object
-      additionalProperties: false
-      required:
-        - data
-        - meta
-      properties:
-        data:
-          $ref: '#/components/schemas/Batch'
         meta:
           type: object
           additionalProperties: false

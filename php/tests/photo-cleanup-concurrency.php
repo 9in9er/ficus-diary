@@ -3,13 +3,13 @@ declare(strict_types=1);
 $repo->create($cu,'cleanup_race','Synthetic concurrent photo operations');
 $raceFirst=$cphoto('cleanup_race');$raceOld=$cget('cleanup_race');
 $r=$ct->issue($cs,$ck(),'cleanup_race',['size'=>strlen($cbytes)],(int)$raceOld['revision'])['data'];
-$ct->upload($cs,substr($r['url'],strpos($r['url'],'token=')+6),$cbytes,$cf);$ct->prepare($cs,'cleanup_race',$r['uploadId'],$cf);
+$ct->upload($cs,$r['uploadId'],$cbytes,$cf);$ct->prepare($cs,'cleanup_race',$r['uploadId'],$cf);
 // Wrong old jobs cannot bypass a fresh replacement deadline.
 $wrong=$cjob('cleanup_race',$raceOld['photo_key']);$cage();
 $ct->commit($cs,$ck(),'cleanup_race',$r['uploadId'],(int)$raceOld['revision'],$cf);
 check($cstate($wrong)['created_at']>$raceOld['created_at']&&$cleanup->run($cu)['grace']>=2&&is_file($cf->path($raceOld['photo_key'])),'cleanup duplicate erroneous job restarts grace at actual replacement');
 $raceNow=$cget('cleanup_race');$next=$ct->issue($cs,$ck(),'cleanup_race',['size'=>strlen($cbytes)],(int)$raceNow['revision'])['data'];
-$ct->upload($cs,substr($next['url'],strpos($next['url'],'token=')+6),$cbytes,$cf);$ct->prepare($cs,'cleanup_race',$next['uploadId'],$cf);$cage();
+$ct->upload($cs,$next['uploadId'],$cbytes,$cf);$ct->prepare($cs,'cleanup_race',$next['uploadId'],$cf);$cage();
 $cactor=function(array $job)use($database,$security,$cr):array{
     $job+=['database'=>$database,'key'=>base64_encode($security->key),'root'=>$cr];
     $process=proc_open([PHP_BINARY,...(PHP_OS_FAMILY==='Windows'?['-d','extension_dir='.ini_get('extension_dir'),'-d','extension=pdo_mysql']:[]),__DIR__.'/photo-worker.php'],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);

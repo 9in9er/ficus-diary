@@ -6,10 +6,17 @@ $outsideFile=$outside.DIRECTORY_SEPARATOR.basename($filePath);file_put_contents(
 $linkMade=false;rename($filePath,$held);
 try{
     $linkMade=@symlink($outsideFile,$filePath);
-    if($linkMade)rejects(fn()=>$readService->open($rs,$activeToken,$readFiles),'file symlink escape rejected',404);
+    if($linkMade)rejects(fn()=>$readCurrent($rs,$etag),'file symlink escape rejected',404);
     elseif(PHP_OS_FAMILY!=='Windows')throw new RuntimeException('File symlink fixture unavailable');
     else echo "PHOTO_SYMLINK file symlink unavailable on Windows; directory reparse test follows\n";
 }finally{if($linkMade)unlink($filePath);rename($held,$filePath);}
+$hardlinkMade=false;rename($filePath,$held);
+try{
+    $hardlinkMade=@link($outsideFile,$filePath);
+    if($hardlinkMade)rejects(fn()=>$readCurrent($rs,$etag),'hardlinked photo cannot return 304 or stream',404);
+    elseif(PHP_OS_FAMILY!=='Windows')throw new RuntimeException('Hardlink fixture unavailable');
+    else echo "PHOTO_HARDLINK unavailable on Windows; Linux CI gate remains mandatory\n";
+}finally{if($hardlinkMade)unlink($filePath);rename($held,$filePath);}
 $directory=dirname($filePath);$directoryHold=$directory.'.synthetic-hold';rename($directory,$directoryHold);$linked=false;
 try{
     if(PHP_OS_FAMILY==='Windows'){
@@ -18,7 +25,7 @@ try{
         if(!is_resource($process))throw new RuntimeException('Directory junction fixture unavailable');fclose($pipes[0]);stream_get_contents($pipes[1]);stream_get_contents($pipes[2]);fclose($pipes[1]);fclose($pipes[2]);$linked=proc_close($process)===0;
     }else $linked=symlink($outside,$directory);
     if(!$linked)throw new RuntimeException('Directory link fixture unavailable');
-    rejects(fn()=>$readService->open($rs,$activeToken,$readFiles),'directory symlink or junction escape rejected',404);
+    rejects(fn()=>$readCurrent($rs,$etag),'directory symlink or junction escape rejected',404);
 }finally{
     if($linked){if(PHP_OS_FAMILY==='Windows')rmdir($directory);else unlink($directory);}
     rename($directoryHold,$directory);

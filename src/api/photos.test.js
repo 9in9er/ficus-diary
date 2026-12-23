@@ -1,104 +1,115 @@
 import { ApiError, SqlApiClient } from './client';
-import { PhotoLinks } from './photos';
+import { PhotoImages, PhotoApi, photoPath } from './photos';
 import { SqlPhotos } from './photoOperations';
 
 beforeAll(() => Object.defineProperty(globalThis, 'crypto', { configurable: true, value: require('crypto').webcrypto }));
 const file = new Blob(['synthetic'], { type: 'image/webp' });
 const item = (id = 'p1', variant = 'thumbnail', photoGeneration = 1) => ({ plantId: id, variant, photoGeneration });
 const signal = () => new AbortController().signal;
-const syntheticLink = read => ({ ...read, state: 'local', url: '/api/v1/photo-files?token=synthetic-' + read.plantId, expiresIn: 600 });
 const parent = { id: 'id-1', revision: 1, photoGeneration: 1, photoKey: 'old-key' };
 const plant = { ...parent, revision: 2, photoGeneration: 2, photoKey: 'new-key' };
 
 function reads() {
-  const api = { links: jest.fn(async items => ({ owner: 'user-1', items: items.map(value => value.plantId === 'missing' ? { ...value, state: 'unavailable' } : syntheticLink(value)) })) };
-  return { api, links: new PhotoLinks(api, 'user-1') };
+  const api = { file: jest.fn(async () => file) };
+  return { api, images: new PhotoImages(api) };
 }
 
-describe('SQL signed photo cache', () => {
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
-
-  test('50 visible thumbnails share bounded batches, duplicates join and full is separate', async () => {
-    const { api, links } = reads();
-    const items = Array.from({ length: 50 }, (_, index) => item('p' + index));
-    const promises = items.map(value => links.read(value, signal()));
-    const duplicate = links.read(items[0], signal());
-    expect(api.links).not.toHaveBeenCalled();
-    jest.advanceTimersByTime(16);
-    expect(await duplicate).toEqual(await promises[0]);
-    await Promise.all(promises);
-    expect(api.links.mock.calls.map(([batch]) => batch.length)).toEqual([30, 20]);
-    expect(api.links.mock.calls.flatMap(([batch]) => batch).every(value => value.variant === 'thumbnail')).toBe(true);
-    await links.read(items[0], signal());
-    expect(api.links).toHaveBeenCalledTimes(2);
-    const original = links.read(item('p0', 'original'), signal());
-    jest.advanceTimersByTime(16);
-    await original;
-    expect(api.links.mock.calls[2][0]).toEqual([item('p0', 'original')]);
+describe('SQL photo scheduling', () => {
+  beforeEach(() => {
+    URL.createObjectURL = jest.fn(() => 'blob:synthetic');
+    URL.revokeObjectURL = jest.fn();
   });
 
-  test('one partial failure permits independent success and expiry respects server TTL minus safety margin', async () => {
-    const { api, links } = reads();
-    const missing = expect(links.read(item('missing'), signal())).rejects.toMatchObject({ status: 404 });
-    const good = links.read(item(), signal());
-    jest.advanceTimersByTime(16);
-    await missing;
-    const value = await good;
-    jest.setSystemTime(value.refreshAt - 1);
-    expect(await links.read(item(), signal())).toEqual(value);
-    expect(api.links).toHaveBeenCalledTimes(1);
-    jest.setSystemTime(value.refreshAt);
-    const fresh = links.read(item(), signal());
-    jest.advanceTimersByTime(16);
-    expect((await fresh).refreshAt).toBeGreaterThan(value.refreshAt);
-    expect(api.links).toHaveBeenCalledTimes(2);
+  test('direct URLs contain only identity and generation', () => {
+    expect(photoPath(item())).toBe('/api/v1/plants/p1/photo?variant=thumbnail&photoGeneration=1');
+    expect(() => photoPath(item('../private'))).toThrow();
   });
 
-  test('change invalidates one generation, clear aborts and drops a late response', async () => {
-    const { api, links } = reads();
-    const first = [item(), item('unaffected')].map(value => links.read(value, signal()));
-    jest.advanceTimersByTime(16);
-    await Promise.all(first);
-    links.changed({ id: 'p1', photoGeneration: 2 });
-    await links.read(item('unaffected'), signal());
+  test('duplicates share one active response; unmount cancels and remount revalidates', async () => {
+    const { api, images } = reads();
+    const first = new AbortController(), second = new AbortController();
+    const a = images.read(item(), first.signal), b = images.read(item(), second.signal);
+    expect(await a).toBe(await b);
+    expect(api.file).toHaveBeenCalledTimes(1);
+    first.abort();
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    second.abort();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:synthetic');
+    await images.read(item(), signal());
+    expect(api.file).toHaveBeenCalledTimes(2);
+    images.clear();
+  });
+
+  test('visible cards precede originals and nearby cards; concurrency is bounded', async () => {
+    const { api, images } = reads();
+    const started = [];
+    let active = 0, peak = 0;
+    api.file.mockImplementation(async value => {
+      started.push(value.plantId);
+      active++; peak = Math.max(peak, active);
+      await new Promise(resolve => setTimeout(resolve, 750));
+      active--; return file;
+    });
+    const jobs = [images.read(item('near'), signal(), 2), images.read(item('full','original'), signal(), 1),
+      ...Array.from({ length: 5 }, (_, i) => images.read(item('v' + i), signal(), 0))];
+    await Promise.all(jobs);
+    expect(started).toEqual(['v0','v1','v2','v3','v4','full','near']);
+    expect(peak).toBeLessThanOrEqual(4);
+    images.clear();
+  });
+
+  test('429 pauses other requests and no automatic retry on 404', async () => {
+    const { api, images } = reads();
+    const started = [];
+    api.file.mockImplementation(async value => {
+      started.push({ id: value.plantId, at: Date.now() });
+      if (started.length === 1) throw new ApiError(429, 'rate_limited', 1);
+      if (value.plantId === 'missing') throw new ApiError(404, 'photo_unavailable');
+      return file;
+    });
+    const first = images.read(item(), signal(), 0);
+    const missing = expect(images.read(item('missing'), signal(), 2)).rejects.toMatchObject({ status: 404 });
+    await first; await missing;
+    expect(started[1].at - started[0].at).toBeGreaterThanOrEqual(1000);
+    expect(started.filter(value => value.id === 'missing')).toHaveLength(1);
+    images.clear();
+  });
+
+  test('generation replacement and account invalidation cancel pending responses', async () => {
+    const { api, images } = reads();
     let finish;
-    api.links.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-    const current = item('p1', 'thumbnail', 2);
-    const aborted = expect(links.read(current, signal())).rejects.toMatchObject({ code: 'request_aborted' });
-    jest.advanceTimersByTime(16);
-    links.clear();
-    expect(api.links.mock.calls[1][1].aborted).toBe(true);
-    finish({ owner: 'user-1', items: [syntheticLink(current)] });
-    await aborted;
-    const next = links.read(current, signal());
-    jest.advanceTimersByTime(16);
-    await next;
-    expect(api.links).toHaveBeenCalledTimes(3);
+    api.file.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const rejected = expect(images.read(item(), signal())).rejects.toMatchObject({ code: 'request_aborted' });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    images.changed({ id: 'p1', photoGeneration: 2 });
+    expect(api.file.mock.calls[0][1].aborted).toBe(true);
+    finish(file); await rejected;
+    const queued = expect(images.read(item('other'), signal())).rejects.toMatchObject({ code: 'request_aborted' });
+    images.clear(); await queued;
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
 
-  test('aborting one waiter keeps a visible duplicate alive and rejects mismatched account', async () => {
-    const { api, links } = reads();
-    const controller = new AbortController();
-    const cancelled = expect(links.read(item(), controller.signal)).rejects.toMatchObject({ code: 'request_aborted' });
-    const visible = links.read(item(), signal());
-    controller.abort();
-    jest.advanceTimersByTime(16);
-    await cancelled;
-    await visible;
-    expect(api.links).toHaveBeenCalledTimes(1);
-    api.links.mockResolvedValueOnce({ owner: 'user-2', items: [syntheticLink(item('other'))] });
-    const wrongOwner = expect(links.read(item('other'), signal())).rejects.toMatchObject({ code: 'invalid_response' });
-    jest.advanceTimersByTime(16);
-    await wrongOwner;
+  test.each([401, 403, 404, 409])('HTTP %i is final for one request', async status => {
+    const { api, images } = reads();
+    api.file.mockRejectedValue(new ApiError(status, 'photo_unavailable'));
+    await expect(images.read(item(), signal())).rejects.toMatchObject({ status });
+    expect(api.file).toHaveBeenCalledTimes(1);
+    images.clear();
+  });
+
+  test('temporary network errors have a finite retry budget', async () => {
+    const { api, images } = reads();
+    api.file.mockRejectedValue(new ApiError(0, 'network_error'));
+    await expect(images.read(item(), signal())).rejects.toMatchObject({ code: 'network_error' });
+    expect(api.file).toHaveBeenCalledTimes(3);
+    images.clear();
   });
 });
-
 function uploads() {
   const client = new SqlApiClient(jest.fn(), 'https://localhost:3443');
   const api = {
     client, draft: jest.fn(async () => ({ plant: parent, state: 'draft' })), cancel: jest.fn(async () => ({ id: parent.id, state: 'cancelled' })),
-    ticket: jest.fn(async () => ({ uploadId: 'upload-1', expiresIn: 120, url: '/api/v1/photo-files?token=synthetic' })),
+    ticket: jest.fn(async () => ({ uploadId: 'upload-1', expiresIn: 120, url: '/api/v1/photo-uploads/00000000-0000-4000-8000-000000000001/content' })),
     put: jest.fn(async () => {}), prepare: jest.fn(async () => {}), commit: jest.fn(async () => plant),
     change: jest.fn(async () => plant), externalCreate: jest.fn(async () => plant),
   };

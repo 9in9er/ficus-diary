@@ -57,10 +57,10 @@ rejects(fn()=>$drafts->get($otherSession['token'],$draftId),'foreign draft read 
 rejects(fn()=>$drafts->cancel($otherSession['token'],$dk(),$draftId),'foreign draft cancel isolated',404);
 rejects(fn()=>$drafts->ticket($otherSession['token'],$dk(),$draftId,['size'=>strlen($source)],1),'foreign draft ticket isolated',404);
 $uploadDraft=function(string $id,bool $prepare=true)use($drafts,$ds,$dk,$source,$draftFiles,$photoTickets):array{
-    $t=$drafts->ticket($ds,$dk(),$id,['size'=>strlen($source)],1)['data'];$token=substr($t['url'],strpos($t['url'],'token=')+6);
+    $t=$drafts->ticket($ds,$dk(),$id,['size'=>strlen($source)],1)['data'];$token=$t['uploadId'];
     $photoTickets->upload($ds,$token,$source,$draftFiles);if($prepare)$photoTickets->prepare($ds,$id,$t['uploadId'],$draftFiles);return $t+['token'=>$token];
 };
-$ticket=$drafts->ticket($ds,$dk(),$draftId,['size'=>strlen($source)],1)['data'];$token=substr($ticket['url'],strpos($ticket['url'],'token=')+6);
+$ticket=$drafts->ticket($ds,$dk(),$draftId,['size'=>strlen($source)],1)['data'];$token=$ticket['uploadId'];
 rejects(fn()=>$photoTickets->upload($ds,$token,str_repeat('x',strlen($source)),$draftFiles),'corrupt draft PUT rejected',400);
 check($drafts->get($ds,$draftId)['plant']['description']===$form['description']&&$repo->get('draft_owner',$draftId)===null,'recoverable upload error retains form without visible plant');
 $db->execute('UPDATE photo_uploads SET expires_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE id=?',[$ticket['uploadId']]);

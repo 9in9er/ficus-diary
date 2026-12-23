@@ -10,10 +10,10 @@ final class Api
         $requestId=bin2hex(random_bytes(16));$started=microtime(true);$route='unmatched';$stream=null;
         $responseHeaders=['Content-Type'=>'application/json; charset=utf-8','Cache-Control'=>'no-store','Referrer-Policy'=>'no-referrer','X-Content-Type-Options'=>'nosniff','X-Request-ID'=>$requestId];
         try {
-            $limit=$this->photoApi&&$path==='/api/v1/photo-files'&&$method==='PUT'?\Ficus\LocalFiles::MAX_BYTES:262144;
+            $limit=$this->photoApi&&PhotoApi::isBinaryUpload($method,$path)?\Ficus\LocalFiles::MAX_BYTES:262144;
             if (strlen($body)>$limit || strlen($path)>2048) throw new HttpError(413,'request_too_large');
             if($this->readOnly&&$method!=='GET'&&!($method==='POST'&&in_array($path,[
-                '/api/v1/photo-links','/api/v1/auth/login','/api/v1/auth/logout',
+                '/api/v1/auth/login','/api/v1/auth/logout',
                 '/api/v1/auth/activation/start','/api/v1/auth/activation/finish',
             ],true)))throw new HttpError(503,'maintenance_read_only');
             if($this->exportApi&&$path===AccountExportApi::PATH){
@@ -25,6 +25,7 @@ final class Api
                 $route='/api/v1/photo-domain';$reply=$this->photoApi->dispatch($method,$path,array_change_key_case($headers,CASE_LOWER),$cookies,$query,$body);
                 $status=$reply['status']??200;
                 if(isset($reply['stream'])){$stream=$reply['stream'];$responseHeaders=array_replace($responseHeaders,$reply['headers'],['Content-Length'=>(string)$reply['length']]);$payload=null;}
+                elseif($status===304){$responseHeaders=array_replace($responseHeaders,$reply['headers']);$payload=null;}
                 else $payload=['data'=>$reply['data'],'meta'=>['requestId'=>$requestId]];
             } elseif($this->domainApi?->handles($path)){
                 $route='/api/v1/plant-domain';$reply=$this->domainApi->dispatch($method,$path,array_change_key_case($headers,CASE_LOWER),$cookies,$query,$body);

@@ -87,7 +87,7 @@ final class LocalFiles
         try{
             $stat=fstat($stream);$this->path($key);clearstatcache(true,$path);$named=lstat($path);
             if(!$stat||!$named||($stat['mode']&0170000)!==0100000||$stat['dev']!==$named['dev']||$stat['ino']!==$named['ino']
-                ||realpath($path)!==$path||$stat['size']<12||$stat['size']>self::MAX_BYTES)throw new \RuntimeException('Photo file unavailable');
+                ||realpath($path)!==$path||$stat['nlink']!==1||$named['nlink']!==1||$stat['size']<12||$stat['size']>self::MAX_BYTES)throw new \RuntimeException('Photo file unavailable');
             $header=fread($stream,12);
             if(strlen($header)!==12||substr($header,0,4)!=='RIFF'||substr($header,8,4)!=='WEBP'||unpack('V',substr($header,4,4))[1]+8!==$stat['size']||fseek($stream,0)!==0)throw new \RuntimeException('Photo file unavailable');
             return ['stream'=>$stream,'length'=>$stat['size']];
