@@ -28,7 +28,7 @@ import { displayForecast, operativeDelete, useAccountDay } from './carePresentat
 const Context = createContext(null);
 export const useSqlPlants = () => useContext(Context);
 export function plantError(error) {
-  if (error?.code === 'collection_page_changed') return 'Список растений изменился. Повторите загрузку с первой страницы.';
+  if (error?.code === 'collection_page_changed') return 'Список растений изменился. Повторите загрузку, чтобы обновить его.';
   return ({ photo_result_pending: 'Сервер мог уже сохранить фото. Продолжите сохранение, чтобы уточнить результат.', invalid_external_photo: 'Ссылка должна вести на изображение по HTTPS.', invalid_photo_size: 'Подготовленное фото должно быть в формате WebP и не больше 5 МБ.', request_too_large: 'Файл превышает допустимый размер 5 МБ.', invalid_photo_upload: 'Не удалось прочитать изображение. Выберите другой файл.', photo_upload_quota: 'Достигнут лимит загрузок фотографий. Повторите позже.', photo_draft_unavailable: 'Срок действия черновика истёк. Отмените загрузку и сохраните форму заново.', pending_mutation: 'Результат предыдущего запроса неизвестен. Повторите его с прежними данными перед изменением формы.', plant_quota: 'Достигнут лимит растений.', note_quota: 'Достигнут лимит заметок. Существующие записи сохранены.', note_budget: 'Достигнут общий лимит текста заметок.', watering_cycle_conflict: 'Цикл полива изменился. Обновите данные и откройте проверку заново.', care_entry_unavailable: 'Запись недоступна для удаления. Обновите историю.', care_history_version_mismatch: 'Обновите приложение перед записью ухода.', revision_conflict: 'Растение изменилось в другой вкладке. Ваши данные сохранены. Загрузите актуальное состояние перед новым сохранением.', unavailable: 'Действие будет подключено на следующем этапе.' })[error?.code] || errorText(error);
 }
 function Provider({ children, client, identity, initialView = 'collection', initialCare = false }) {
@@ -153,6 +153,30 @@ function Notes({ plant, readOnly = false }) {
       <button className='btn btnToggle' disabled={loading || pending} onClick={() => void load(false, true)}>Загрузить актуальные заметки</button>}</p>}
   </PlantNotes>;
 }
+function CollectionPagination({ store, state }) {
+  const sentinel = useRef(null);
+  const automatic = typeof IntersectionObserver === 'function';
+  const available = !state.loading && state.nextOffset < state.total;
+  const observe = automatic && available && !state.loadingMore && !state.moreError;
+  useEffect(() => {
+    if (!observe || !sentinel.current) return;
+    let active = true;
+    const observer = new IntersectionObserver(entries => {
+      if (active && entries.some(entry => entry.isIntersecting)) void store.load(true);
+    }, { rootMargin: '600px 0px' });
+    observer.observe(sentinel.current);
+    return () => { active = false; observer.disconnect(); };
+  }, [store, observe, state.nextOffset, state.view]);
+  if (state.loadingMore) return <p className='startMessage' role='status'>Загружаем…</p>;
+  if (state.moreError) return <div>
+    <p className='formError' role='alert'>{plantError(state.moreError)}</p>
+    <button className='btn btnToggle' onClick={() => { void store.load(true); }}>Повторить дозагрузку</button>
+  </div>;
+  if (!available) return null;
+  return automatic ? <div ref={sentinel} style={{ height: 1 }} aria-hidden='true' />
+    : <button className='btn btnToggle' onClick={() => { void store.load(true); }}>Показать ещё</button>;
+}
+
 function Collection({ isWishlist = false }) {
   const { store, state, photos, care, analytics } = useSqlPlants(), add = useForm(isWishlist), editor = useForm(isWishlist); const layout = usePlantGridLayout();
   const [showArchive, setShowArchive] = useState(false), [archiveTab, setArchiveTab] = useState('sold'), [wishTrash, setWishTrash] = useState(false), [sellingPlant, setSellingPlant] = useState(null), [feedback, setFeedback] = useState('');
@@ -283,7 +307,6 @@ function Collection({ isWishlist = false }) {
     <div className={`plantListWrap plantListWrap--columns-${visible} ${compact ? 'plantListWrap--compact' : ''} ${!isWishlist && prefs.plantsMobileCompact ? 'plantListWrap--mobile-compact' : ''}`} role='list' aria-label={isWishlist ? 'Вишлист' : 'Растения'}>
       {items.map(plant => isWishlist ? <WishlistCard key={plant.id} plant={plant} actions={actions} editor={editor} sqlMode isTrash={showTrash} isPending={pending.has(plant.id)} onAcquired={() => setFeedback('Перемещение выполнено.')} runAction={work => run(plant.id, work)} /> : <PlantCard key={plant.id} plant={plant} actions={actions} editor={editor} sqlMode onStatistics={plant => setStatisticsPlant({ plant, tab: 'statistics' })} onArchive={plant => setStatisticsPlant({ plant, tab: 'history' })} wateringForecast={displayForecast(plant)} timezone={state.settings?.timezone} notesPanel={<Notes plant={plant} readOnly={showSold || showTrash} />} isTrash={showTrash} isPending={pending.has(plant.id)} onSale={() => { if (store.hasPending('plant:' + plant.id)) setError('Сначала повторите незавершённое действие.'); else setSellingPlant(plant); }} runAction={work => run(plant.id, work)} />)}
     </div>
-    {state.moreError && <p className='formError' role='alert'>{plantError(state.moreError)}</p>}
-    {!state.loading && state.nextOffset < state.total && <button className='btn btnToggle' disabled={state.loadingMore} onClick={() => { void store.load(true); }}>{state.loadingMore ? 'Загружаем…' : state.moreError ? 'Повторить дозагрузку' : 'Показать ещё'}</button>}
+    {currentView && <CollectionPagination store={store} state={state} />}
   </div><ScrollToTop /><Footer /></>;
 }
