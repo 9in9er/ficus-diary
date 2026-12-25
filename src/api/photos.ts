@@ -71,14 +71,32 @@ interface Pending {
   attempts: number;
   controller?: AbortController;
   url?: string;
+  thumbnail?: Blob;
+  validatedAt?: number;
 }
 const readKey = ({ plantId, photoGeneration, variant }: PhotoRead) => JSON.stringify([plantId, photoGeneration, variant]);
 const cancelled = () => new ApiError(0, 'request_aborted');
 export const PHOTO_CONCURRENCY = 4;
 export const PHOTO_START_INTERVAL = 125;
 
+interface HeldThumbnail {
+  blob: Blob;
+  mount: AbortSignal;
+  item: PhotoRead;
+  validatedAt: number;
+  cleanup: () => void;
+}
+const MAX_HELD = 24;
+const MAX_HELD_BYTES = 1 * 1024 * 1024;
+const MAX_AGE = 12000;
+
 /** Active subscribers share an object URL. New mounts revalidate through the HTTP cache. */
 export class PhotoImages {
+  // This pool counts compressed blobs only. No offscreen image URL is kept alive.
+  // Remounts, retries and different account scopes must go back through HTTP.
+  private held = new Map<string, HeldThumbnail>();
+  private heldBytes = 0;
+  private boundary = 0;
   private entries = new Map<string, Pending>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private active = 0;
@@ -87,10 +105,58 @@ export class PhotoImages {
   private pausedUntil = 0;
   constructor(private api: PhotoApi) {}
 
-  read(item: PhotoRead, signal: AbortSignal, priority = 2): Promise<string> {
+  private release(key: string) {
+    const saved = this.held.get(key);
+    if (!saved) return;
+    this.held.delete(key);
+    this.heldBytes -= saved.blob.size;
+    saved.cleanup();
+  }
+
+  forgetRecent = () => {
+    this.boundary++;
+    for (const key of this.held.keys()) this.release(key);
+    for (const entry of this.entries.values()) entry.thumbnail = undefined;
+  };
+
+  private reusable() {
+    return typeof document !== 'undefined' && !document.hidden && navigator.onLine
+      && this.api.client.canHoldThumbnail();
+  }
+
+  private keep(key: string, entry: Pending, mount: AbortSignal) {
+    const { thumbnail, validatedAt } = entry;
+    if (!thumbnail || validatedAt === undefined || !thumbnail.size || thumbnail.size > MAX_HELD_BYTES
+      || mount.aborted || !this.reusable() || !entry.url) return;
+    const age = Date.now() - validatedAt;
+    if (age < 0 || age >= MAX_AGE) return;
+    while (this.held.size >= MAX_HELD || this.heldBytes + thumbnail.size > MAX_HELD_BYTES) {
+      this.release(this.held.keys().next().value!);
+    }
+    const expire = () => this.release(key);
+    const timer = setTimeout(expire, MAX_AGE - age);
+    mount.addEventListener('abort', expire, { once: true });
+    this.held.set(key, { item: entry.item, blob: thumbnail, validatedAt, mount, cleanup: () => {
+      clearTimeout(timer);
+      mount.removeEventListener('abort', expire);
+    } });
+    this.heldBytes += thumbnail.size;
+  }
+
+  read(item: PhotoRead, signal: AbortSignal, priority = 2, mount?: AbortSignal): Promise<string> {
     if (signal.aborted) return Promise.reject(cancelled());
     const key = readKey(item);
     const entry: Pending = this.entries.get(key) ?? { item, waiters: new Set<Waiter>(), priority, readyAt: 0, attempts: 0 };
+    const saved = this.held.get(key);
+    if (saved) {
+      this.release(key);
+      const age = Date.now() - saved.validatedAt;
+      if (mount === saved.mount && !mount.aborted && this.reusable() && age >= 0 && age < MAX_AGE) {
+        entry.url = URL.createObjectURL(saved.blob);
+        entry.thumbnail = saved.blob;
+        entry.validatedAt = saved.validatedAt;
+      }
+    }
     entry.priority = Math.min(entry.priority, priority);
     this.entries.set(key, entry);
     return new Promise((resolve, reject) => {
@@ -100,7 +166,10 @@ export class PhotoImages {
         cleanup();
         entry.waiters.delete(waiter);
         reject(cancelled());
-        if (!entry.waiters.size) this.drop(key, entry);
+        if (!entry.waiters.size) {
+          if (mount) this.keep(key, entry, mount);
+          this.drop(key, entry);
+        }
         else entry.priority = Math.min(...Array.from(entry.waiters, member => member.priority));
       };
       entry.waiters.add(waiter);
@@ -119,12 +188,16 @@ export class PhotoImages {
   }
 
   changed(plant: PhotoIdentity) {
+    for (const [key, { item }] of this.held) {
+      if (item.plantId === plant.id && item.photoGeneration < plant.photoGeneration) this.release(key);
+    }
     for (const [key, entry] of this.entries) {
       if (entry.item.plantId === plant.id && entry.item.photoGeneration < plant.photoGeneration) this.drop(key, entry);
     }
   }
 
   clear() {
+    this.forgetRecent();
     for (const [key, entry] of this.entries) this.drop(key, entry);
     clearTimeout(this.timer);
     this.timer = undefined;
@@ -178,12 +251,18 @@ export class PhotoImages {
     entry.attempts++;
     this.active++;
     try {
+      const started = Date.now(), boundary = this.boundary;
       const blob = await this.api.file(entry.item, controller.signal);
       if (this.entries.get(key) !== entry) return;
+      if (entry.item.variant === 'thumbnail' && boundary === this.boundary && this.reusable()) {
+        entry.thumbnail = blob;
+        entry.validatedAt = started;
+      }
       entry.url = URL.createObjectURL(blob);
       entry.waiters.forEach(waiter => waiter.resolve(entry.url!));
     } catch (error) {
       if (this.entries.get(key) !== entry) return;
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) this.forgetRecent();
       const transient = error instanceof ApiError && (error.status === 429 || [502, 503, 504].includes(error.status) || ['network_error', 'request_timeout'].includes(error.code));
       if (transient) {
         const delay = Math.max(500 * 2 ** (entry.attempts - 1) + Math.random() * 250, (error.retryAfter ?? 0) * 1000);

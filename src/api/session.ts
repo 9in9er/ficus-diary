@@ -4,12 +4,14 @@ export interface AuthState {
   user: SqlUser | null;
   error: ApiError | null;
   accountDeletionEnabled?: boolean;
+  verified?: { focus: boolean };
 }
 /** Context owns no bearer/CSRF. This coordinator suppresses late account responses. */
 export class SqlSession {
   private epoch = 0; private disposed = false; private busy = false; private pendingLogout = false;
   private listeners = new Set<(s: AuthState) => void>();
   private state: AuthState = { status: 'checking', user: null, error: null };
+  private forceRefresh = false;
   private refreshAfterBusy = false;
   private finish(): void { this.busy = false; if (this.refreshAfterBusy && !this.disposed) { this.refreshAfterBusy = false; void this.check(); } }
   constructor(public readonly api: SqlAuthApi, private broadcast: (type: 'logout' | 'changed') => void = () => {}) {
@@ -17,16 +19,24 @@ export class SqlSession {
   }
   subscribe(fn: (s: AuthState) => void): () => void { this.listeners.add(fn); fn(this.state); return () => this.listeners.delete(fn); }
   private publish(state: AuthState): void { if (!this.disposed) { this.state = state; this.listeners.forEach(fn => fn(state)); } }
-  private install(data: SessionData): void {
-    this.api.client.setCsrf(data.csrfToken);
+  private install(data: SessionData, background = false, focus = false): void {
+    const sameSession = this.api.client.sameSession(data.csrfToken);
+    this.api.client.setCsrf(data.csrfToken, data.expiresAt);
     const value = data.user;
     const user = value === null ? null : { id: value.id, email: value.email, emailVerified: value.emailVerified, role: value.role, status: value.status, revision: value.revision };
     if (user && (typeof user.id !== 'string' || typeof user.email !== 'string' || typeof user.emailVerified !== 'boolean' || !['member', 'admin'].includes(user.role) || !Number.isSafeInteger(user.revision) || user.revision < 1 || user.status !== 'active')) throw new ApiError(0, 'invalid_response');
     const accountDeletionEnabled = data.accountDeletionEnabled ?? this.state.accountDeletionEnabled;
-    this.publish({ status: user ? 'authenticated' : 'anonymous', user, error: null, accountDeletionEnabled });
+    const previous = this.state.user;
+    const unchanged = user && previous && sameSession && this.state.status === 'authenticated'
+      && (Object.keys(user) as Array<keyof SqlUser>).every(field => user[field] === previous[field]);
+    const verified = background && user && previous?.id === user.id ? { focus: focus && !!unchanged } : undefined;
+    this.forceRefresh = false;
+    this.publish({ status: user ? 'authenticated' : 'anonymous', user: unchanged ? previous : user, error: null, accountDeletionEnabled, verified });
   }
-  async check(background = false): Promise<void> {
+  async check(background = false, focus = false): Promise<void> {
     if (this.disposed || this.busy) return;
+    // A concurrent focus check may supersede the response, but never downgrade a reconnect.
+    if (!focus) this.forceRefresh = true;
     const previousUser = this.state.user;
     const retain = background && (previousUser !== null || this.state.status === 'anonymous');
     const epoch = ++this.epoch;
@@ -43,8 +53,8 @@ export class SqlSession {
         await this.api.logout(); data = await this.api.session();
       }
       if (epoch === this.epoch && !this.disposed) {
-        if (retain && previousUser?.id !== data.user?.id) this.api.client.invalidate();
-        this.install(data);
+        if (retain && (previousUser?.id !== data.user?.id || !this.api.client.sameSession(data.csrfToken))) this.api.client.invalidate();
+        this.install(data, retain, focus && !this.forceRefresh);
       }
     } catch (error) { if (epoch === this.epoch && !this.disposed) this.publish({ status: 'error', user: retain ? this.state.user : null, error: error as ApiError }); }
   }

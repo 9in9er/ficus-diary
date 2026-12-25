@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isHttpsPhotoUrl } from '../utils/photoUrl';
 import PlantPhotoView from '../components/PlantPhotoView';
 
@@ -9,10 +9,18 @@ function useSqlPhoto(plant, enabled, variant, priority) {
   const { id, photoGeneration, photoKey, photo } = plant;
   const [result, setResult] = useState(null);
   const active = useRef(null);
+  const mount = useRef(null);
   const identity = JSON.stringify([id, photoGeneration, variant, photoKey, photo]);
   const [retryState, setRetryState] = useState(null);
   const attempt = retryState?.identity === identity ? retryState.count : 0;
   const current = result?.identity === identity && result.links === links && result.attempt === attempt ? result : null;
+
+  useLayoutEffect(() => {
+    if (!links || !photoKey || variant !== 'thumbnail') return undefined;
+    const card = new AbortController();
+    mount.current = card.signal;
+    return () => { card.abort(); mount.current = null; };
+  }, [links, identity, photoKey, variant, attempt, plant.deletedAt]);
 
   useEffect(() => {
     if (!enabled || !photoKey || !links || !Number.isSafeInteger(photoGeneration)) return undefined;
@@ -22,7 +30,7 @@ function useSqlPhoto(plant, enabled, variant, priority) {
     const scope = { identity, links, attempt };
     const resolve = async () => {
       try {
-        const url = await links.read(request, controller.signal, variant === 'original' ? 1 : 2);
+        const url = await links.read(request, controller.signal, variant === 'original' ? 1 : 2, mount.current);
         if (!controller.signal.aborted) setResult({ ...scope, url });
       } catch {
         if (!controller.signal.aborted) setResult({ ...scope, failed: true });
@@ -43,6 +51,7 @@ function useSqlPhoto(plant, enabled, variant, priority) {
     revision: attempt,
     retry: reset,
     onError: () => {
+      links?.forgetRecent();
       setResult({ identity, links, attempt, failed: true });
     },
   };

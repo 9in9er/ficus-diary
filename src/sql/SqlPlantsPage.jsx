@@ -31,7 +31,7 @@ export function plantError(error) {
   if (error?.code === 'collection_page_changed') return 'Список растений изменился. Повторите загрузку, чтобы обновить его.';
   return ({ photo_result_pending: 'Сервер мог уже сохранить фото. Продолжите сохранение, чтобы уточнить результат.', invalid_external_photo: 'Ссылка должна вести на изображение по HTTPS.', invalid_photo_size: 'Подготовленное фото должно быть в формате WebP и не больше 5 МБ.', request_too_large: 'Файл превышает допустимый размер 5 МБ.', invalid_photo_upload: 'Не удалось прочитать изображение. Выберите другой файл.', photo_upload_quota: 'Достигнут лимит загрузок фотографий. Повторите позже.', photo_draft_unavailable: 'Срок действия черновика истёк. Отмените загрузку и сохраните форму заново.', pending_mutation: 'Результат предыдущего запроса неизвестен. Повторите его с прежними данными перед изменением формы.', plant_quota: 'Достигнут лимит растений.', note_quota: 'Достигнут лимит заметок. Существующие записи сохранены.', note_budget: 'Достигнут общий лимит текста заметок.', watering_cycle_conflict: 'Цикл полива изменился. Обновите данные и откройте проверку заново.', care_entry_unavailable: 'Запись недоступна для удаления. Обновите историю.', care_history_version_mismatch: 'Обновите приложение перед записью ухода.', revision_conflict: 'Растение изменилось в другой вкладке. Ваши данные сохранены. Загрузите актуальное состояние перед новым сохранением.', unavailable: 'Действие будет подключено на следующем этапе.' })[error?.code] || errorText(error);
 }
-function Provider({ children, client, identity, initialView = 'collection', initialCare = false }) {
+function Provider({ children, client, identity, verified, initialView = 'collection', initialCare = false }) {
   const [store] = useState(() => new PlantStore(new PlantApi(client), initialView, !initialCare));
   const [photos] = useState(() => new SqlPhotos(new PhotoApi(client, store.api), store, identity.id));
   const [startOnMount] = useState(!initialCare);
@@ -40,7 +40,7 @@ function Provider({ children, client, identity, initialView = 'collection', init
   const [state, setState] = useState(null);
   const [noteTexts, setNoteTexts] = useState({});
   const [accountGeneration, setAccountGeneration] = useState(0);
-  const previous = useRef(identity);
+  const lastCheck = useRef(verified);
   useEffect(() => {
     const unsubscribe = store.subscribe(setState);
     const unsubscribeChanges = store.onChange(change => analytics.invalidate(change));
@@ -48,20 +48,40 @@ function Provider({ children, client, identity, initialView = 'collection', init
     return () => { unsubscribe(); unsubscribeChanges(); analytics.dispose(); photos.dispose(); care.dispose(); store.dispose(); };
   }, [store, photos, care, analytics, startOnMount]);
   useEffect(() => client.registerCache(() => { setNoteTexts({}); setAccountGeneration(value => value + 1); }), [client]);
+  useEffect(() => {
+    const forget = photos.links.forgetRecent;
+    window.addEventListener('blur', forget);
+    window.addEventListener('focus', forget);
+    window.addEventListener('pagehide', forget);
+    window.addEventListener('offline', forget);
+    document.addEventListener('visibilitychange', forget);
+    return () => {
+      window.removeEventListener('blur', forget);
+      window.removeEventListener('focus', forget);
+      window.removeEventListener('pagehide', forget);
+      window.removeEventListener('offline', forget);
+      document.removeEventListener('visibilitychange', forget);
+    };
+  }, [photos]);
   const refresh = useCallback(() => { if (care.active) void care.load(); else void store.refresh(); }, [care, store]);
-  useEffect(() => { if (previous.current !== identity) { previous.current = identity; refresh(); } }, [identity, refresh]);
+  useEffect(() => {
+    if (!verified || lastCheck.current === verified) return;
+    lastCheck.current = verified;
+    if (verified.focus && !care.active) store.onFocus();
+    else refresh();
+  }, [verified, care, store, refresh]);
   const refreshDay = useCallback(() => { analytics.invalidate({ kind: 'care' }); refresh(); }, [analytics, refresh]);
   useAccountDay(state?.settings?.timezone, refreshDay);
   return <Context.Provider value={{ store, state, care, photos, analytics, noteTexts, setNoteTexts }}><SqlPhotoContext.Provider key={accountGeneration} value={photos.links}>{state ? children : <p>Загружаем коллекцию…</p>}</SqlPhotoContext.Provider></Context.Provider>;
 }
 export function SqlPlantDomain({ children }) {
-  const { apiClient, user } = useAuth();
+  const { apiClient, user, verified } = useAuth();
   const { pathname } = useLocation();
-  return apiClient ? <Provider key={user.id} client={apiClient} identity={user}
+  return apiClient ? <Provider key={user.id} client={apiClient} identity={user} verified={verified}
     initialView={pathname === '/wishlist' ? 'wishlist' : 'collection'} initialCare={pathname === '/care'}>{children}</Provider>
     : <p>Проверяем сессию…</p>;
 }
-export default function SqlPlantsPage({ isWishlist = false }) { const shared = useContext(Context), { apiClient, user } = useAuth(); const page = <Collection key={isWishlist ? 'wishlist' : 'collection'} isWishlist={isWishlist} />; return shared ? page : apiClient ? <Provider key={user.id} client={apiClient} identity={user} initialView={isWishlist ? 'wishlist' : 'collection'}>{page}</Provider> : <p>Проверяем сессию…</p>; }
+export default function SqlPlantsPage({ isWishlist = false }) { const shared = useContext(Context), { apiClient, user, verified } = useAuth(); const page = <Collection key={isWishlist ? 'wishlist' : 'collection'} isWishlist={isWishlist} />; return shared ? page : apiClient ? <Provider key={user.id} client={apiClient} identity={user} verified={verified} initialView={isWishlist ? 'wishlist' : 'collection'}>{page}</Provider> : <p>Проверяем сессию…</p>; }
 const blank = () => ({ name: '', acquiredAt: '', price: '', description: '', links: '', wateringSettings: { mode: 'smart' } });
 export function fieldsFromDraft(draft, wishlist = false) { return { name: draft.name, acquiredAt: draft.acquiredAt || null, price: draft.price === '' ? null : draft.price, description: draft.description, links: draft.links.split('\n').map(link => link.trim()).filter(Boolean), ...(!wishlist ? { wateringSettings: draft.wateringSettings } : {}) }; }
 const draftFromPlant = plant => ({ name: plant.name, acquiredAt: plant.acquiredAt ?? '', price: plant.price ?? '', description: plant.description ?? '', links: plant.links.join('\n'), wateringSettings: plant.wateringSettings || { mode: 'smart' }, wateringLog: plant.wateringLog, hasSale: !!plant.soldAt, soldAt: plant.soldAt || '', salePrice: plant.salePrice ?? '' });

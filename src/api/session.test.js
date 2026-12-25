@@ -36,3 +36,52 @@ test('password change confirmation clears account caches, broadcasts logout and 
   expect(clear).toHaveBeenCalled();
   expect(s.last().status).toBe('anonymous');
 });
+test('verified focus reuses identity only for the same live session and account revision', async () => {
+  const s = setup();
+  await s.session.login(user.email, 'ephemeral');
+  const first = s.last().user, reset = jest.fn();
+  s.client.registerCache(reset);
+  s.api.session.mockResolvedValue({ user: { ...user }, csrfToken: csrf });
+  await s.session.check(true, true);
+  expect(s.last().user).toBe(first);
+  expect(s.last().verified.focus).toBe(true);
+  await s.session.check(true);
+  expect(s.last().verified.focus).toBe(false);
+  s.api.session.mockResolvedValueOnce({ user: { ...user, revision: 2 }, csrfToken: csrf });
+  await s.session.check(true, true);
+  expect(s.last().verified.focus).toBe(false);
+  expect(reset).not.toHaveBeenCalled();
+  s.api.session.mockResolvedValueOnce({ user, csrfToken: 'e'.repeat(64) });
+  await s.session.check(true, true);
+  expect(reset).toHaveBeenCalledTimes(1);
+  expect(s.last().verified.focus).toBe(false);
+  expect(s.api.session).toHaveBeenCalledTimes(4);
+  s.session.dispose();
+});
+
+test('thumbnail eligibility requires a known live session and ends at invalidation', () => {
+  const { client } = setup();
+  client.setCsrf(csrf);
+  expect(client.canHoldThumbnail()).toBe(false);
+  client.setCsrf(csrf, new Date(Date.now() - 1).toISOString());
+  expect(client.canHoldThumbnail()).toBe(false);
+  client.setCsrf(csrf, new Date(Date.now() + 60000).toISOString());
+  expect(client.canHoldThumbnail()).toBe(true);
+  client.invalidate(true);
+  expect(client.canHoldThumbnail()).toBe(false);
+});
+
+test('a later focus response cannot downgrade a concurrent online check', async () => {
+  const s = setup();
+  await s.session.login(user.email, 'ephemeral');
+  const data = { user, csrfToken: csrf };
+  let finish;
+  s.api.session.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(data);
+  const online = s.session.check(true);
+  await s.session.check(true, true);
+  expect(s.last().verified.focus).toBe(false);
+  finish(data); await online;
+  await s.session.check(true, true);
+  expect(s.last().verified.focus).toBe(true);
+  s.session.dispose();
+});

@@ -86,6 +86,9 @@ export class PlantStore {
   private unregister: () => void; private summaryVersion = 0; private summaryAbort: AbortController | null = null; private summaryDirty = true;
   private summaryFilter: DateFilter = {};
   private changeListeners = new Set<(change: PlantChange) => void>();
+  private refreshFlight?: Promise<void>;
+  private recent?: { selection: Selection; version: number; until: number };
+  private focusTimer?: ReturnType<typeof setTimeout>;
   private drafts = new Set<string>(); private refreshPending = false;
   get query(): Query { return this.selection().query; }
   set query(value: Query) { this.selection().query = value; }
@@ -192,11 +195,52 @@ export class PlantStore {
     else await this.afterCreate();
   }
   holdRefresh(id: string, dirty: boolean): void { if (dirty) this.drafts.add(id); else this.drafts.delete(id); if (!this.drafts.size && this.refreshPending && !this.disposed) { this.refreshPending = false; void this.refresh(); } }
-  async refresh(): Promise<void> {
-    if (this.disposed || !this.showingCollection) return;
-    if (this.drafts.size || this.busy.size) { this.refreshPending = true; return; }
-    try { await this.refreshSettings(); if (this.drafts.size || this.busy.size) { this.refreshPending = true; return; } this.selections.forEach(value => { value.dirty = true; }); this.invalidateFinance(); const sort = this.query.sort; this.applySort(); const view = this.active; if (sort !== this.query.sort) await this.load(false, true); else await this.refreshLoaded(); if (this.active === view && view === 'sold') await this.loadSummary(); }
-    catch (error) { this.emit({ error: error as ApiError }); }
+  // Only successful same-session focus checks may reuse a complete, unchanged traversal.
+  onFocus(): void {
+    if (this.disposed || !this.showingCollection || this.refreshFlight) return;
+    const recent = this.recent, current = this.selection();
+    if (recent && recent.selection === current && recent.version === current.version && !current.dirty
+      && !this.state.error && !this.state.moreError && Date.now() < recent.until) {
+      // A final reconciliation also picks up changes made elsewhere during the quiet period.
+      if (!this.focusTimer) this.focusTimer = setTimeout(() => {
+        this.focusTimer = undefined;
+        if (this.recent === recent && this.selection() === current && !document.hidden) void this.refresh();
+      }, recent.until - Date.now());
+      return;
+    }
+    void this.refresh();
+  }
+  refresh(): Promise<void> {
+    if (this.refreshFlight) return this.refreshFlight;
+    clearTimeout(this.focusTimer);
+    this.focusTimer = undefined;
+    this.recent = undefined;
+    if (this.disposed || !this.showingCollection) return Promise.resolve();
+    if (this.drafts.size || this.busy.size) { this.refreshPending = true; return Promise.resolve(); }
+    const task = this.reconcile().finally(() => { if (this.refreshFlight === task) this.refreshFlight = undefined; });
+    this.refreshFlight = task;
+    return task;
+  }
+  private async reconcile(): Promise<void> {
+    const epoch = this.epoch, started = Date.now(), settingsRevision = this.state.settings?.revision;
+    try {
+      await this.refreshSettings();
+      if (this.drafts.size || this.busy.size) { this.refreshPending = true; return; }
+      this.selections.forEach(value => { value.dirty = true; });
+      this.invalidateFinance();
+      const view = this.active, selection = this.selection(), version = selection.version;
+      const sort = this.query.sort, previous = this.state.items, total = this.state.total;
+      this.applySort();
+      await this.refreshLoaded();
+      if (this.active === view && view === 'sold') await this.loadSummary();
+      if (epoch === this.epoch && this.active === view && selection.version === version + 1
+        && !selection.dirty && !this.state.error && !this.state.moreError && sort === this.query.sort
+        && total === this.state.total && settingsRevision === this.state.settings?.revision
+        && previous.length === this.state.items.length && previous.every((item, index) => {
+          const next = this.state.items[index];
+          return item.id === next.id && item.revision === next.revision && item.photoGeneration === next.photoGeneration;
+        })) this.recent = { selection, version: selection.version, until: started + 15000 };
+    } catch (error) { if (epoch === this.epoch) this.emit({ error: error as ApiError }); }
   }
   private emit(patch: Partial<PlantState>): void { if (this.disposed) return; this.state = { ...this.state, ...patch }; this.state.items = this.ids.map(id => this.entities.get(id)!).filter(plant => plant && belongs(plant, this.active)); this.selection().state = this.state; this.listeners.forEach(fn => fn(this.state)); }
   private applySort(): void { if (this.active === 'collection') this.query.sort = this.state.settings?.preferences.plantsSortMode || 'date'; if (this.active === 'wishlist') this.query.sort = this.state.settings?.preferences.wishlistSortMode || 'date'; }
@@ -210,7 +254,18 @@ export class PlantStore {
   }
   private current(epoch: number): void { if (this.disposed || epoch !== this.epoch) throw new ApiError(0, 'stale_response'); }
   private upsert(plant: Plant): Plant { const current = this.entities.get(plant.id); if (current && current.revision > plant.revision) return current; this.entities.set(plant.id, plant); return plant; }
-  private clear(): void { ++this.epoch; ++this.summaryVersion; this.summaryAbort?.abort(); this.selections.forEach(value => value.abort?.abort()); this.selections.clear(); this.entities.clear(); this.attempts.clear(); this.busy.clear(); this.refreshPending = false; this.summaryDirty = true; this.summaryFilter = {}; this.emit(empty(this.active)); }
+  private clear(): void {
+    clearTimeout(this.focusTimer);
+    this.focusTimer = undefined;
+    this.recent = undefined;
+    this.refreshFlight = undefined;
+    ++this.epoch; ++this.summaryVersion;
+    this.summaryAbort?.abort();
+    this.selections.forEach(value => value.abort?.abort());
+    this.selections.clear(); this.entities.clear(); this.attempts.clear(); this.busy.clear();
+    this.refreshPending = false; this.summaryDirty = true; this.summaryFilter = {};
+    this.emit(empty(this.active));
+  }
   dispose(): void { this.clear(); this.disposed = true; this.unregister(); this.listeners.clear(); this.changeListeners.clear(); }
   async start(): Promise<void> {
     const epoch = this.epoch;
@@ -301,6 +356,10 @@ export class PlantStore {
     try { const result = await this.api.client.request<T>(path, { method, body, revision, idempotencyKey: attempt.key }); this.current(epoch); this.attempts.delete(slot); return result; }
     catch (error) {
       // An auth/rate rejection of a replay does not settle the earlier lost reply.
+      if (epoch === this.epoch && error instanceof ApiError && error.status === 409) {
+        this.recent = undefined;
+        if (error.code === 'revision_conflict' && slot !== 'settings') this.refreshPending = true;
+      }
       const settled = error instanceof ApiError && error.status >= 400 && error.status < 500 && (!previous || ['revision_conflict','plant_quota','note_quota','note_budget'].includes(error.code));
       if (epoch === this.epoch && settled) this.attempts.delete(slot); throw error;
     }

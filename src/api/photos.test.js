@@ -10,7 +10,7 @@ const parent = { id: 'id-1', revision: 1, photoGeneration: 1, photoKey: 'old-key
 const plant = { ...parent, revision: 2, photoGeneration: 2, photoKey: 'new-key' };
 
 function reads() {
-  const api = { file: jest.fn(async () => file) };
+  const api = { client: { canHoldThumbnail: jest.fn(() => true) }, file: jest.fn(async () => file) };
   return { api, images: new PhotoImages(api) };
 }
 
@@ -202,4 +202,99 @@ test('cancelling an active draft upload stops the browser transfer and confirms 
   expect(api.cancel).toHaveBeenCalledTimes(1);
   expect(api.commit).not.toHaveBeenCalled();
   expect(photos.has('draft')).toBe(false);
+});
+describe('foreground mounted thumbnail retention', () => {
+  beforeEach(() => {
+    URL.createObjectURL = jest.fn(() => 'blob:synthetic');
+    URL.revokeObjectURL = jest.fn();
+  });
+  const consume = async (images, card, value = item()) => {
+    const viewport = new AbortController();
+    await images.read(value, viewport.signal, 0, card.signal);
+    viewport.abort();
+  };
+  test('only the same mounted thumbnail can reuse bytes, with no second transport call', async () => {
+    const { images, api } = reads();
+    const card = new AbortController();
+    await consume(images, card);
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1);
+    await consume(images, card);
+    expect(api.file).toHaveBeenCalledTimes(1);
+    await consume(images, new AbortController());
+    expect(api.file).toHaveBeenCalledTimes(2);
+    images.clear();
+  });
+  test('absolute TTL does not slide when a thumbnail returns to the viewport', async () => {
+    const { images, api } = reads(), card = new AbortController();
+    await consume(images, card);
+    const now = jest.spyOn(Date, 'now'), start = Date.now();
+    try {
+      now.mockReturnValue(start + 8000);
+      await consume(images, card);
+      expect(api.file).toHaveBeenCalledTimes(1);
+      now.mockReturnValue(start + 12001);
+      await consume(images, card);
+      expect(api.file).toHaveBeenCalledTimes(2);
+    } finally { now.mockRestore(); images.clear(); }
+  });
+  test.each(['unmount', 'changed', 'logout', 'blur', 'expired', 'original'])('never reuse after %s', async reason => {
+    const { images, api } = reads(), card = new AbortController();
+    const value = item('p1', reason === 'original' ? 'original' : 'thumbnail');
+    await consume(images, card, value);
+    if (reason === 'unmount') card.abort();
+    if (reason === 'changed') images.changed({ id: 'p1', photoGeneration: 2 });
+    if (reason === 'logout') images.clear();
+    if (reason === 'blur') images.forgetRecent();
+    if (reason === 'expired') api.client.canHoldThumbnail.mockReturnValue(false);
+    await consume(images, card, value);
+    expect(api.file).toHaveBeenCalledTimes(2);
+    images.clear();
+  });
+  test('byte bound evicts an older thumbnail before retaining another', async () => {
+    const { images, api } = reads(), a = new AbortController(), b = new AbortController();
+    api.file.mockResolvedValue(new Blob([new Uint8Array(610000)], { type: 'image/webp' }));
+    await consume(images, a); await consume(images, b, item('other'));
+    await consume(images, b, item('other')); expect(api.file).toHaveBeenCalledTimes(2);
+    await consume(images, a); expect(api.file).toHaveBeenCalledTimes(3);
+    images.clear();
+  });
+  test('revocation and in-flight invalidation cannot repopulate retained data', async () => {
+    const { images, api } = reads(), card = new AbortController();
+    await consume(images, card);
+    api.file.mockRejectedValueOnce(new ApiError(403, 'denied'));
+    await expect(images.read(item('blocked'), signal())).rejects.toMatchObject({ status: 403 });
+    await consume(images, card);
+    expect(api.file).toHaveBeenCalledTimes(3);
+    const other = new AbortController();
+    let finish;
+    api.file.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const job = consume(images, other, item('late'));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    images.forgetRecent(); finish(file); await job;
+    await consume(images, other, item('late'));
+    expect(api.file).toHaveBeenCalledTimes(5);
+    images.clear();
+  });
+});
+test('the idle thumbnail count is bounded and older mounted cards revalidate after eviction', async () => {
+  URL.createObjectURL = jest.fn(() => 'blob:synthetic');
+  URL.revokeObjectURL = jest.fn();
+  const { images, api } = reads();
+  const now = jest.spyOn(Date, 'now');
+  let time = Date.now();
+  now.mockImplementation(() => time);
+  const controllers = Array.from({ length: 25 }, () => new AbortController());
+  async function visit(i) {
+    time += 130;
+    const viewport = new AbortController();
+    await images.read(item('card' + i), viewport.signal, 0, controllers[i].signal);
+    viewport.abort();
+  }
+  try {
+    for (let i = 0; i < controllers.length; i++) await visit(i);
+    await visit(24);
+    expect(api.file).toHaveBeenCalledTimes(25);
+    await visit(0);
+    expect(api.file).toHaveBeenCalledTimes(26);
+  } finally { images.clear(); now.mockRestore(); }
 });

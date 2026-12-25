@@ -209,3 +209,55 @@ test('multi-page lifecycle invalidates memberships without losing independent se
 test('account reset during lifecycle suppresses late response and every section/summary/replay cache',async()=>{const s=setup(); await s.store.start(); let finish; s.client.request.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;})); const pending=s.store.lifecycle('p1','sale',{soldAt:'2026-03-29',salePrice:'0.00'},1); s.client.invalidate(); finish({id:'p1',revision:2}); await expect(pending).rejects.toThrow('stale_response'); expect(s.state().items).toEqual([]); expect(s.state().summary).toBeNull(); expect(s.store.entity('p1')).toBeUndefined(); expect(s.store.pendingOperations()).toEqual([]); expect(s.api.get).not.toHaveBeenCalled();});
 test('abandoned sold query never starts a financial request after switching to wishlist',async()=>{const s=setup(); await s.store.start(); let finish; s.api.summary=jest.fn(); s.api.list.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;})); const sold=s.store.select('sold'); await s.store.select('wishlist'); finish({items:[],total:0,quota:s.quota}); await sold; expect(s.state().view).toBe('wishlist'); expect(s.api.summary).not.toHaveBeenCalled();});
 test('returning to sold fetches fresh financial aggregates after another tab changed sales',async()=>{const s=setup(); s.api.summary=jest.fn().mockResolvedValueOnce({count:0,revenue:'0.00'}).mockResolvedValueOnce({count:1,revenue:'0.30'}); await s.store.start(); await s.store.select('sold'); await s.store.select('collection'); await s.store.refresh(); expect(s.api.summary).toHaveBeenCalledTimes(1); await s.store.select('sold'); expect(s.api.summary).toHaveBeenCalledTimes(2); expect(s.state().summary.revenue).toBe('0.30');});
+
+test('focus shares one loaded range traversal and performs one bounded trailing check for remote edits', async () => {
+  jest.useFakeTimers();
+  const s = pagedSetup();
+  try {
+    await s.store.start(); await s.store.load(true);
+    s.api.list.mockClear();
+    s.store.onFocus(); s.store.onFocus();
+    await s.store.refresh();
+    expect(s.api.list.mock.calls.map(([, offset]) => offset)).toEqual([0, 50]);
+    for (let i = 0; i < 5; i++) s.store.onFocus();
+    s.change('p099', { description: 'remote revision' });
+    jest.advanceTimersByTime(14999);
+    expect(s.api.list).toHaveBeenCalledTimes(2);
+    jest.advanceTimersByTime(1);
+    await s.store.refresh();
+    expect(s.state().items[99].description).toBe('remote revision');
+    expect(s.state().nextOffset).toBe(100);
+    expect(s.api.list).toHaveBeenCalledTimes(4);
+    s.store.onFocus();
+    await s.store.refresh();
+    expect(s.api.list).toHaveBeenCalledTimes(6);
+    await s.store.load(true);
+    expect(s.state().items).toHaveLength(150);
+  } finally { s.store.dispose(); jest.useRealTimers(); }
+});
+
+test('explicit reconnect bypasses focus delay and failed reconciliation is retried at next focus', async () => {
+  const s = pagedSetup();
+  await s.store.start(); await s.store.load(true);
+  await s.store.refresh();
+  s.api.list.mockClear();
+  s.store.onFocus();
+  expect(s.api.list).not.toHaveBeenCalled();
+  s.api.list.mockRejectedValueOnce(new ApiError(503, 'unavailable'));
+  await s.store.refresh();
+  expect(s.state().items).toHaveLength(100);
+  expect(s.state().moreError.status).toBe(503);
+  s.store.onFocus(); await s.store.refresh();
+  expect(s.api.list.mock.calls.map(([, offset]) => offset)).toEqual([0, 0, 50]);
+  expect(s.state().moreError).toBeNull();
+  s.store.dispose();
+});
+
+test('a revision conflict cancels recent focus reuse', async () => {
+  const s = setup(); await s.store.start(); await s.store.refresh();
+  s.client.request.mockRejectedValueOnce(new ApiError(409, 'revision_conflict'));
+  await expect(s.store.note('p1', 'add', 'Synthetic')).rejects.toMatchObject({ status: 409 });
+  s.store.onFocus();
+  expect(s.api.settings).toHaveBeenCalledTimes(3);
+  await s.store.refresh(); s.store.dispose();
+});

@@ -19,14 +19,15 @@ export default function SqlAuthProvider({ children }) {
     const unsubscribe = session.subscribe(setState);
     if (channel) channel.onmessage = event => { if (['logout', 'changed'].includes(event.data?.type)) session.externalChange(); };
     const storage = event => { if (event.key === eventKey && event.newValue) session.externalChange(); };
-    const focus = () => { void session.check(true); };
+    const focus = () => { void session.check(true, true); };
+    const online = () => { void session.check(true); };
     window.addEventListener('focus', focus);
-    window.addEventListener('online', focus);
+    window.addEventListener('online', online);
     window.addEventListener('storage', storage);
     void session.check();
-    return () => { unsubscribe(); session.dispose(); channel?.close(); window.removeEventListener('focus', focus); window.removeEventListener('online', focus); window.removeEventListener('storage', storage); ref.current = null; };
+    return () => { unsubscribe(); session.dispose(); channel?.close(); window.removeEventListener('focus', focus); window.removeEventListener('online', online); window.removeEventListener('storage', storage); ref.current = null; };
   }, []);
-  const value = { user: state.user, authLoading: state.status === 'checking', authError: state.error,
+  const value = { user: state.user, verified: state.verified, authLoading: state.status === 'checking', authError: state.error,
     retainGuardState: true,
     apiClient: ref.current?.api.client,
     retrySession: () => ref.current?.retry(), login: (email, password) => { setDeletionAccepted(false); return ref.current.login(email, password); },

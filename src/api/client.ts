@@ -41,6 +41,7 @@ export function assertSqlOrigin(origin: string, configured = process.env.REACT_A
 /** Same-origin cookies are exclusively browser-managed. No bearer is read or persisted. */
 export class SqlApiClient {
   private csrf = '';
+  private sessionExpiry = 0;
   private epoch = 0;
   private controllers = new Set<AbortController>();
   private resets = new Set<() => void>();
@@ -48,13 +49,17 @@ export class SqlApiClient {
   constructor(private transport: typeof fetch = globalThis.fetch.bind(globalThis), private origin: string = window.location.origin) {
     assertSqlOrigin(origin);
   }
-  setCsrf(token: string): void {
+  sameSession(token: string): boolean { return !!this.csrf && this.csrf === token; }
+  canHoldThumbnail(): boolean { return !!this.csrf && Date.now() < this.sessionExpiry; }
+  setCsrf(token: string, expiresAt?: string): void {
     if (!/^[a-f0-9]{64}$/.test(token)) throw new ApiError(0, 'invalid_response');
     this.csrf = token;
+    this.sessionExpiry = expiresAt ? Date.parse(expiresAt) : 0;
   }
   registerCache(clear: () => void): () => void { this.resets.add(clear); return () => this.resets.delete(clear); }
   invalidate(preserveCsrf = false): void {
     this.epoch++; this.controllers.forEach(c => c.abort()); this.controllers.clear();
+    this.sessionExpiry = 0;
     if (!preserveCsrf) this.csrf = '';
     this.resets.forEach(clear => clear());
   }
