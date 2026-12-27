@@ -185,14 +185,12 @@ try {
             $edit=['action'=>'patch','sid'=>$careJob['sid'],'route'=>'PATCH /plants','requestKey'=>'delete_race_edit_1',
                 'id'=>$racePlant,'input'=>['name'=>'Racing edit'],'revision'=>1];
             $raceTicket=$ticketService->issue($careJob['sid'],'deletion_race_ticket',$scale.'_1',['size'=>strlen($source)],1)['data'];
-            parse_str(parse_url($raceTicket['url'],PHP_URL_QUERY),$uploadClaims);
-            $uploadJob=['action'=>'deletion-race-upload','sid'=>$careJob['sid'],'token'=>$uploadClaims['token'],'bytes'=>base64_encode($source),'storage'=>$deletionRoot];
+            $uploadJob=['action'=>'deletion-race-upload','sid'=>$careJob['sid'],'uploadId'=>$raceTicket['uploadId'],'bytes'=>base64_encode($source),'storage'=>$deletionRoot];
             $replacePlant=$scale.'_2';
             $prior=$makeDeletionFile($scale,$replacePlant);$priorThumb=$makeDeletionFile($scale,$replacePlant);
             $db->execute('UPDATE plants SET photo_key=?,photo_thumb_key=? WHERE user_id=? AND id=?',[$prior,$priorThumb,$scale,$replacePlant]);
             $replaceTicket=$ticketService->issue($careJob['sid'],'deletion_race_replace_issue',$replacePlant,['size'=>strlen($source)],1)['data'];
-            parse_str(parse_url($replaceTicket['url'],PHP_URL_QUERY),$replaceClaims);
-            $ticketService->upload($careJob['sid'],$replaceClaims['token'],$source,$deletionFiles);
+            $ticketService->upload($careJob['sid'],$replaceTicket['uploadId'],$source,$deletionFiles);
             $ticketService->prepare($careJob['sid'],$replacePlant,$replaceTicket['uploadId'],$deletionFiles);
             $replaceJob=['action'=>'deletion-race-replace','sid'=>$careJob['sid'],'id'=>$replacePlant,'uploadId'=>$replaceTicket['uploadId'],'storage'=>$deletionRoot];
             $result=parallelDomain([$deletionJob,$deletionJob,$careJob,$edit,$uploadJob,$replaceJob],$scale);
