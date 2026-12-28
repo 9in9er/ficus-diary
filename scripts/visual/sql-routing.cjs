@@ -28,6 +28,8 @@ async function check(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 900 }, locale: 'ru-RU' });
   let session = 'anonymous', loginCount = 0, logoutCount = 0, protectedReads = 0, photoReads = 0, expireOnCare = false;
   const errors = [], unexpected = [];
+  let role = 'member', adminReads = 0;
+  const invite = { email: 'beta@example.invalid', status: 'pending', handle: 'f'.repeat(64), expires_at: '2027-01-01T00:00:00Z' };
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url()), pathname = url.pathname;
@@ -39,7 +41,7 @@ async function check(browser, width) {
       return route.fulfill({ status: 404 });
     }
     const json = (data, error, status = 200) => route.fulfill({ status, json: error ? { error: { code: error } } : { data } });
-    const sessionData = () => ({ user: session === 'authenticated' ? account : null, csrfToken: 'a'.repeat(64), accountDeletionEnabled: false });
+    const sessionData = () => ({ user: session === 'authenticated' ? { ...account, role } : null, csrfToken: 'a'.repeat(64), accountDeletionEnabled: false });
     if (pathname === '/api/v1/auth/session') return session === 'expired' ? json(null, 'unauthorized', 401) : json(sessionData());
     if (pathname === '/api/v1/auth/login') {
       assert.equal(request.method(), 'POST');
@@ -58,6 +60,21 @@ async function check(browser, width) {
       session = 'expired';
     }
     if (session !== 'authenticated') return json(null, 'unauthorized', 401);
+    if (pathname === '/api/v1/admin') {
+      adminReads++;
+      assert.equal(role, 'admin');
+      if (request.method() === 'POST') {
+        const input = request.postDataJSON();
+        assert.equal(input.action, 'invite');
+        assert.equal(input.email, invite.email);
+        assert.equal(request.headers()['x-csrf-token'], 'a'.repeat(64));
+        return json({ link: origin + '/auth/action#purpose=invitation&token=' + 'b'.repeat(64) });
+      }
+      return json({ open: false, size: 2, limit: 15, invitations: [invite], users: [{
+        ...account, email: 'long-fixture-address-for-mobile-layout@example.invalid', verified: true,
+        created_at: invite.expires_at, plants: 3, used: 4, plant_limit: 100, upload_hourly: 5, upload_daily: 20, parallel_uploads: 2,
+      }] });
+    }
     if (pathname === '/api/v1/settings') return json({ timezone: 'UTC', revision: 1, preferences: { plantsGridColumns: 4 } });
     if (pathname === '/api/v1/plants') {
       const items = [url.searchParams.get('state') === 'wishlist' ? wish : plant];
@@ -93,7 +110,7 @@ async function check(browser, width) {
   }
   try {
     // Every protected direct entry redirects before reaching a data endpoint.
-    for (const section of sections) {
+    for (const section of [...sections, '/admin']) {
       await page.goto(origin + section);
       await visible('/login');
     }
@@ -117,6 +134,26 @@ async function check(browser, width) {
       await page.reload();
       await visible(section);
     }
+    await page.goto(origin + '/admin'); await visible('/account');
+    assert.equal(await page.locator('a[href="/admin"]').count(), 0);
+    assert.equal(adminReads, 0);
+    role = 'admin';
+    await page.reload();
+    await page.locator('a[href="/admin"]').click();
+    await at('/admin');
+    await page.locator('input[name=email]').fill(invite.email);
+    await page.getByRole('button', { name: 'Создать ссылку' }).click();
+    await page.locator('input[readonly]').waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.getByRole('button', { name: 'Скрыть' }).click();
+    await page.reload();
+    await page.getByText(invite.email, { exact: true }).waitFor();
+    assert.equal(await page.locator('input[readonly]').count(), 0);
+    await page.getByRole('button', { name: 'Пользователи' }).click();
+    await page.getByRole('button', { name: 'Квоты' }).click();
+    assert.equal(await page.locator('input[name="plant-limit"]').inputValue(), '100');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    role = 'member';
     assert.equal(loginCount, 1);
     await page.goto(origin + '/'); await visible('/plants');
     await page.goto(origin + '/unknown/nested'); await visible('/plants');

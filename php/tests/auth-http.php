@@ -45,7 +45,10 @@ $port=(int)substr(strrchr(stream_socket_get_name($socket,false),':'),1);fclose($
 $httpLog=tempnam(sys_get_temp_dir(),'ficus-http-');
 $command=[PHP_BINARY];if(PHP_OS_FAMILY==='Windows')array_push($command,'-d','extension=pdo_mysql');
 array_push($command,'-S','127.0.0.1:'.$port,__DIR__.'/../dev/next-router.php');
+$adminStorage=sys_get_temp_dir().DIRECTORY_SEPARATOR.'beta-empty-'.bin2hex(random_bytes(6));
+mkdir($adminStorage,0700);
 $environment=array_merge(getenv(),[
+    'FICUS_PHOTO_STORAGE_ROOT'=>$adminStorage,
     'FICUS_DB_HOST'=>$config->host,'FICUS_DB_PORT'=>(string)$config->port,'FICUS_DB_NAME'=>$database,
     'FICUS_DB_USER'=>$config->username,'FICUS_DB_PASSWORD'=>$config->password,'FICUS_API_ORIGIN'=>$config->origin,
     'FICUS_AUTH_KEY_BASE64'=>base64_encode($security->key),
@@ -83,6 +86,7 @@ try{
     $reauth=httpAuth($port,'POST','/api/v1/auth/reauth',['password'=>'synthetic concurrent passphrase'],$sid,$csrf);check($reauth['status']===200&&$reauth['cookie']!==$sid,'HTTP reauth rotates cookie');
     $sid=$reauth['cookie'];$csrf=$reauth['body']['data']['csrfToken'];$logout=httpAuth($port,'POST','/api/v1/auth/logout',[],$sid,$csrf);
     check($logout['status']===200&&$logout['cookie']==='','HTTP logout clears secure cookie');check(httpAuth($port,'GET','/api/v1/account',[],$sid)['status']===401,'HTTP logout revokes server session');
+    require __DIR__.'/admin-http.php';
     $anon=httpAuth($port,'GET','/api/v1/auth/session');
     for($i=0;$i<6;$i++)$limited=httpAuth($port,'POST','/api/v1/auth/login',['email'=>'http-rate@example.invalid','password'=>'wrong synthetic passphrase'],$anon['cookie'],$anon['body']['data']['csrfToken'],'https://localhost',['X-Forwarded-For: 192.0.2.'.$i]);
     check($limited['status']===429&&$limited['retry']>0&&$limited['retry']<=900,'HTTP rate limits have bounded Retry-After despite forged forwarded headers');
@@ -95,8 +99,21 @@ try{
     check($missing['status']===$known['status']&&$missing['body']['data']===$known['body']['data'],'HTTP recovery response does not enumerate accounts');
     $safe=json_encode($known['body']);check(!str_contains($safe,'password_hash')&&!str_contains($safe,'smtp')&&!str_contains($safe,'token_hash'),'public API response contains no sensitive configuration');
     $log=file_get_contents($httpLog);check(!str_contains($log,'synthetic concurrent passphrase')&&!str_contains($log,$sid)&&!str_contains($log,$csrf)&&!str_contains($log,'race@example.invalid'),'HTTP and application logs omit credentials and recipients');
-}finally{proc_terminate($process);proc_close($process);unlink($httpLog);}
+}finally{proc_terminate($process);proc_close($process);unlink($httpLog);rmdir($adminStorage);}
 require_once __DIR__.'/auth-cli.php';
+// Bootstrap on synthetic data only. Restore the operator for subsequent fixtures.
+$bootstrapArgs=['promote-owner','--identity-confirmed'];
+$ownerInput=$adminRow['id']."\n".$adminRow['email']."\n";
+check(cliAuth($bootstrapArgs,$environment,$ownerInput)['exit']===1,'existing admin prevents owner bootstrap');
+$db->execute("UPDATE users SET role='member',email_verified_at=NULL WHERE id=?",[$adminRow['id']]);
+check(cliAuth($bootstrapArgs,$environment,$ownerInput)['exit']===1,'unverified owner refused');
+$db->execute("UPDATE users SET email_verified_at=UTC_TIMESTAMP(6) WHERE id=?",[$adminRow['id']]);
+check(cliAuth($bootstrapArgs,$environment,$adminRow['id']."\nwrong@example.invalid\n")['exit']===1,'owner proof requires matching email');
+$beforePromotion=$authSessions->issue($adminRow['id']);
+check(cliAuth(['promote-owner'],$environment,$ownerInput)['exit']===1,'owner identity confirmation required');
+check(cliAuth($bootstrapArgs,$environment,$ownerInput)['exit']===0&&$db->user($adminRow['id'])['role']==='admin','verified owner promoted once');
+rejects(fn()=>$authSessions->resolve($beforePromotion['token']),'promotion requires new login',401);
+check(cliAuth($bootstrapArgs,$environment,$ownerInput)['exit']===1,'bootstrap cannot repeat');
 $result=cliAuth(['registration','--state=closed'],$environment);check($result['exit']===0&&!(bool)$db->execute('SELECT registration_open FROM auth_policy')->fetchColumn(),'CLI closes registration');
 $result=cliAuth(['registration','--state=open','--limit=20'],$environment);check($result['exit']===0,'CLI opens registration with beta cap');
 $result=cliAuth(['invite','--email=cli-invite@example.invalid','--seconds=120'],$environment);check($result['exit']===0&&str_contains($result['out'],'Invitation handle:'),'CLI invitation emits handle rather than bearer');

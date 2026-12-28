@@ -2,15 +2,41 @@
 declare(strict_types=1);
 namespace Ficus\Next;
 
-/** Trusted server-operator API. Never registered as HTTP routes. */
+/** Operator commands. AdminApi exposes only explicit beta operations. */
 final class AuthAdmin
 {
-    public function __construct(private AuthRepository $db,private MailQueue $mail,private Config $config,private AuthConfig $security) {}
+    public function __construct(private AuthRepository $db,private MailQueue $mail,private Config $config,private AuthConfig $security,
+        private ?\Closure $checkActor=null) {}
+
+    private function mutation(\Closure $work): mixed
+    {
+        return Connection::transaction($this->db->pdo,function()use($work){
+            $this->db->execute('SELECT id FROM auth_policy WHERE id=1 FOR UPDATE');
+            if($this->checkActor)($this->checkActor)();
+            return $work();
+        });
+    }
+
+    public function promoteOwner(string $id,string $email): void
+    {
+        Validation::id($id);
+        $email=AuthRepository::email($email);
+        $this->mutation(function()use($id,$email):void{
+            if($this->db->execute("SELECT 1 FROM users WHERE role='admin' LIMIT 1")->fetchColumn())throw new HttpError(409,'bootstrap_unavailable');
+            $user=$this->db->user($id,true);
+            if(!$user||$user['email_normalized']!==$email||!$user['email_verified_at']||$user['status']!=='active'||!$user['password_hash']){
+                throw new HttpError(409,'bootstrap_unavailable');
+            }
+            $this->db->invalidate($id);
+            $this->db->execute("UPDATE users SET role='admin' WHERE id=?",[$id]);
+            $this->audit('promote-owner',$id);
+        });
+    }
+
     public function firstAdmin(string $email,string $password): void
     {
         $email=AuthRepository::email($email);$hash=(new Passwords())->hash($password);
-        Connection::transaction($this->db->pdo,function()use($email,$hash):void{
-            $this->db->execute('SELECT id FROM auth_policy WHERE id=1 FOR UPDATE');
+        $this->mutation(function()use($email,$hash):void{
             if($this->db->execute("SELECT 1 FROM users WHERE role='admin' LIMIT 1")->fetchColumn()||$this->db->byEmail($email))throw new HttpError(409,'bootstrap_unavailable');
             $id=Tokens::generate();$this->db->execute("INSERT INTO users(id,email,email_normalized,password_hash,status,role,email_verified_at,source_data) VALUES (?,?,?,?,'active','admin',UTC_TIMESTAMP(6),'{}')",[$id,$email,$email,$hash]);
             $this->db->defaults($id,$this->config);
@@ -20,18 +46,16 @@ final class AuthAdmin
     public function registration(bool $open,?int $limit=null): void
     {
         if($limit!==null&&($limit<1||$limit>10000))throw new \InvalidArgumentException('Invalid beta size');
-        Connection::transaction($this->db->pdo,function()use($open,$limit):void{
-            $this->db->execute('SELECT id FROM auth_policy WHERE id=1 FOR UPDATE');
+        $this->mutation(function()use($open,$limit):void{
             $this->db->execute('UPDATE auth_policy SET registration_open=?,beta_limit=COALESCE(?,beta_limit) WHERE id=1',[(int)$open,$limit]);
             $this->audit($open?'registration-open':'registration-closed');
         });
     }
-    public function invite(string $email,int $seconds=86400): string
+    public function invite(string $email,int $seconds=86400,bool $manual=false): string
     {
         $email=AuthRepository::email($email);$this->inviteLifetime($seconds);
-        return Connection::transaction($this->db->pdo,function()use($email,$seconds):string{
-            $this->db->execute('SELECT id FROM auth_policy WHERE id=1 FOR UPDATE');
-            $handle=$this->issueInvite($email,$seconds);
+        return $this->mutation(function()use($email,$seconds,$manual):string{
+            $handle=$this->issueInvite($email,$seconds,$manual);
             $this->audit('invite');
             return $handle;
         });
@@ -42,11 +66,13 @@ final class AuthAdmin
         if($seconds<1||$seconds>604800)throw new \InvalidArgumentException('Invalid invitation lifetime');
     }
 
-    private function issueInvite(string $email,int $seconds): string
+    private function issueInvite(string $email,int $seconds,bool $manual): string
     {
-        if(($this->db->byEmail($email)['status']??null)==='deleting')throw new HttpError(409,'invitation_unavailable');
+        $existing=$this->db->byEmail($email);
+        if($existing&&($manual||$existing['status']==='deleting'))throw new HttpError(409,'invitation_unavailable');
         $token=Tokens::generate();$hash=Tokens::digest($token);
         $this->db->execute('INSERT INTO invitations(token_hash,email_normalized,expires_at) VALUES (?,?,TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(6)))',[$hash,$email,$seconds]);
+        if($manual)return $this->config->origin.'/auth/action#purpose=invitation&token='.$token;
         $this->mail->enqueue($email,'invitation',$token,null,$token,$seconds);
         return bin2hex($hash);
     }
@@ -72,23 +98,21 @@ final class AuthAdmin
     public function revokeInvite(string $handle): void
     {
         $hash=$this->inviteHash($handle);
-        Connection::transaction($this->db->pdo,function()use($hash):void{
-            $this->db->execute('SELECT id FROM auth_policy WHERE id=1 FOR UPDATE');
+        $this->mutation(function()use($hash):void{
             $count=$this->db->execute('UPDATE invitations SET revoked_at=UTC_TIMESTAMP(6) WHERE token_hash=? AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>UTC_TIMESTAMP(6)',[$hash])->rowCount();
             if($count)$this->audit('revoke-invite');
         });
     }
 
-    public function reissueInvite(string $handle,int $seconds=86400): string
+    public function reissueInvite(string $handle,int $seconds=86400,bool $manual=false): string
     {
         $hash=$this->inviteHash($handle);$this->inviteLifetime($seconds);
-        return Connection::transaction($this->db->pdo,function()use($hash,$seconds):string{
-            $this->db->execute('SELECT id FROM auth_policy WHERE id=1 FOR UPDATE');
+        return $this->mutation(function()use($hash,$seconds,$manual):string{
             $old=$this->db->execute('SELECT email_normalized,consumed_at,revoked_at,reissued_at FROM invitations WHERE token_hash=? FOR UPDATE',[$hash])->fetch();
             if(!$old)throw new HttpError(404,'not_found');
             if($old['consumed_at']!==null||$old['reissued_at']!==null||$this->db->byEmail($old['email_normalized']))throw new HttpError(409,'reissue_unavailable');
             $this->db->execute('UPDATE invitations SET revoked_at=COALESCE(revoked_at,UTC_TIMESTAMP(6)),reissued_at=UTC_TIMESTAMP(6) WHERE token_hash=?',[$hash]);
-            $new=$this->issueInvite($old['email_normalized'],$seconds);
+            $new=$this->issueInvite($old['email_normalized'],$seconds,$manual);
             $this->audit('reissue-invite');
             return $new;
         });
@@ -105,8 +129,8 @@ final class AuthAdmin
     public function block(string $id,bool $block): void
     {
         Validation::id($id);
-        Connection::transaction($this->db->pdo,function()use($id,$block):void{
-            $this->db->execute('SELECT id FROM auth_policy WHERE id=1 FOR UPDATE');$user=$this->db->user($id,true);
+        $this->mutation(function()use($id,$block):void{
+            $user=$this->db->user($id,true);
             if(!$user||$user['status']==='deleting')throw new HttpError(404,'not_found');
             if($block===($user['status']==='blocked'))return;
             if($block&&$user['role']==='admin'&&$user['status']==='active'&&(int)$this->db->execute("SELECT COUNT(*) FROM users WHERE role='admin' AND status='active'")->fetchColumn()<=1)throw new HttpError(409,'last_admin');
@@ -117,7 +141,7 @@ final class AuthAdmin
     public function revokeSessions(string $id): void
     {
         Validation::id($id);
-        Connection::transaction($this->db->pdo,function()use($id):void{
+        $this->mutation(function()use($id):void{
             if(!$this->db->user($id,true))throw new HttpError(404,'not_found');
             $this->db->invalidate($id);
             $this->audit('revoke-sessions',$id);
@@ -126,7 +150,7 @@ final class AuthAdmin
     public function activation(string $id,string $email,bool $identityConfirmed): string
     {
         if(!$identityConfirmed)throw new \InvalidArgumentException('Independent identity confirmation required');$email=AuthRepository::email($email);
-        return Connection::transaction($this->db->pdo,function()use($id,$email):string{
+        return $this->mutation(function()use($id,$email):string{
             $user=$this->db->user($id,true);if(!$user||$user['status']!=='pending_activation')throw new HttpError(409,'activation_unavailable');
             $this->db->execute("UPDATE auth_tokens SET consumed_at=UTC_TIMESTAMP(6) WHERE user_id=? AND purpose='activation_email' AND consumed_at IS NULL",[$id]);
             $grant=$this->db->issueToken($id,'activation',$this->security->activationSeconds,$email);
@@ -162,7 +186,7 @@ final class AuthAdmin
             $value??=$defaults[$field]??null;
             if($value!==null&&(!is_int($value)||$value<1||$value>($field==='plant-limit'?1000000:4294967295)))throw new \InvalidArgumentException('Invalid quota value');
         }
-        Connection::transaction($this->db->pdo,function()use($id,$changes,$uploads,$defaults):void{
+        $this->mutation(function()use($id,$changes,$uploads,$defaults):void{
             $user=$this->db->user($id,true);
             if(!$user||$user['status']==='deleting')throw new HttpError(404,'not_found');
             $changed=false;

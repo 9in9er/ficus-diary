@@ -6,6 +6,7 @@ import { BrowserRouter, Navigate, Route, Routes, Outlet } from 'react-router-dom
 import { AuthProvider } from '../contexts/AuthContext';
 import { useAuth } from '../hooks/useAuth';
 import AuthGuard from '../components/AuthGuard';
+import SqlAdminPage from './SqlAdminPage';
 import SqlAccountPage from './SqlAccountPage';
 import Header from '../components/Header';
 import { assertSqlOrigin } from '../api/client';
@@ -120,6 +121,7 @@ export default function SqlApp() {
       <Route path='/wishlist' element={<SqlPlantsPage isWishlist />} />
       <Route path='/care' element={<SqlCarePage />} />
     </Route>
+    <Route path='/admin' element={<AuthGuard><SqlAdminPage /></AuthGuard>} />
     <Route path='/account' element={<AuthGuard><SqlAccountPage /></AuthGuard>} />
     <Route path='*' element={<Navigate to='/plants' replace />} />
   </Routes></AuthProvider></BrowserRouter>;

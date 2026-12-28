@@ -4,8 +4,8 @@ namespace Ficus\Next;
 
 final class AuthApi
 {
-    public function __construct(private AuthService $service,private Config $config,private ?AuthConfig $security=null) {}
-    public function handles(string $path): bool { return str_starts_with($path,'/api/v1/auth/')||str_starts_with($path,'/api/v1/account'); }
+    public function __construct(private AuthService $service,private Config $config,private ?AuthConfig $security=null,private ?AdminApi $admin=null) {}
+    public function handles(string $path): bool { return $path===AdminApi::PATH||str_starts_with($path,'/api/v1/auth/')||str_starts_with($path,'/api/v1/account'); }
     public function dispatch(string $method,string $path,array $headers,array $cookies,string $body,string $ip): array
     {
         $start=hrtime(true);
@@ -22,6 +22,13 @@ final class AuthApi
     private function execute(string $method,string $path,array $headers,array $cookies,string $body,string $ip): array
     {
         $sid=$cookies[SessionRepository::COOKIE]??'';if(!is_string($sid))throw new HttpError(401,'unauthorized');
+        if($path===AdminApi::PATH&&$this->admin){
+            if($method==='POST'){
+                $this->service->guard($sid,$headers);
+                if(strtolower(explode(';',$headers['content-type']??'')[0])!=='application/json')throw new HttpError(415,'json_required');
+            }
+            return ['data'=>$this->admin->dispatch($sid,$method,$body)];
+        }
         if($method==='GET'&&$path==='/api/v1/auth/session'){
             $reply=$this->service->bootstrap($sid,$ip);
             if($this->service->deletionEnabled())$reply['data']['accountDeletionEnabled']=true;
