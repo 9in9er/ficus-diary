@@ -1,3 +1,5 @@
+> Historical design notes. The original implementation and commands are archived at `1437b7ce77e84b7a1f30ff0a0d51b4674eff36ed`. For the SQL API see [care-domain.md](care-domain.md).
+
 # История ухода и аналитика — этап 5
 
 Этап 4 опубликован через [PR №18](https://github.com/9in9er/ficus-diary/pull/18):

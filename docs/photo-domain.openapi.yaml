@@ -3,7 +3,7 @@ info:
   title: Ficus Diary SQL photo HTTP API
   version: 6A.7
   description: >-
-    Session-cookie SQL backend only. Legacy Firebase API remains separate. Request
+    Session-cookie SQL backend only. Request
     bodies are bounded; JSON 256 KiB, PUT 5 MiB. Default upload TTL 300s, draft 86400s; quotas 60/hour,
     200/day, 2 active tickets/drafts. See photo-domain.md for client recovery, no-op/replay and deployment privacy
     requirements.

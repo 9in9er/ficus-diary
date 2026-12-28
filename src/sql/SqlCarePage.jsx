@@ -178,7 +178,7 @@ export default function SqlCarePage() {
       return rows.length > 0 && <section key={key} className='careGroup' aria-label={title}>
         <h3>{title} <span>{page.groups[key]}</span></h3>
         <div className='careGrid' role='list'>{rows.map(plant => <CareRow key={plant.id}
-          row={{ plant, forecast: displayForecast(plant) }} sqlMode timezone={page.timezone} onStatistics={plant => setStatisticsPlant({ plant, tab: 'statistics' })} onArchive={plant => setStatisticsPlant({ plant, tab: 'history' })}
+          row={{ plant, forecast: displayForecast(plant) }} timezone={page.timezone} onStatistics={plant => setStatisticsPlant({ plant, tab: 'statistics' })} onArchive={plant => setStatisticsPlant({ plant, tab: 'history' })}
           selected={selected.has(plant.id)} onSelect={() => toggle(plant.id)}
           busy={busy || state.loading} run={run} actions={actionsFor(plant)}
           onDialog={(target, kind) => setDialog({ plant: target, kind })} />)}</div>
@@ -197,7 +197,7 @@ export default function SqlCarePage() {
       <button className='btn' disabled={busy} onClick={() => setSelected(new Set())}>Снять выбор</button>
     </div>}
     {statisticsPlant && <SqlPlantAnalyticsDialog plant={statisticsPlant.plant} initialTab={statisticsPlant.tab} analytics={analytics} store={store} care={care} timezone={page?.timezone} onClose={() => setStatisticsPlant(null)} />}
-    {dialog && <SoilCheckDialog plant={dialog.plant} postpone={dialog.kind === 'postpone'} sqlMode
+    {dialog && <SoilCheckDialog plant={dialog.plant} postpone={dialog.kind === 'postpone'}
       isPending={busy} onClose={() => setDialog(null)}
       onSave={(action, revision) => run(dialog.plant, () => record(dialog.plant, action, revision))} />}
     {confirmation && <ModalDialog labelledBy='care-bulk-title' onClose={() => setConfirmation(null)} isBusy={busy}>

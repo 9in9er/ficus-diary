@@ -3,7 +3,7 @@ import PlantNotes from './PlantNotes';
 import statisticsIcon from '../i/icons/chart-column.svg';
 import { formatDate } from '../utils/plantDates';
 import PlantCareHistory from './PlantCareHistory';
-import { getWateringForecast, isActivePlant, validateWateringSettings } from '../utils/smartWatering.ts';
+import { isActivePlant, validateWateringSettings } from '../utils/smartWatering.ts';
 import '../styles/PlantCard.scss';
 
 import iconEmojiDroplet from '../i/icons/droplet.svg';
@@ -26,30 +26,28 @@ import PlantName from './PlantName';
 import ModalDialog from './ModalDialog';
 import SoilCheckDialog from './SoilCheckDialog';
 import saleIcon from '../i/icons/circle-dollar-sign.svg';
-import { isSold, purchasePriceText, formatMoney, priceDifference, formatDifference, parsePrice, saleFields } from '../utils/plantSales';
+import { isSold } from '../utils/plantSales';
 import { exactMoney, decimalDifference } from '../utils/decimalMoney';
-const PlantCareStatistics = process.env.REACT_APP_BACKEND === 'sql-local' ? () => null : require('./CareStatistics').default;
 
-function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash = false, isPending, runAction: executeAction, onSale, wateringForecast, sqlMode = false, notesPanel, timezone, onStatistics, onArchive }) {
+function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash = false, isPending, runAction: executeAction, onSale, wateringForecast, notesPanel, timezone, onStatistics, onArchive }) {
   const {
     handleWaterPlant, handleFertilizePlant, deleteWateringEntry, deleteFertilizingEntry,
     handleDeletePlant, toggleNeedReplant, togglePinPlant, toggleHidePlant,
-    addNoteToPlant, deleteNoteFromPlant, restorePlant, permanentlyDeletePlant,
+    addNoteToPlant, deleteNoteFromPlant, restorePlant,
   } = actions;
   const { editingId, draft: editPlant, startEdit: startEditPlant, cancelEdit } = editor;
   const [isDotsMenuOpen, setIsDotsMenuOpen] = useState(false);
   const [editError, setEditError] = useState('');
   const [confirmCancelSale, setConfirmCancelSale] = useState(false);
   const [soilDialog, setSoilDialog] = useState(null);
-  const [statisticsOpen, setStatisticsOpen] = useState(false);
-  const runAction = (...args) => { if (sqlMode) setIsDotsMenuOpen(false); return executeAction(...args); };
+  const runAction = (...args) => { setIsDotsMenuOpen(false); return executeAction(...args); };
   const sold = !isTrash && !plant.deletedAt && !plant.isWishlisted && isSold(plant);
-  const difference = sqlMode ? decimalDifference(plant.salePrice, plant.price) : priceDifference(plant);
+  const difference = decimalDifference(plant.salePrice, plant.price);
   const isEditing = editingId === plant.id;
   const notes = plant.notes || [];
   const wateringLog = Array.isArray(plant.wateringLog) ? plant.wateringLog : [];
   const forecast = !isTrash && isActivePlant(plant)
-    ? (sqlMode ? wateringForecast : wateringForecast ?? getWateringForecast(wateringLog, new Date(), plant.wateringSettings, plant.soilCheckLog, plant.wateringCheckOverride)) : null;
+    ? wateringForecast : null;
   const fertilizingLog = Array.isArray(plant.fertilizingLog) ? plant.fertilizingLog : [];
   const needReplant = !!plant.replanted;
   const isPinned = !!plant.pinned;
@@ -73,8 +71,8 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
     }
     setEditError('');
     try {
-      if (!sqlMode) parsePrice(editPlant.price);
-      if (sold && !sqlMode) saleFields(editPlant);
+
+
       if (!sold && !isTrash && editPlant.wateringSettings !== undefined) validateWateringSettings(editPlant.wateringSettings);
     } catch (error) { setEditError(error.message); return; }
     const saved = await runAction(
@@ -107,24 +105,23 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
     >
       {isPending && <CardSavingOverlay />}
       {soilDialog && forecast && forecast.mode !== 'off' && <SoilCheckDialog plant={plant} postpone={soilDialog === 'postpone'} isPending={isPending}
-        sqlMode={sqlMode} onClose={() => setSoilDialog(null)} onSave={(action, revision) => runAction(() => sqlMode ? actions.saveSoilCheck(plant.id, action, revision) : actions.saveSoilCheck(plant.id, action), 'Не удалось сохранить проверку. Попробуйте ещё раз.')} />}
+        onClose={() => setSoilDialog(null)} onSave={(action, revision) => runAction(() => actions.saveSoilCheck(plant.id, action, revision), 'Не удалось сохранить проверку. Попробуйте ещё раз.')} />}
       {confirmCancelSale && <ModalDialog labelledBy={`cancelSale-${plant.id}`} onClose={() => setConfirmCancelSale(false)} isBusy={isPending}>
         <h2 id={`cancelSale-${plant.id}`}>Отменить продажу?</h2>
         <p>«{plant.name}» вернётся в основную коллекцию. Цена и дата продажи будут очищены.</p>
         <div className='modalButtons'>
           <button className='btn btnCancel' disabled={isPending} onClick={() => setConfirmCancelSale(false)}>Оставить продажу</button>
           <button className='btn btnSubmit' disabled={isPending} onClick={async () => {
-            const saved = await runAction(() => sqlMode ? actions.cancelSale(plant.id, confirmCancelSale.revision) : actions.cancelSale(plant.id), 'Не удалось отменить продажу. Попробуйте ещё раз.');
+            const saved = await runAction(() => actions.cancelSale(plant.id, confirmCancelSale.revision), 'Не удалось отменить продажу. Попробуйте ещё раз.');
             if (saved) setConfirmCancelSale(false);
           }}>Вернуть в коллекцию</button>
         </div>
       </ModalDialog>}
-      {statisticsOpen && <PlantCareStatistics plant={plant} onClose={() => setStatisticsOpen(false)} />}
       <div className='plantInfo'>
         {isEditing ? (
           <PlantForm
-            preserveLegacyPrice={sqlMode}
-            fieldsDisabled={sqlMode && editor.locked}
+            preserveLegacyPrice
+            fieldsDisabled={editor.locked}
             photoForm={editor}
             showWateringSettings={!isTrash && isActivePlant(plant)}
             name={editPlant.name}
@@ -202,14 +199,14 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                 <div className='textInfos'>
                   <p className='dateOfAppearance'>
                     <strong>Дата появления: </strong>
-                    {plant.acquiredAt ? (sqlMode && /^\d{4}-\d{2}-\d{2}$/.test(plant.acquiredAt) ? plant.acquiredAt.split('-').reverse().join('.') : formatDate(plant.acquiredAt)) : 'неизвестно'}
+                    {plant.acquiredAt ? (/^\d{4}-\d{2}-\d{2}$/.test(plant.acquiredAt) ? plant.acquiredAt.split('-').reverse().join('.') : formatDate(plant.acquiredAt)) : 'неизвестно'}
                   </p>
 
-                  <p className='purchasePrice'>Цена покупки: {sqlMode ? exactMoney(plant.price) : purchasePriceText(plant.price)}</p>
+                  <p className='purchasePrice'>Цена покупки: {exactMoney(plant.price)}</p>
                   {sold && <>
-                    <p className='saleDate'>Дата продажи: {sqlMode ? plant.soldAt.split('-').reverse().join('.') : formatDate(plant.soldAt)}</p>
-                    <p className='salePrice'>Цена продажи: {sqlMode ? exactMoney(plant.salePrice) : formatMoney(plant.salePrice ?? 0)}</p>
-                    {difference !== null && <p className={`saleDifference ${sqlMode ? String(difference).startsWith('-') ? 'saleDifference--negative' : 'saleDifference--positive' : difference < 0 ? 'saleDifference--negative' : 'saleDifference--positive'}`}>Разница: {sqlMode ? exactMoney(difference, true) : formatDifference(difference)}</p>}
+                    <p className='saleDate'>Дата продажи: {plant.soldAt.split('-').reverse().join('.')}</p>
+                    <p className='salePrice'>Цена продажи: {exactMoney(plant.salePrice)}</p>
+                    {difference !== null && <p className={`saleDifference ${String(difference).startsWith('-') ? 'saleDifference--negative' : 'saleDifference--positive'}`}>Разница: {exactMoney(difference, true)}</p>}
                     <details className='soldHistory'>
                       <summary>История ухода и заметки</summary>
                       {[['Полив', wateringLog], ['Удобрение', fertilizingLog]].map(([title, log]) => <section key={title}>
@@ -241,7 +238,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                 <div className='btnsWrap cardBtns'>
                   {isDotsMenuOpen && (
                     <>
-                      <button className='btn' aria-label='Статистика ухода' title='Статистика ухода' disabled={isPending} onClick={() => { setIsDotsMenuOpen(false); if (onStatistics) onStatistics(plant); else setStatisticsOpen(true); }}><span><img src={statisticsIcon} alt='' /></span></button>
+                      <button className='btn' aria-label='Статистика ухода' title='Статистика ухода' disabled={isPending} onClick={() => { setIsDotsMenuOpen(false); onStatistics?.(plant); }}><span><img src={statisticsIcon} alt='' /></span></button>
                       <button
                         className='btn btnEdit'
                         aria-label='Редактировать' title='Редактировать'
@@ -295,7 +292,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                         </span>
                       </button></>}
                       {sold ? <button className='btn' aria-label='Отменить продажу' title='Отменить продажу' disabled={isPending}
-                        onClick={() => { setIsDotsMenuOpen(false); setConfirmCancelSale(sqlMode ? plant : true); }}>
+                        onClick={() => { setIsDotsMenuOpen(false); setConfirmCancelSale(plant); }}>
                         <span><img src={recycleIcon} alt='' /></span>
                       </button> : !plant.isWishlisted && <button className='btn btnSell' aria-label='Продано' title='Продано' disabled={isPending}
                         onClick={() => { setIsDotsMenuOpen(false); onSale(); }}>
@@ -345,12 +342,8 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
 
                   <button
                     className="btn btnDelete"
-                    aria-label="Удалить растение навсегда" title={sqlMode ? "Окончательное удаление недоступно" : "Удалить растение навсегда"}
-                    disabled={isPending || sqlMode}
-                    onClick={() => runAction(
-                      () => permanentlyDeletePlant(plant.id),
-                      'Не удалось удалить растение навсегда. Попробуйте ещё раз.'
-                    )}
+                    aria-label="Удалить растение навсегда" title={"Окончательное удаление недоступно"}
+                    disabled
                   >
                     <span><img src={iconEmojiWastebasket} alt='' /></span>
                   </button>

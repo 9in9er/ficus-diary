@@ -1,7 +1,7 @@
 # SQL photo domain: HTTP and service contracts
 
 The SQL photo HTTP API is registered in the SQL backend factory and separate next-public entry.
-The SQL frontend uses same-origin authenticated photo reads and uploads. The legacy Firebase API is separate.
+The SQL frontend uses same-origin authenticated photo reads and uploads.
 
 ## Reuse and compatibility
 
@@ -12,8 +12,7 @@ to 300, incoming server payloads to 5 MiB. The existing frontend already convert
 JPG/PNG/WebP to WebP; the server does not need new decoders or external URL downloading.
 No existing files or keys need renaming or reprocessing.
 
-SQL photo routes do not issue or verify signed URLs. The legacy Firebase API retains
-its separate implementation. SQL permits only a persisted upload ticket or a current
+SQL photo routes do not issue or verify signed URLs. SQL permits only a persisted upload ticket or a current
 published photo selected by plant, generation and variant.
 ## Implemented internal service
 
@@ -72,7 +71,7 @@ fixtures and tests file/SQL failures, concurrent tickets and process interruptio
 
 PhotoApi is registered before generic plant routing, with session/CSRF/Origin middleware,
 bounded binary PUT and authorized WebP streams. The dev router and separate next-public
-front controller share next-http.php. Production Firebase routing and React are unchanged.
+front controller share next-http.php.
 The HTTP contract is in photo-domain.openapi.yaml; rollout requires the hosting checks below.
 
 Retain superseded/uncommitted keys for stage 6B. Do not perform filesystem cleanup in a

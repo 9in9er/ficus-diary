@@ -4,10 +4,7 @@ import PlantForm from './PlantForm';
 import WishlistForm from './WishlistForm';
 import PlantPhoto from './PlantPhoto';
 import { resizePlantPhoto } from '../utils/resizePlantPhoto';
-import { photoRequest } from '../services/plantPhotos';
 
-jest.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user: null }) }));
-jest.mock('../services/plantPhotos', () => ({ photoRequest: jest.fn() }));
 jest.mock('../utils/resizePlantPhoto', () => ({ resizePlantPhoto: jest.fn() }));
 const url = 'https://images.example.com/image?id=123&format=webp';
 
@@ -23,8 +20,9 @@ function Harness({ wishlist = false, plant, onSave = jest.fn(), isSubmitting = f
   </>;
 }
 
-beforeEach(() => { jest.useFakeTimers(); jest.clearAllMocks(); });
-afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
+const originalFetch = global.fetch;
+beforeEach(() => { global.fetch = jest.fn(); jest.useFakeTimers(); jest.clearAllMocks(); });
+afterEach(() => { global.fetch = originalFetch; jest.useRealTimers(); jest.restoreAllMocks(); });
 const showPreview = () => act(() => jest.advanceTimersByTime(350));
 
 test.each([false, true])('URL preview validates protocol, permits extensionless links, and gates saving (wishlist=%s)', (wishlist) => {
@@ -52,7 +50,7 @@ test.each([false, true])('URL preview validates protocol, permits extensionless 
   expect(screen.getByRole('button', { name: 'Сохранить' })).toBeEnabled();
   fireEvent.submit(screen.getByRole('form'));
   expect(save).toHaveBeenCalledWith(expect.objectContaining({ photoSource: 'url', photoUrl: expect.stringContaining(url), photoBlob: null }));
-  expect(photoRequest).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 test('URL load errors and stalled loads show an explanation, support retry, and reset on URL change', () => {
@@ -117,7 +115,7 @@ test('saved external photos report hotlink failures and can retry without a stor
   expect(screen.queryByRole('img')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
   expect(screen.getByRole('img', { name: 'Фикус' })).toHaveAttribute('src', url);
-  expect(photoRequest).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 test.each([false, true])('clicking the drop zone opens the file picker without submitting (wishlist=%s)', (wishlist) => {
@@ -155,7 +153,7 @@ test.each([false, true])('dropping an image highlights the zone and uses the exi
   expect(screen.getByRole('img', { name: 'Предпросмотр фотографии' })).toHaveAttribute('src', expect.stringContaining('blob:'));
   fireEvent.submit(screen.getByRole('form'));
   expect(save).toHaveBeenCalledWith(expect.objectContaining({ photoSource: 'file', photoBlob: blob }));
-  expect(photoRequest).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 test('dragging over nested elements keeps the highlight until the file leaves the zone', () => {

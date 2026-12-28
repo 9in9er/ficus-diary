@@ -56,11 +56,11 @@ const apiClient = { registerCache: () => () => {}, async request(url, options) {
   return { items, total:items.length, navigation:{attention:care.counts.attention,sold:1,trash:1,wishlistTrash:0} };
 }};
 window.fixture = { plants, now, actions:{}, care, auth:{ user:section==='login'?null:{ id:'demo', email:'demo@example.invalid',emailVerified:true }, apiClient } };
-const Page = process.env.REACT_APP_BACKEND === 'sql-local' ? require('../../src/sql/SqlPlantsPage').default : require('../../src/components/PlantsPage').default;
-const Care = process.env.REACT_APP_BACKEND === 'sql-local' ? require('../../src/sql/SqlCarePage').default : require('../../src/components/CarePage').default;
-const Domain = process.env.REACT_APP_BACKEND === 'sql-local' ? require('../../src/sql/SqlPlantsPage').SqlPlantDomain : React.Fragment;
-const Account = process.env.REACT_APP_BACKEND === 'sql-local' ? require('../../src/sql/SqlAccountPage').default : require('../../src/components/AccountPage').default;
-const Login = process.env.REACT_APP_BACKEND === 'sql-local' ? require('../../src/sql/SqlApp').SqlAuthScreen : require('../../src/components/AuthScreen').default;
+const Page = require('../../src/sql/SqlPlantsPage').default;
+const Care = require('../../src/sql/SqlCarePage').default;
+const Domain = require('../../src/sql/SqlPlantsPage').SqlPlantDomain;
+const Account = require('../../src/sql/SqlAccountPage').default;
+const Login = require('../../src/sql/SqlApp').SqlAuthScreen;
 createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={['/'+section]}>
   {section==='login'?<Login/>:<Domain>{section==='care'?<Care/>:section==='account'?<Account/>:<Page isWishlist={wishlist}/>}</Domain>}
 </MemoryRouter>);

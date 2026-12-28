@@ -1,10 +1,7 @@
-# MySQL foundation (isolated development)
+# MySQL foundation
 
-**План перехода:** этап 9Б.2 принят владельцем, checkpoint `0f0863f`. Подготовка этапа 9В и условия допуска к окончательному переносу описаны в [runbook Firebase → MySQL](firebase-mysql-final-runbook.md). Production продолжает работать в прежнем режиме. Этап 10 выполняется только по отдельному согласованию владельца.
-
-This document records the c6a4c9a foundation baseline. The subsequent implemented auth extension, schema version3, current routes, environment and CLI contracts are described in [server-auth.md](server-auth.md); it supersedes the deferred-auth paragraphs below. The field mapping and collection contract remain applicable.
-
-This foundation is dormant. The React app, Firebase initialization, deployed PHP photo API, Firestore Rules, deployment workflow and private production configuration are unchanged. Only the dedicated loopback router loads `php/next-bootstrap.php`. Nothing applies migrations during HTTP requests. Do not copy the development router into a public document root.
+Current schema: 16. For release procedures see [SQL release](sql-release.md).
+The original field mapping below describes historical data.
 
 ## Running the isolated tests
 
@@ -21,7 +18,7 @@ FICUS_SQL_TESTS=isolated FICUS_TEST_HOST=127.0.0.1 FICUS_TEST_PORT=33316 \
 docker compose -f compose.mysql-test.yml down
 ```
 
-The displayed password belongs only to the disposable loopback container. Do not reuse it on hosting. Tests refuse non-loopback hosts, require explicit opt-in, generate `ficus_test_<random>` themselves, and remove only that database in finally. They do not read application database configuration. CI uses a separate MySQL service and synthetic records; it has no deployment job, Firebase connection or production secrets. Existing CI and Firebase tests remain intact.
+The displayed password belongs only to the disposable loopback container. Do not reuse it on hosting. Tests refuse non-loopback hosts, require explicit opt-in, generate `ficus_test_<random>` themselves, and remove only that database in finally. They do not read application database configuration. CI uses a separate MySQL service and synthetic records; it has no deployment job, production secrets.
 
 For a developer-created empty database, set server-side environment variables `FICUS_DB_HOST`, `FICUS_DB_PORT`, `FICUS_DB_NAME`, `FICUS_DB_USER`, `FICUS_DB_PASSWORD`, `FICUS_API_ORIGIN`. Never use REACT_APP variables for these. Config accepts separate fields rather than arbitrary DSN fragments. Then explicitly run:
 
@@ -35,7 +32,7 @@ Use separate migration/application DB credentials in staging. The app user shoul
 
 ## Structure and migration semantics
 
-`php/src/Next` is a separate PSR-4 namespace using the existing autoloader. Config/Connection implement native PDO prepares, utf8mb4, UTC, strict SQL mode, no persistent connections and an explicit transaction helper. Repositories own SQL; PlantService owns request policy; Api is the HTTP controller/router with auth middleware, error envelopes and whitelist logging. No ORM or simulated Firestore API is introduced.
+`php/src/Next` is a separate PSR-4 namespace using the existing autoloader. Config/Connection implement native PDO prepares, utf8mb4, UTC, strict SQL mode, no persistent connections and an explicit transaction helper. Repositories own SQL; PlantService owns request policy; Api is the HTTP controller/router with auth middleware, error envelopes and whitelist logging.
 
 `001_foundation.sql` defines users/settings/plants/notes/care_events. `002_session_primitives.sql` defines sessions/rate_buckets. The migration runner creates schema_migrations, stores file SHA-256, locks the database-specific advisory lock, validates the entire recorded history before any new DDL, and verifies the supported range 1..2 on bootstrap. Same completed files are safe to rerun. Missing/unknown/drifted/incomplete versions fail closed. DDL is not wrapped in a pretend transaction: state=applying is committed before the first statement. If interrupted after partial DDL, a subsequent apply refuses to guess which statements completed. Inspect privately and restore the isolated DB or ship a reviewed repair; never blindly mark it applied. SQL files use plain semicolon-separated DDL, without stored routines or semicolons inside string literals.
 
@@ -45,7 +42,7 @@ Deferred tables include invitations, single-use verification/reset/activation gr
 
 ## Field mapping against the current application
 
-Checked against origin/main 9c4b534: usePlants.jsx, usePlantDraft.js, wishlist.js, plantSales.js, smartWatering.ts, soilChecks.ts, careHistory.js, plantPhotos.js, plantPhotoCache.js, AuthContext/AccountPage, usePlantFilters.js, PlantsPage/PlantCard/WishlistDetails, PHP Rules/PhotoService, and Firestore Rules. This is a source-model mapping, not an export or a claim that arbitrary historical documents pass current validation.
+This is a source-model mapping, not an export or a claim that arbitrary historical documents pass current validation.
 
 | Source | SQL representation / preservation policy |
 |---|---|
@@ -74,14 +71,14 @@ Checked against origin/main 9c4b534: usePlants.jsx, usePlantDraft.js, wishlist.j
 | condition, wateringAt, until | payload JSON with unchanged original date strings and nulls; source_data retains full original event |
 | deleted | Boolean tombstone, without fabricating a deletion timestamp; ordinary history excludes deleted, archive retrieval can include them |
 | Unknown historical event fields | source_data; unrecognized type or invalid at must be quarantined by future importer, never dropped/normalized silently |
-| Firebase Auth uid/email/emailVerified/disabled | users.id/email/email_normalized/email_verified_at/status after explicit owner decisions; **all existing accounts initially pending**, including accounts with verified email |
+| Source uid/email/emailVerified/disabled | users.id/email/email_normalized/email_verified_at/status after explicit owner decisions; **all existing accounts initially pending**, including accounts with verified email |
 | Auth displayName/photoURL/providerData/creationTime/lastSignInTime/custom claims if present | Only explicitly reviewed, non-sensitive profile metadata may enter users.source_data. Claims do not automatically become roles. No whole Auth response dump |
 | Password hash/salt/tokens/hash configuration/Auth secrets | Not imported or stored in source_data. A future exporter must use a strict Auth allowlist |
 | _photoUploads / _careHistoryRollout | Not user settings; deferred lifecycle/import concerns. Expired tickets are not grants for the new system and do not authorize deleting files |
 
-No importer is implemented at this stage. Repository create methods are deliberately small typed primitives for synthetic data, not a lossy Firestore converter. Their optional source_data is a preservation envelope, not a substitute for filling typed columns. The future importer must populate every mapping column, preserve raw source representations, classify invalid/overprecision data and verify roundtrip digests before touching real data. Source JSON must originate from a typed export that preserves precision; converting arbitrary JSON numbers through PHP float is not an acceptable migration strategy. Decimal validation here uses integer cents on 64-bit PHP, never floating point.
+No importer is implemented at this stage. Repository create methods are deliberately small typed primitives for synthetic data, not a lossy source converter. Their optional source_data is a preservation envelope, not a substitute for filling typed columns. The future importer must populate every mapping column, preserve raw source representations, classify invalid/overprecision data and verify roundtrip digests before touching real data. Source JSON must originate from a typed export that preserves precision; converting arbitrary JSON numbers through PHP float is not an acceptable migration strategy. Decimal validation here uses integer cents on 64-bit PHP, never floating point.
 
-The existing UI preferences are browser-local, not Firestore documents: plantsSortMode, wishlistSortMode, plantsGridColumns, wishlistGridColumns, plantsMobileCompact. Store their validated values under user_settings.preferences only when the user explicitly synchronizes them; do not pretend a server backup currently contains them. Search strings, hidden/replant/due filters, salesSort and archive tabs are component state and stay transient. timezone is new explicit preference; preserve the viewer's calendar semantics, including mixed date-only/instant history and DST. Date-only entries do not shift on timezone changes. Long-range statistics must cover all history, computed server-side in periods if needed; no 366-day data-retention cap is introduced.
+The existing UI preferences are browser-local, outside SQL: plantsSortMode, wishlistSortMode, plantsGridColumns, wishlistGridColumns, plantsMobileCompact. Store their validated values under user_settings.preferences only when the user explicitly synchronizes them; do not pretend a server backup currently contains them. Search strings, hidden/replant/due filters, salesSort and archive tabs are component state and stay transient. timezone is new explicit preference; preserve the viewer's calendar semantics, including mixed date-only/instant history and DST. Date-only entries do not shift on timezone changes. Long-range statistics must cover all history, computed server-side in periods if needed; no 366-day data-retention cap is introduced.
 
 ## Compact collection contract
 
@@ -99,7 +96,7 @@ These are components for the next stage, not a complete login system. Before exp
 
 Server config: FICUS_SESSION_IDLE=604800, FICUS_SESSION_ABSOLUTE=2592000; FICUS_PLANT_LIMIT=1000, FICUS_UPLOAD_HOURLY=60, FICUS_UPLOAD_DAILY=200, FICUS_UPLOAD_PARALLEL=2. users.plant_limit_override permits individual increases. Limits are configurable policy defaults, not measured capacity. Photo issuance/quota enforcement is deferred because the existing photo API is untouched. RateLimiter is an atomic SQL fixed-window primitive shared across workers, with hash/HMAC bucket keys and expiry indexes; fixed-window boundary bursts must be considered when designing login limits. No Redis is required. Add scheduled expiration cleanup with the later auth rollout, not a public cleanup endpoint.
 
-For existing owner activation prefer a trusted **server CLI** on the new private environment: owner identity confirmed independently by project owner, exact UID selected from a private reviewed mapping; CLI creates a random owner-bound, purpose-bound, expiring single-use grant stored only as digest. Deliver via the previously trusted channel. Consume under row lock to set password and activate only that UID, then revoke grant. CLI must not auto-activate by email, print grants to logs or create public diagnostic scripts. No Firebase claim bridge is needed for five manually reviewed accounts. This CLI/grant table is specified for the next auth stage and is not implemented here. Other accounts remain pending; Firebase password hashes never move.
+For existing owner activation prefer a trusted **server CLI** on the new private environment: owner identity confirmed independently by project owner, exact UID selected from a private reviewed mapping; CLI creates a random owner-bound, purpose-bound, expiring single-use grant stored only as digest. Deliver via the previously trusted channel. Consume under row lock to set password and activate only that UID, then revoke grant. CLI must not auto-activate by email, print grants to logs or create public diagnostic scripts. No external claim bridge is needed for five manually reviewed accounts. This CLI/grant table is specified for the next auth stage and is not implemented here. Other accounts remain pending; source password hashes never move.
 
 ## Hosting check for the owner (ISPmanager)
 

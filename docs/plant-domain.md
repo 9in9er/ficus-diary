@@ -1,6 +1,6 @@
 # Plant, wishlist, notes, archive states and preferences API
 
-This extends b793ed2 in the isolated SQL worktree. Current React/Firebase and the deployed photo API remain unchanged. No real data is imported and no files are removed. Load this implementation only through php/next-bootstrap.php and the loopback development router. Auth and mail contracts remain in server-auth.md.
+This extends b793ed2 in the isolated SQL worktree. No real data is imported and no files are removed. Load this implementation only through php/next-bootstrap.php and the loopback development router. Auth and mail contracts remain in server-auth.md.
 
 ## Source behavior preserved
 

@@ -1,17 +1,17 @@
 import { useState } from 'react';
 import ModalDialog from './ModalDialog';
-import { CHECK_DELAYS, wateringCycle } from '../utils/soilChecks.ts';
+import { CHECK_DELAYS } from '../utils/soilChecks.ts';
 import { pluralizeDays } from '../utils/smartWatering.ts';
 
 export const soilConditionLabel = {
   ready: 'Достаточно просох для полива', slightlyMoist: 'Ещё немного влажный', wet: 'Влажный, поливать рано',
 };
 
-export default function SoilCheckDialog({ plant, postpone = false, onSave, onClose, isPending, sqlMode = false }) {
+export default function SoilCheckDialog({ plant, postpone = false, onSave, onClose, isPending }) {
   const [condition, setCondition] = useState('ready');
   const [days, setDays] = useState(1);
   const [snapshot] = useState(() => ({
-    wateringAt: sqlMode ? plant.wateringAt ?? null : wateringCycle(plant.wateringLog, new Date()),
+    wateringAt: plant.wateringAt ?? null,
     revision: plant.revision,
   }));
   const [error, setError] = useState('');
@@ -19,7 +19,7 @@ export default function SoilCheckDialog({ plant, postpone = false, onSave, onClo
   const save = async (water = false) => {
     setError('');
     const action = { kind: postpone ? 'postpone' : 'check', wateringAt: snapshot.wateringAt, condition, days, water };
-    const saved = sqlMode ? await onSave(action, snapshot.revision) : await onSave(action);
+    const saved = await onSave(action, snapshot.revision);
     if (saved) onClose(); else setError('Не удалось сохранить. Проверьте соединение и актуальность истории полива.');
   };
   return <ModalDialog labelledBy={titleId} onClose={onClose} isBusy={isPending}>

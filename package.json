@@ -6,14 +6,9 @@
     "node": "24.x"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1173.0",
-    "@aws-sdk/s3-request-presigner": "^3.1173.0",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.0",
-    "firebase": "^12.6.0",
-    "firebase-admin": "^14.5.1",
-    "patch-package": "8.0.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "7.18.8",
@@ -23,22 +18,11 @@
     "sharp": "^0.35.5"
   },
   "scripts": {
-    "postinstall": "patch-package --error-on-fail",
-    "start": "react-scripts start",
-    "build": "react-scripts build",
+    "start": "node scripts/sql-local.cjs start",
+    "build": "node scripts/sql-local.cjs build",
     "test": "react-scripts test",
     "typecheck": "tsc --noEmit",
     "test:server": "node --no-experimental-require-module --test tests/server/*.test.cjs",
-    "test:rules": "firebase emulators:exec --config firebase.rules-test.json --project demo-ficus-diary-rules --only firestore \"node --test --test-concurrency=1 tests/firestore/*.test.cjs\"",
-    "migrate:photos": "node --env-file-if-exists=.env.local scripts/migrate-photos.cjs",
-    "migrate:remaining-photos": "node --env-file-if-exists=.env.local scripts/migrate-remaining-photos.cjs",
-    "verify:photos": "node --env-file-if-exists=.env.local scripts/verify-photos.cjs",
-    "diagnose:photos": "node --env-file-if-exists=.env.local scripts/diagnose-photo-migration.cjs",
-    "diagnose:photo-storage": "node --env-file-if-exists=.env.local scripts/diagnose-photo-storage.cjs",
-    "backfill:photo-thumbnails": "node --env-file-if-exists=.env.local scripts/backfill-photo-thumbnails.cjs",
-    "cleanup:photos": "node --env-file-if-exists=.env.local scripts/cleanup-base64-photos.cjs",
-    "backup:firestore": "node --env-file-if-exists=.env.local scripts/backup-firestore.cjs",
-    "verify:firestore-backup": "node scripts/verify-firestore-backup.cjs",
     "lint": "eslint src --ext .js,.jsx,.ts",
     "eject": "react-scripts eject",
     "start:sql-local": "node scripts/sql-local.cjs start",
@@ -68,15 +52,7 @@
       "last 1 safari version"
     ]
   },
-  "overrides": {
-    "firebase-admin": {
-      "jwks-rsa": "4.1.0"
-    }
-  },
   "devDependencies": {
-    "@firebase/rules-unit-testing": "^5.0.2",
-    "express": "4.22.2",
-    "firebase-tools": "^15.37.0",
     "typescript": "^4.9.5"
   }
 }

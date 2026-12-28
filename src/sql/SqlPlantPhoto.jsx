@@ -50,5 +50,5 @@ function useSqlPhoto(plant, enabled, variant, priority) {
 }
 
 export default function SqlPlantPhoto(props) {
-  return <PlantPhotoView {...props} usePhoto={useSqlPhoto} sql />;
+  return <PlantPhotoView {...props} usePhoto={useSqlPhoto} />;
 }

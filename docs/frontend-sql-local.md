@@ -1,10 +1,8 @@
-# Frontend SQL: локальный этап 7А
+# Локальный запуск SQL/PHP
 
-По умолчанию `npm start` и `npm run build` сохраняют Firebase-режим. Только
-`npm run start:sql-local` / `npm run build:sql-local` выбирают `sql-local` при
-сборке CRA. SQL-клиент принимает исключительно HTTPS origin localhost/loopback;
-автоматического fallback нет. Этот режим нельзя публиковать как production.
-Схема 13, серверные API и migrations 001–013 не изменены.
+`npm start` и `npm run build` используют SQL-клиент. Для локальной работы нужен
+HTTPS на loopback. Публикация задаёт `REACT_APP_SQL_ORIGIN` в GitHub Actions.
+Текущая схема MySQL — 16. Ниже сохранены заметки по этапам разработки.
 
 ## Состав
 
@@ -19,7 +17,6 @@ Auth contract: `docs/server-auth.md`, `php/tests/fixtures/auth-contract.json`.
 bootstrap не означает logout. Generation, AbortController и `registerCache`
 защищают от ответов предыдущего аккаунта. Будущие SQL-кеши обязаны регистрировать
 очистку в этом клиенте; обработчик должен синхронно очищать свой кеш.
-Старые Firebase-провайдеры/кеши в SQL-дереве не монтируются.
 
 `AuthContext` выбирает ровно один provider. `AuthGuard` ожидает bootstrap и
 показывает повторную проверку при ошибке. BroadcastChannel передаёт только
@@ -36,11 +33,8 @@ forgot/reset password, email-change confirmation и reauth. Заблокиров
 Inline bootstrap в начале HTML удаляет action fragment до загрузки ресурсов.
 SQL entry извлекает proof однократно; форма держит его в ref до завершения,
 смены формы, unmount или 15 минут. SID недоступен JS; CSRF не сохраняется.
-SQL-дерево не импортирует Firebase и YandexMetrika. Google Fonts подключены
-отдельно только в существующем Firebase App; локальный SQL использует fallback
-шрифт. StrictMode в SQL entry не включён, поскольку fragment имеет единственного
-потребителя; Firebase entry сохраняет прежний StrictMode.
-
+Локальная сборка использует системный шрифт. StrictMode в точке входа отключён,
+поскольку у фрагмента с подтверждением один потребитель.
 ## Локальный запуск
 
 Требуются существующие Node/npm, PHP с pdo_mysql и sodium, Composer vendor,
@@ -59,7 +53,7 @@ loopback disposable MySQL. Выполнять из worktree. Ниже нет г�
    php -d extension=pdo_mysql php/dev/sql-local.php init
    ```
 
-   Команда создаёт новую БД `ficus_frontend_<random>` и schema13, вызывает
+   Команда создаёт новую БД `ficus_frontend_<random>` и schema16, вызывает
    существующий `php/bin/auth.php first-admin` с случайным паролем через stdin,
    создаёт синтетический pending account и через CLI выдаёт activation grant.
    Приватные файлы runtime.json, account.txt, activation.txt и пустой photos/
@@ -137,7 +131,7 @@ MySQL environment. Они создают и удаляют собственну�
 ## Ручная проверка владельцем
 
 1. С доверенным локальным TLS открыть `/`: дождаться bootstrap, получить login.
-   В Network должны быть только localhost requests, без Firebase/аналитики.
+   В Network должны быть только запросы к localhost.
 2. Войти как `local@example.invalid`, пароль открыть из приватного account.txt.
    Обновить страницу: идентичность сохраняется. Разделы растений/ухода/фото
    показывают недоступность. Проверить reauth и сообщение о неверном пароле.
@@ -159,27 +153,11 @@ MySQL environment. Они создают и удаляют собственну�
    console и сетевых запросах к третьим сторонам. Блокировки/отзыв/истечение,
    429 и 503 дополнительно покрыты автоматическими auth/HTTP regressions.
 
-## Зависимости следующих этапов
-
-| Область | Оставшиеся Firebase-зависимости |
-| --- | --- |
-| 7Б: коллекция и карточки | `hooks/usePlants.jsx`, PlantsProvider, PlantsPage, PlantActions; Firestore subscriptions/mutations |
-| Заметки, wishlist, saving, продажи | `usePlants`, PlantNotes/Wishlist/PlantsSaving/PlantSales; ownership/account state |
-| Уход и история | CarePage, `services/bulkCare.js`, `services/careHistory.js`; Firebase token based Node adapters |
-| Фото | `usePlantPhoto`, `plantPhotos`, `plantPhotoCache`; Firebase identity, signed URL cache и существующий Node photo backend |
-| Аккаунт | AccountPage, `useAuthForm`, FirebaseAuthProvider, `firebase.js`; Firebase sensitive operations |
-| Аналитика и production shell | App/YandexMetrika остаются только в существующем режиме |
-
-При каждом переносе домена требуются собственный SQL DTO, registerCache cleanup,
-отмена запросов, отсутствие подписок предыдущего аккаунта и соответствующие
-OpenAPI regressions. Здесь эти разделы не переносились. Node/Vercel/Firebase
-dependencies сохранены; production activation, cleanup и migration не выполняются.
-
 ## Этап 7Б: основная коллекция
 
 После входа `/` перенаправляет на `/plants`. SQL composition переиспользует
 PlantCard, PlantForm, WateringSettingsForm, PlantsToolbar, Header/navigation,
-ModalDialog, grid layout, иконки и SCSS. Firebase PlantsPage/usePlants сохранены.
+ModalDialog, сетку, иконки и SCSS.
 `useSqlPlants` предоставляет account-scoped PlantStore, единственный API client
 берётся из SqlAuthProvider. Новых endpoints, migrations и dependencies нет.
 
@@ -232,13 +210,10 @@ registerCache очищает entities/pagination/preferences/attempts при log
 На focus/online сначала подтверждается session. Подтверждение того же аккаунта
 сохраняет черновики и неизвестный create; другая identity очищает всё. Ошибка
 фоновой проверки скрывает защищённый SQL UI, сохраняя свои поля в памяти до retry.
-Первичный bootstrap по-прежнему ждёт проверки; Firebase guard сохраняет прежнее
-поведение. Фоновое обновление коллекции отложено, пока есть открытый редактор
+При запуске приложение ждёт проверки.
+Фоновое обновление коллекции отложено, пока есть открытый редактор
 или текст черновика, и выполняется после сохранения/отмены. Polling нет.
 
-Фото — placeholder в прежнем месте карточки. FirebasePlantPhoto вызывается
-только Firebase-сборкой; photo keys остаются в DTO и не отправляются редактором.
-Upload/read фото, запись ухода, статистика, wishlist, продажи и корзина недоступны.
 Уход/statistics/корзина отключены с пояснением; другие неподключённые команды
 показывают сообщение без запроса и ложного успеха. CSS/размеры/иконки не менялись.
 
@@ -288,7 +263,7 @@ finally, permanent delete и SMTP выключены.
    защищённый UI скрыт до retry. После подтверждённого отзыва данных нет.
 10. Выйти во время загрузки/сохранения, войти другим synthetic account: старые
     карточки/формы/notes/prefs и поздние ответы не показываются. В Network только
-    localhost `/api/v1`, нет Firebase, `/api/photos`, внешних фото и полной истории
+    localhost `/api/v1`, нет обращений к `/api/photos`, внешних фото и полной истории
     для каждой карточки.
 
 HTTP smoke и jsdom/component tests не являются визуальной браузерной проверкой.
@@ -335,8 +310,8 @@ SQL-семантика сохранена:
 - Sale сохраняет acquisition отдельно, записывает salePrice/soldAt и снимает
   pin/hidden. Cancel-sale очищает только salePrice/soldAt и pin/hidden, сохраняя
   ID, acquisition, notes, refs и care archive. Проданные не входят в active care.
-- Permanent delete/очистка корзины в SQL UI отключены. Firebase-компоненты
-  сохранены. Никакого возрастного удаления, physical photo delete или cleanup
+- Окончательное удаление и очистка корзины в интерфейсе отключены.
+  Никакого возрастного удаления, physical photo delete или cleanup
   jobs из-за trash нет; gate и SMTP остаются выключены.
 
 После lifecycle читается актуальный компактный DTO, инвалидируются затронутые
@@ -413,7 +388,7 @@ DECIMAL, replay, owner checks и отсутствие cleanup intents. Собс�
 9. При неизвестном ответе закрыть форму/сменить раздел и выполнить глобальное
    «Повторить незавершённое действие»: новый key не создаётся, дубликата нет.
 10. Выйти во время mutation/загрузки и войти другим synthetic account: старые
-    разделы/финансы/поздние ответы не показываются. В Network нет Firebase,
+    разделы/финансы/поздние ответы не показываются. В Network нет
     legacy `/api/photos`, signed photo reads, полной care history на карточку.
 
 Визуальная проверка требует доступного браузера и доверенного local TLS.
@@ -485,7 +460,7 @@ POST `/api/v1/care/bulk` обрабатывает группы по пять. С
    и явное обновление данных. При потере ответа используйте повтор исходного
    запроса. При выходе прежняя операция должна исчезнуть.
 8. Сверьте `/plants` и `/care` после одиночного и массового ухода. В Network
-   проверьте отсутствие запросов к Firebase, legacy Node, загрузки полного
+   проверьте отсутствие запросов к загрузки полного
    архива и отдельного обновления каждого растения после bulk.
 
 Визуальная проверка запланирована на 7Ж.
@@ -536,7 +511,7 @@ SQL-сборка использует `PlantPhoto` и прежние карто�
    что фото и введённые поля остаются в форме до явного обновления версии.
 7. Выйдите во время загрузки. Проверьте исчезновение предпросмотра, очистку
    ожидающих операций и отсутствие фото первого аккаунта после входа во второй.
-   В Network проверьте отсутствие обращений к Firebase и legacy Node photo API.
+   В Network проверьте отсутствие запросов к старому API фотографий.
    При сохранении результатов проверки исключите URL с подписью.
 
 HTTPS smoke запускается на новом fixture через `FICUS_SQL_PHOTO_SMOKE=1` и
@@ -589,7 +564,7 @@ SQL-сборке через `FICUS_LOCAL_SQL_BUILD`. Smoke использует 
 6. Проверьте на узком экране фильтры, таблицы графиков и окно статистики. При
    закрытой аналитике полив не должен вызывать запросы истории или статистики.
    При выходе во время загрузки проверьте очистку страниц и отсутствие данных
-   предыдущего аккаунта. Убедитесь в отсутствии обращений к Firebase и legacy
+   предыдущего аккаунта. Убедитесь в отсутствии обращений к старому
    Node API из SQL-интерфейса.
 
 Для HTTPS smoke подготовьте новый изолированный fixture 7А и установите
@@ -635,7 +610,7 @@ Launcher связывает каждый набор с его локальным
 Node модулем Playwright выполните в PowerShell
 
 ```powershell
-foreach ($variant in 'reference','before','firebase','sql') {
+foreach ($variant in 'reference','sql') {
   node scripts/visual/build.cjs $variant
   if ($LASTEXITCODE) { throw 'Visual build failed' }
 }
@@ -645,13 +620,13 @@ node scripts/visual/compare.cjs
 Если Chromium для Playwright отсутствует, задайте CHROME_PATH до запуска
 проверки. Для внешней установки Playwright задайте NODE_PATH к её node_modules.
 Новые зависимости приложения не требуются. Ключ --quick оставляет ширину 1600.
-Нужна история Git с 82df200 и 45bbcf8. Загрузчик читает изменённые модули
+Для эталонной сборки нужен коммит 1437b7c. Загрузчик читает модули
 через git show, не переключая ветку. Локальный Roboto Condensed v31 из
 Google Fonts используется во всех вариантах. Лицензия в src/styles/fonts/OFL.txt.
 
-В .tools/visual7z создаются четыре каталога с PNG и общий results.json.
-reference использует согласованные компоненты из 82df200, before — SQL из 45bbcf8,
-firebase и sql — текущие компоненты. Время зафиксировано на полдень 16 декабря
+В .tools/visual7z два каталога с PNG и общий results.json.
+Оба варианта используют SQL. Сравниваются текущая и эталонная версии.
+Время зафиксировано на полдень 16 декабря
 2026 года по Москве, масштаб 100%. Данные, ответы API и изображения синтетические.
 Playwright перехватывает все запросы страницы. Сравнение PNG побайтовое.
 Для общих экранов дополнительно сравниваются координаты и размеры элементов.

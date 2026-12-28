@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace Ficus\Next;
 
-/** SQL HTTP adapter. Production Firebase routing is independent. */
+/** SQL HTTP adapter. */
 final class PhotoApi
 {
     public function __construct(private AuthMiddleware $auth,private SessionRepository $sessions,private RateLimiter $rates,private AuthConfig $security,private PhotoTickets $tickets,private PhotoDrafts $drafts,private PhotoReferences $references,private PhotoReads $reads,private \Closure $files,private ?DomainConfig $policy=null) {}

@@ -2,11 +2,10 @@ import { useRef, useState } from 'react';
 import ModalDialog from './ModalDialog';
 import PlantPhoto from './PlantPhoto';
 import { getLocalDate } from '../utils/plantDates';
-import { purchasePriceText, saleFields } from '../utils/plantSales';
 import '../styles/PlantSales.scss';
 import { exactMoney } from '../utils/decimalMoney';
 
-export default function PlantSaleDialog({ plant, onSave, onClose, sqlMode = false, fieldsDisabled = false, onReload, formatError }) {
+export default function PlantSaleDialog({ plant, onSave, onClose, fieldsDisabled = false, onReload, formatError }) {
   const [salePrice, setSalePrice] = useState('');
   const [soldAt, setSoldAt] = useState(getLocalDate);
   const [error, setError] = useState('');
@@ -16,9 +15,7 @@ export default function PlantSaleDialog({ plant, onSave, onClose, sqlMode = fals
   const submit = async (event) => {
     event.preventDefault();
     if (saving.current) return;
-    let fields;
-    try { fields = sqlMode ? { salePrice, soldAt } : saleFields({ salePrice, soldAt }); }
-    catch (validationError) { setError(validationError.message); return; }
+    const fields = { salePrice, soldAt };
     saving.current = true;
     setBusy(true);
     setError('');
@@ -27,21 +24,15 @@ export default function PlantSaleDialog({ plant, onSave, onClose, sqlMode = fals
       if (saved) onClose();
       else setError('Не удалось сохранить продажу. Попробуйте ещё раз.');
     } catch (saveError) {
-      if (sqlMode) { setError(formatError(saveError)); setConflict(saveError.code === 'revision_conflict'); }
-      else if (saveError.code === 'permission-denied') {
-        setError('Не удалось сохранить продажу: сервер отклонил доступ (permission-denied). Необходимо проверить правила доступа приложения.');
-      } else if (saveError.code === 'unauthenticated') {
-        setError('Сессия истекла. Войдите в аккаунт заново и повторите сохранение.');
-      } else {
-        setError('Не удалось сохранить продажу. Попробуйте ещё раз.');
-      }
+      setError(formatError(saveError));
+      setConflict(saveError.code === 'revision_conflict');
     } finally { saving.current = false; setBusy(false); }
   };
   return <ModalDialog labelledBy='plantSaleTitle' describedBy='plantSaleHint' isBusy={busy} onClose={onClose} className='plantSaleDialog'>
     <h2 id='plantSaleTitle'>Продажа растения</h2>
     <div className='salePlantPreview'>
       <PlantPhoto plant={plant} className='plantPhoto' />
-      <div><strong>{plant.name}</strong><p className='purchasePrice'>Цена покупки: {sqlMode ? exactMoney(plant.price) : purchasePriceText(plant.price)}</p></div>
+      <div><strong>{plant.name}</strong><p className='purchasePrice'>Цена покупки: {exactMoney(plant.price)}</p></div>
     </div>
     <form onSubmit={submit} aria-busy={busy}>
       <label className='moneyLabel'>Цена продажи, ₽

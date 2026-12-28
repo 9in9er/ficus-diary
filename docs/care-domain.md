@@ -227,7 +227,7 @@ forecast is null. Archive statistics never substitute for the forecast algorithm
 The saved event_day is authoritative for history membership, grouping and interval
 calendar differences. It is not rewritten or recomputed after a timezone change.
 Source at strings and stored UTC instants are returned unchanged. This intentionally
-preserves the agreed SQL calendar contract: Firebase eventDay(at) previously
+preserves the agreed SQL calendar contract: the original eventDay(at) previously
 reinterpreted timestamps in the current viewer zone. TS parity is checked in each
 event's creation zone; timezone-change tests verify the SQL persisted-day contract
 separately. Date-only values never shift. MySQL timezone tables are not required.
