@@ -25,7 +25,7 @@ describe('SQL photo scheduling', () => {
     expect(() => photoPath(item('../private'))).toThrow();
   });
 
-  test('duplicates share one active response; unmount cancels and remount revalidates', async () => {
+  test('duplicates share one active response; remount creates a fresh URL from cached bytes', async () => {
     const { api, images } = reads();
     const first = new AbortController(), second = new AbortController();
     const a = images.read(item(), first.signal), b = images.read(item(), second.signal);
@@ -36,7 +36,8 @@ describe('SQL photo scheduling', () => {
     second.abort();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:synthetic');
     await images.read(item(), signal());
-    expect(api.file).toHaveBeenCalledTimes(2);
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(2);
+    expect(api.file).toHaveBeenCalledTimes(1);
     images.clear();
   });
 
@@ -203,98 +204,112 @@ test('cancelling an active draft upload stops the browser transfer and confirms 
   expect(api.commit).not.toHaveBeenCalled();
   expect(photos.has('draft')).toBe(false);
 });
-describe('foreground mounted thumbnail retention', () => {
+describe('session thumbnail retention', () => {
   beforeEach(() => {
     URL.createObjectURL = jest.fn(() => 'blob:synthetic');
     URL.revokeObjectURL = jest.fn();
   });
-  const consume = async (images, card, value = item()) => {
+  const consume = async (images, value = item()) => {
     const viewport = new AbortController();
-    await images.read(value, viewport.signal, 0, card.signal);
+    await images.read(value, viewport.signal, 0);
     viewport.abort();
   };
-  test('only the same mounted thumbnail can reuse bytes, with no second transport call', async () => {
-    const { images, api } = reads();
-    const card = new AbortController();
-    await consume(images, card);
-    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1);
-    await consume(images, card);
+  test('invalidating the account discards even identical plant IDs and generations', async () => {
+    const { client, api, photos } = uploads();
+    api.file = jest.fn(async () => file);
+    const expires = new Date(Date.now() + 60000).toISOString();
+    client.setCsrf('a'.repeat(64), expires);
+    await consume(photos.links);
+    await consume(photos.links);
     expect(api.file).toHaveBeenCalledTimes(1);
-    await consume(images, new AbortController());
+    client.invalidate();
+    client.setCsrf('b'.repeat(64), expires);
+    await consume(photos.links);
     expect(api.file).toHaveBeenCalledTimes(2);
+    photos.dispose();
+  });
+  test('a new generation bypasses the old thumbnail and removal clears it', async () => {
+    const { images, api } = reads();
+    await consume(images);
+    const next = item('p1', 'thumbnail', 2);
+    await consume(images, next);
+    images.changed({ id: 'p1', photoGeneration: 2 });
+    await consume(images, next);
+    expect(api.file).toHaveBeenCalledTimes(2);
+    images.changed({ id: 'p1', photoGeneration: 3 });
+    await consume(images, next);
+    expect(api.file).toHaveBeenCalledTimes(3);
     images.clear();
   });
   test('absolute TTL does not slide when a thumbnail returns to the viewport', async () => {
-    const { images, api } = reads(), card = new AbortController();
-    await consume(images, card);
+    const { images, api } = reads();
+    await consume(images);
     const now = jest.spyOn(Date, 'now'), start = Date.now();
     try {
-      now.mockReturnValue(start + 8000);
-      await consume(images, card);
+      now.mockReturnValue(start + 179000);
+      await consume(images);
       expect(api.file).toHaveBeenCalledTimes(1);
-      now.mockReturnValue(start + 12001);
-      await consume(images, card);
+      now.mockReturnValue(start + 180001);
+      await consume(images);
       expect(api.file).toHaveBeenCalledTimes(2);
     } finally { now.mockRestore(); images.clear(); }
   });
-  test.each(['unmount', 'changed', 'logout', 'blur', 'expired', 'original'])('never reuse after %s', async reason => {
-    const { images, api } = reads(), card = new AbortController();
+  test.each(['changed', 'logout', 'blur', 'expired', 'original'])('never reuse after %s', async reason => {
+    const { images, api } = reads();
     const value = item('p1', reason === 'original' ? 'original' : 'thumbnail');
-    await consume(images, card, value);
-    if (reason === 'unmount') card.abort();
+    await consume(images, value);
     if (reason === 'changed') images.changed({ id: 'p1', photoGeneration: 2 });
     if (reason === 'logout') images.clear();
     if (reason === 'blur') images.forgetRecent();
     if (reason === 'expired') api.client.canHoldThumbnail.mockReturnValue(false);
-    await consume(images, card, value);
+    await consume(images, value);
     expect(api.file).toHaveBeenCalledTimes(2);
     images.clear();
   });
   test('byte bound evicts an older thumbnail before retaining another', async () => {
-    const { images, api } = reads(), a = new AbortController(), b = new AbortController();
-    api.file.mockResolvedValue(new Blob([new Uint8Array(610000)], { type: 'image/webp' }));
-    await consume(images, a); await consume(images, b, item('other'));
-    await consume(images, b, item('other')); expect(api.file).toHaveBeenCalledTimes(2);
-    await consume(images, a); expect(api.file).toHaveBeenCalledTimes(3);
+    const { images, api } = reads();
+    api.file.mockResolvedValue(new Blob([new Uint8Array(9 * 1024 * 1024)], { type: 'image/webp' }));
+    await consume(images); await consume(images, item('other'));
+    await consume(images, item('other')); expect(api.file).toHaveBeenCalledTimes(2);
+    await consume(images); expect(api.file).toHaveBeenCalledTimes(3);
     images.clear();
   });
   test('revocation and in-flight invalidation cannot repopulate retained data', async () => {
-    const { images, api } = reads(), card = new AbortController();
-    await consume(images, card);
+    const { images, api } = reads();
+    await consume(images);
     api.file.mockRejectedValueOnce(new ApiError(403, 'denied'));
     await expect(images.read(item('blocked'), signal())).rejects.toMatchObject({ status: 403 });
-    await consume(images, card);
+    await consume(images);
     expect(api.file).toHaveBeenCalledTimes(3);
-    const other = new AbortController();
     let finish;
     api.file.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-    const job = consume(images, other, item('late'));
+    const job = consume(images, item('late'));
     await new Promise(resolve => setTimeout(resolve, 30));
     images.forgetRecent(); finish(file); await job;
-    await consume(images, other, item('late'));
+    await consume(images, item('late'));
     expect(api.file).toHaveBeenCalledTimes(5);
     images.clear();
   });
 });
-test('the idle thumbnail count is bounded and older mounted cards revalidate after eviction', async () => {
+test('the 513th idle thumbnail evicts the least recently used entry', async () => {
   URL.createObjectURL = jest.fn(() => 'blob:synthetic');
   URL.revokeObjectURL = jest.fn();
   const { images, api } = reads();
-  const now = jest.spyOn(Date, 'now');
-  let time = Date.now();
-  now.mockImplementation(() => time);
-  const controllers = Array.from({ length: 25 }, () => new AbortController());
+  jest.useFakeTimers('modern');
   async function visit(i) {
-    time += 130;
     const viewport = new AbortController();
-    await images.read(item('card' + i), viewport.signal, 0, controllers[i].signal);
+    const response = images.read(item('card' + i), viewport.signal, 0);
+    jest.advanceTimersByTime(130);
+    await response;
     viewport.abort();
   }
   try {
-    for (let i = 0; i < controllers.length; i++) await visit(i);
-    await visit(24);
-    expect(api.file).toHaveBeenCalledTimes(25);
+    for (let i = 0; i < 512; i++) await visit(i);
     await visit(0);
-    expect(api.file).toHaveBeenCalledTimes(26);
-  } finally { images.clear(); now.mockRestore(); }
+    await visit(512);
+    await visit(0);
+    expect(api.file).toHaveBeenCalledTimes(513);
+    await visit(1);
+    expect(api.file).toHaveBeenCalledTimes(514);
+  } finally { images.clear(); jest.useRealTimers(); }
 });

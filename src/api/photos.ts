@@ -81,19 +81,18 @@ export const PHOTO_START_INTERVAL = 125;
 
 interface HeldThumbnail {
   blob: Blob;
-  mount: AbortSignal;
   item: PhotoRead;
   validatedAt: number;
-  cleanup: () => void;
+  timer: ReturnType<typeof setTimeout>;
 }
-const MAX_HELD = 24;
-const MAX_HELD_BYTES = 1 * 1024 * 1024;
-const MAX_AGE = 12000;
+const MAX_HELD = 512;
+const MAX_HELD_BYTES = 16 * 1024 * 1024;
+const MAX_AGE = 3 * 60 * 1000;
 
-/** Active subscribers share an object URL. New mounts revalidate through the HTTP cache. */
+/** One pool per SqlPhotos session. Only active subscribers share an object URL. */
 export class PhotoImages {
-  // This pool counts compressed blobs only. No offscreen image URL is kept alive.
-  // Remounts, retries and different account scopes must go back through HTTP.
+  // Checkout removes the compressed blob. Returning it on last unsubscribe
+  // makes Map insertion order the LRU order of idle thumbnails.
   private held = new Map<string, HeldThumbnail>();
   private heldBytes = 0;
   private boundary = 0;
@@ -110,7 +109,7 @@ export class PhotoImages {
     if (!saved) return;
     this.held.delete(key);
     this.heldBytes -= saved.blob.size;
-    saved.cleanup();
+    clearTimeout(saved.timer);
   }
 
   forgetRecent = () => {
@@ -124,34 +123,30 @@ export class PhotoImages {
       && this.api.client.canHoldThumbnail();
   }
 
-  private keep(key: string, entry: Pending, mount: AbortSignal) {
+  private keep(key: string, entry: Pending) {
     const { thumbnail, validatedAt } = entry;
     if (!thumbnail || validatedAt === undefined || !thumbnail.size || thumbnail.size > MAX_HELD_BYTES
-      || mount.aborted || !this.reusable() || !entry.url) return;
+      || !this.reusable() || !entry.url) return;
     const age = Date.now() - validatedAt;
     if (age < 0 || age >= MAX_AGE) return;
     while (this.held.size >= MAX_HELD || this.heldBytes + thumbnail.size > MAX_HELD_BYTES) {
       this.release(this.held.keys().next().value!);
     }
-    const expire = () => this.release(key);
-    const timer = setTimeout(expire, MAX_AGE - age);
-    mount.addEventListener('abort', expire, { once: true });
-    this.held.set(key, { item: entry.item, blob: thumbnail, validatedAt, mount, cleanup: () => {
-      clearTimeout(timer);
-      mount.removeEventListener('abort', expire);
-    } });
+    const timer = setTimeout(() => this.release(key), MAX_AGE - age);
+    this.held.set(key, { item: entry.item, blob: thumbnail, validatedAt, timer });
     this.heldBytes += thumbnail.size;
   }
 
-  read(item: PhotoRead, signal: AbortSignal, priority = 2, mount?: AbortSignal): Promise<string> {
+  read(item: PhotoRead, signal: AbortSignal, priority = 2): Promise<string> {
     if (signal.aborted) return Promise.reject(cancelled());
     const key = readKey(item);
     const entry: Pending = this.entries.get(key) ?? { item, waiters: new Set<Waiter>(), priority, readyAt: 0, attempts: 0 };
+    if (this.held.size && !this.reusable()) this.forgetRecent();
     const saved = this.held.get(key);
     if (saved) {
       this.release(key);
       const age = Date.now() - saved.validatedAt;
-      if (mount === saved.mount && !mount.aborted && this.reusable() && age >= 0 && age < MAX_AGE) {
+      if (age >= 0 && age < MAX_AGE) {
         entry.url = URL.createObjectURL(saved.blob);
         entry.thumbnail = saved.blob;
         entry.validatedAt = saved.validatedAt;
@@ -167,7 +162,7 @@ export class PhotoImages {
         entry.waiters.delete(waiter);
         reject(cancelled());
         if (!entry.waiters.size) {
-          if (mount) this.keep(key, entry, mount);
+          this.keep(key, entry);
           this.drop(key, entry);
         }
         else entry.priority = Math.min(...Array.from(entry.waiters, member => member.priority));
@@ -251,12 +246,12 @@ export class PhotoImages {
     entry.attempts++;
     this.active++;
     try {
-      const started = Date.now(), boundary = this.boundary;
+      const boundary = this.boundary;
       const blob = await this.api.file(entry.item, controller.signal);
       if (this.entries.get(key) !== entry) return;
       if (entry.item.variant === 'thumbnail' && boundary === this.boundary && this.reusable()) {
         entry.thumbnail = blob;
-        entry.validatedAt = started;
+        entry.validatedAt = Date.now();
       }
       entry.url = URL.createObjectURL(blob);
       entry.waiters.forEach(waiter => waiter.resolve(entry.url!));
