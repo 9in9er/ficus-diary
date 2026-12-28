@@ -1,3 +1,4 @@
+import './styles/Fonts.scss';
 import './styles/Base.scss';
 import './styles/App.scss';
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';

@@ -1,0 +1,25 @@
+Options -Indexes -MultiViews
+DirectoryIndex index.html
+RewriteEngine On
+RewriteCond %{HTTP_HOST} ^www[.]ficus-diary[.]ru(:[0-9]+)?$ [NC]
+RewriteRule ^ https://ficus-diary.ru%{REQUEST_URI} [R=308,END,NE]
+RewriteRule (^|/)\. - [F,END]
+RewriteRule ^dev(?:/|$) - [F,END,NC]
+RewriteRule ^api(?:/.*)?$ api.php [END,QSA]
+RewriteRule ^api\.php$ - [END]
+RewriteRule \.(?:php[0-9]?|phtml|phar|ini|env|log|sql|bak|jsonl|ndjson|zip|tar|gz)$ - [F,END,NC]
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [END]
+RewriteRule ^ index.html [END]
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "no-referrer"
+    <Files "index.html">
+        Header set Cache-Control "no-cache"
+    </Files>
+    <FilesMatch "\.[a-f0-9]{8,}\.(js|css)$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </FilesMatch>
+</IfModule>

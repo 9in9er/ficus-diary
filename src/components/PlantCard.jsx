@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import useAutoResizeTextarea from '../hooks/useAutoResizeTextarea';
+import PlantNotes from './PlantNotes';
+import statisticsIcon from '../i/icons/chart-column.svg';
 import { formatDate } from '../utils/plantDates';
 import PlantCareHistory from './PlantCareHistory';
 import { getWateringForecast, isActivePlant, validateWateringSettings } from '../utils/smartWatering.ts';
@@ -24,11 +25,12 @@ import CardSavingOverlay from './CardSavingOverlay';
 import PlantName from './PlantName';
 import ModalDialog from './ModalDialog';
 import SoilCheckDialog from './SoilCheckDialog';
-import PlantCareStatistics from './CareStatistics';
 import saleIcon from '../i/icons/circle-dollar-sign.svg';
 import { isSold, purchasePriceText, formatMoney, priceDifference, formatDifference, parsePrice, saleFields } from '../utils/plantSales';
+import { exactMoney, decimalDifference } from '../utils/decimalMoney';
+const PlantCareStatistics = process.env.REACT_APP_BACKEND === 'sql-local' ? () => null : require('./CareStatistics').default;
 
-function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash = false, isPending, runAction, onSale, wateringForecast }) {
+function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash = false, isPending, runAction: executeAction, onSale, wateringForecast, sqlMode = false, notesPanel, timezone, onStatistics, onArchive }) {
   const {
     handleWaterPlant, handleFertilizePlant, deleteWateringEntry, deleteFertilizingEntry,
     handleDeletePlant, toggleNeedReplant, togglePinPlant, toggleHidePlant,
@@ -40,20 +42,14 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
   const [confirmCancelSale, setConfirmCancelSale] = useState(false);
   const [soilDialog, setSoilDialog] = useState(null);
   const [statisticsOpen, setStatisticsOpen] = useState(false);
-  const sold = isSold(plant);
-  const difference = priceDifference(plant);
+  const runAction = (...args) => { if (sqlMode) setIsDotsMenuOpen(false); return executeAction(...args); };
+  const sold = !isTrash && !plant.deletedAt && !plant.isWishlisted && isSold(plant);
+  const difference = sqlMode ? decimalDifference(plant.salePrice, plant.price) : priceDifference(plant);
   const isEditing = editingId === plant.id;
-  const noteInputRef = useAutoResizeTextarea(noteText, isEditing, isTrash);
-
   const notes = plant.notes || [];
-  const sortedNotes = [...notes].sort(
-    (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
-  );
-  const latestNotes = sortedNotes.slice(0, 3);
-  const olderNotes = sortedNotes.slice(3);
   const wateringLog = Array.isArray(plant.wateringLog) ? plant.wateringLog : [];
   const forecast = !isTrash && isActivePlant(plant)
-    ? wateringForecast ?? getWateringForecast(wateringLog, new Date(), plant.wateringSettings, plant.soilCheckLog, plant.wateringCheckOverride) : null;
+    ? (sqlMode ? wateringForecast : wateringForecast ?? getWateringForecast(wateringLog, new Date(), plant.wateringSettings, plant.soilCheckLog, plant.wateringCheckOverride)) : null;
   const fertilizingLog = Array.isArray(plant.fertilizingLog) ? plant.fertilizingLog : [];
   const needReplant = !!plant.replanted;
   const isPinned = !!plant.pinned;
@@ -77,8 +73,8 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
     }
     setEditError('');
     try {
-      parsePrice(editPlant.price);
-      if (sold) saleFields(editPlant);
+      if (!sqlMode) parsePrice(editPlant.price);
+      if (sold && !sqlMode) saleFields(editPlant);
       if (!sold && !isTrash && editPlant.wateringSettings !== undefined) validateWateringSettings(editPlant.wateringSettings);
     } catch (error) { setEditError(error.message); return; }
     const saved = await runAction(
@@ -88,33 +84,12 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
     if (saved) cancelEdit();
   };
 
-  const renderNoteItem = (note) => (
-    <li key={note.id} className='notesItem'>
-      <div>
-        <div className='notesText'>{note.text}</div>
-        <div className='notesDate'>
-          {formatDate(note.createdAt)}{' '}
-          {new Date(note.createdAt).toLocaleTimeString('ru-RU', {
-            hour: '2-digit',
-            minute: '2-digit',
-          })}
-        </div>
-      </div>
-      {!isTrash && !sold && (
-        <button
-          className='btn btnDelete'
-          type='button'
-          disabled={isPending}
-          onClick={() => runAction(
-            () => deleteNoteFromPlant(plant.id, notes, note.id),
-            'Не удалось удалить заметку. Попробуйте ещё раз.'
-          )}
-        >
-          ✖
-        </button>
-      )}
-    </li>
-  );
+  const noteView = notesPanel || <PlantNotes notes={notes} text={noteText} setText={onNoteTextChange}
+    pending={isPending} onAdd={!isTrash && !sold && submitNote}
+    onDelete={!isTrash && !sold && (note => runAction(
+      () => deleteNoteFromPlant(plant.id, notes, note.id),
+      'Не удалось удалить заметку. Попробуйте ещё раз.'
+    ))} />;
 
   return (
     <div
@@ -123,17 +98,23 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
       aria-busy={isPending}
       className={`plantWrap ${isPinned ? 'plantWrap--pinned' : ''} ${isTrash ? 'plantWrap--trash' : ''} ${sold ? 'plantWrap--sold' : ''}`}
       onMouseLeave={() => setIsDotsMenuOpen(false)}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && isDotsMenuOpen) {
+          setIsDotsMenuOpen(false);
+          event.currentTarget.querySelector('.btnDotsMenu')?.focus();
+        }
+      }}
     >
       {isPending && <CardSavingOverlay />}
       {soilDialog && forecast && forecast.mode !== 'off' && <SoilCheckDialog plant={plant} postpone={soilDialog === 'postpone'} isPending={isPending}
-        onClose={() => setSoilDialog(null)} onSave={action => runAction(() => actions.saveSoilCheck(plant.id, action), 'Не удалось сохранить проверку. Попробуйте ещё раз.')} />}
+        sqlMode={sqlMode} onClose={() => setSoilDialog(null)} onSave={(action, revision) => runAction(() => sqlMode ? actions.saveSoilCheck(plant.id, action, revision) : actions.saveSoilCheck(plant.id, action), 'Не удалось сохранить проверку. Попробуйте ещё раз.')} />}
       {confirmCancelSale && <ModalDialog labelledBy={`cancelSale-${plant.id}`} onClose={() => setConfirmCancelSale(false)} isBusy={isPending}>
         <h2 id={`cancelSale-${plant.id}`}>Отменить продажу?</h2>
         <p>«{plant.name}» вернётся в основную коллекцию. Цена и дата продажи будут очищены.</p>
         <div className='modalButtons'>
           <button className='btn btnCancel' disabled={isPending} onClick={() => setConfirmCancelSale(false)}>Оставить продажу</button>
           <button className='btn btnSubmit' disabled={isPending} onClick={async () => {
-            const saved = await runAction(() => actions.cancelSale(plant.id), 'Не удалось отменить продажу. Попробуйте ещё раз.');
+            const saved = await runAction(() => sqlMode ? actions.cancelSale(plant.id, confirmCancelSale.revision) : actions.cancelSale(plant.id), 'Не удалось отменить продажу. Попробуйте ещё раз.');
             if (saved) setConfirmCancelSale(false);
           }}>Вернуть в коллекцию</button>
         </div>
@@ -142,6 +123,8 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
       <div className='plantInfo'>
         {isEditing ? (
           <PlantForm
+            preserveLegacyPrice={sqlMode}
+            fieldsDisabled={sqlMode && editor.locked}
             photoForm={editor}
             showWateringSettings={!isTrash && isActivePlant(plant)}
             name={editPlant.name}
@@ -153,7 +136,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
               editor.setField('acquiredAt', newDate)
             }
             onSubmit={submitEdit}
-            onCancel={() => { setEditError(''); cancelEdit(); }}
+            onCancel={() => { setEditError(''); (editor.discard || cancelEdit)(); }}
             isSubmitting={isPending}
             error={editError || editor.photoError}
             isProcessingPhoto={editor.isProcessingPhoto}
@@ -169,7 +152,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
 
                   {!sold && <><PlantCareHistory
                     plantId={plant.id}
-                    log={wateringLog}
+                    log={wateringLog} timezone={timezone} onArchive={onArchive ? () => onArchive(plant) : undefined}
                     forecast={forecast}
                     forecastVariant='card'
                     soilCheckLog={plant.soilCheckLog}
@@ -180,7 +163,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                     historyTitle='История полива'
                     emptyMessage='Ещё не поливали'
                     icon={iconEmojiDroplet}
-                    iconAlt='iconEmojiDroplet'
+                    iconAlt='Полить'
                     actionClassName='btnWatering'
                     listClassName='wateringList'
                     isTrash={isTrash}
@@ -196,12 +179,12 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                   />
                   <PlantCareHistory
                     plantId={plant.id}
-                    log={fertilizingLog}
+                    log={fertilizingLog} timezone={timezone} onArchive={onArchive ? () => onArchive(plant) : undefined}
                     title='Удобрение'
                     historyTitle='История удобрения'
                     emptyMessage='Ещё не удобряли'
                     icon={iconEmojiTestTube}
-                    iconAlt='iconEmojiTestTube'
+                    iconAlt='Удобрить'
                     actionClassName='btnFertilizing'
                     listClassName='fertilizingList'
                     isTrash={isTrash}
@@ -219,14 +202,14 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                 <div className='textInfos'>
                   <p className='dateOfAppearance'>
                     <strong>Дата появления: </strong>
-                    {plant.acquiredAt ? formatDate(plant.acquiredAt) : 'неизвестно'}
+                    {plant.acquiredAt ? (sqlMode && /^\d{4}-\d{2}-\d{2}$/.test(plant.acquiredAt) ? plant.acquiredAt.split('-').reverse().join('.') : formatDate(plant.acquiredAt)) : 'неизвестно'}
                   </p>
 
-                  <p className='purchasePrice'>Цена покупки: {purchasePriceText(plant.price)}</p>
+                  <p className='purchasePrice'>Цена покупки: {sqlMode ? exactMoney(plant.price) : purchasePriceText(plant.price)}</p>
                   {sold && <>
-                    <p className='saleDate'>Дата продажи: {formatDate(plant.soldAt)}</p>
-                    <p className='salePrice'>Цена продажи: {formatMoney(plant.salePrice ?? 0)}</p>
-                    {difference !== null && <p className={`saleDifference ${difference < 0 ? 'saleDifference--negative' : 'saleDifference--positive'}`}>Разница: {formatDifference(difference)}</p>}
+                    <p className='saleDate'>Дата продажи: {sqlMode ? plant.soldAt.split('-').reverse().join('.') : formatDate(plant.soldAt)}</p>
+                    <p className='salePrice'>Цена продажи: {sqlMode ? exactMoney(plant.salePrice) : formatMoney(plant.salePrice ?? 0)}</p>
+                    {difference !== null && <p className={`saleDifference ${sqlMode ? String(difference).startsWith('-') ? 'saleDifference--negative' : 'saleDifference--positive' : difference < 0 ? 'saleDifference--negative' : 'saleDifference--positive'}`}>Разница: {sqlMode ? exactMoney(difference, true) : formatDifference(difference)}</p>}
                     <details className='soldHistory'>
                       <summary>История ухода и заметки</summary>
                       {[['Полив', wateringLog], ['Удобрение', fertilizingLog]].map(([title, log]) => <section key={title}>
@@ -234,57 +217,11 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                         {log.length ? <ul>{[...log].reverse().map((date, index) => <li key={`${date}-${index}`}>{formatDate(date)}</li>)}</ul> : <p>Нет записей.</p>}
                       </section>)}
                       <h3>Заметки</h3>
-                      {sortedNotes.length ? <ul className='notesList'>{sortedNotes.map(renderNoteItem)}</ul> : <p>Пока нет заметок.</p>}
+                      {noteView}
                     </details>
                   </>}
 
-                  {!sold && <div className='notesBlock'>
-                    {!isTrash && (
-                      <div className='notesAdd'>
-                        <textarea
-                          ref={noteInputRef}
-                          className='input notesInput'
-                          rows={1}
-                          aria-label='Новая заметка'
-                          placeholder='Новая заметка...'
-                          value={noteText}
-                          disabled={isPending}
-                          onChange={(e) => onNoteTextChange(e.target.value)}
-                        />
-                        <button
-                          className='btn btnSubmit'
-                          type='button'
-                          onClick={submitNote}
-                          disabled={isPending}
-                          aria-label='Сохранить заметку'
-                        >
-                          ↩
-                        </button>
-                      </div>
-                    )}
-
-                    {sortedNotes.length === 0 && (
-                      <p className='notesEmpty'>Пока нет заметок.</p>
-                    )}
-
-                    {sortedNotes.length > 0 && (
-                      <>
-                        <ul className='notesList'>
-                          {latestNotes.map(renderNoteItem)}
-                        </ul>
-                        {olderNotes.length > 0 && (
-                          <details className='notesMore'>
-                            <summary>
-                              Показать все заметки ({sortedNotes.length - 3})
-                            </summary>
-                            <ul className='notesList'>
-                              {olderNotes.map(renderNoteItem)}
-                            </ul>
-                          </details>
-                        )}
-                      </>
-                    )}
-                  </div>}
+                  {!sold && noteView}
 
                   {isTrash && (
                     <div className="trashInfo">
@@ -304,10 +241,10 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                 <div className='btnsWrap cardBtns'>
                   {isDotsMenuOpen && (
                     <>
-                      <button className='btn' disabled={isPending} onClick={() => { setIsDotsMenuOpen(false); setStatisticsOpen(true); }}>Статистика ухода</button>
+                      <button className='btn' aria-label='Статистика ухода' title='Статистика ухода' disabled={isPending} onClick={() => { setIsDotsMenuOpen(false); if (onStatistics) onStatistics(plant); else setStatisticsOpen(true); }}><span><img src={statisticsIcon} alt='' /></span></button>
                       <button
                         className='btn btnEdit'
-                        aria-label={sold ? 'Редактировать' : undefined}
+                        aria-label='Редактировать' title='Редактировать'
                         disabled={isPending}
                         onClick={() => { setIsDotsMenuOpen(false); startEditPlant(plant); }}
                       >
@@ -317,6 +254,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                       </button>
                       {!sold && <><button
                         className={`btn btnPin ${isPinned ? 'btnPin--active' : ''}`}
+                        aria-label={isPinned ? 'Открепить' : 'Закрепить'} title={isPinned ? 'Открепить' : 'Закрепить'}
                         disabled={isPending}
                         onClick={() => runAction(
                           () => togglePinPlant(plant.id, isPinned),
@@ -329,6 +267,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                       </button>
                       <button
                         className={`btn btnReplant ${needReplant ? 'btnReplant--active' : ''}`}
+                        aria-label={needReplant ? 'Снять отметку пересадки' : 'На пересадку'} title={needReplant ? 'Снять отметку пересадки' : 'На пересадку'}
                         disabled={isPending}
                         onClick={() => runAction(
                           () => toggleNeedReplant(plant.id, needReplant),
@@ -341,6 +280,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                       </button>
                       <button
                         className={`btn btnHide ${isHidden ? 'btnHide--active' : ''}`}
+                        aria-label={isHidden ? 'Показать' : 'Скрыть'} title={isHidden ? 'Показать' : 'Скрыть'}
                         disabled={isPending}
                         onClick={() => runAction(
                           () => toggleHidePlant(plant.id, isHidden),
@@ -355,7 +295,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                         </span>
                       </button></>}
                       {sold ? <button className='btn' aria-label='Отменить продажу' title='Отменить продажу' disabled={isPending}
-                        onClick={() => { setIsDotsMenuOpen(false); setConfirmCancelSale(true); }}>
+                        onClick={() => { setIsDotsMenuOpen(false); setConfirmCancelSale(sqlMode ? plant : true); }}>
                         <span><img src={recycleIcon} alt='' /></span>
                       </button> : !plant.isWishlisted && <button className='btn btnSell' aria-label='Продано' title='Продано' disabled={isPending}
                         onClick={() => { setIsDotsMenuOpen(false); onSale(); }}>
@@ -363,7 +303,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                       </button>}
                       <button
                         className='btn btnDelete'
-                        aria-label={sold ? 'Удалить' : undefined}
+                        aria-label='Удалить' title='Удалить'
                         disabled={isPending}
                         onClick={() => runAction(
                           () => handleDeletePlant(plant.id),
@@ -377,7 +317,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                     </>
                   )}
                   <button
-                    className='btn btnDotsMenu'
+                    className='btn btnDotsMenu' aria-label='Действия с растением' title='Действия с растением' aria-expanded={isDotsMenuOpen}
                     onClick={() => setIsDotsMenuOpen((prev) => !prev)}
                   >
                     {isDotsMenuOpen ? (
@@ -393,7 +333,7 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                 <div className='btnsWrap cardBtns'>
                   <button
                     className="btn btnRestore"
-                    aria-label="Восстановить растение"
+                    aria-label="Восстановить растение" title="Восстановить растение"
                     disabled={isPending}
                     onClick={() => runAction(
                       () => restorePlant(plant.id),
@@ -405,8 +345,8 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
 
                   <button
                     className="btn btnDelete"
-                    aria-label="Удалить растение навсегда"
-                    disabled={isPending}
+                    aria-label="Удалить растение навсегда" title={sqlMode ? "Окончательное удаление недоступно" : "Удалить растение навсегда"}
+                    disabled={isPending || sqlMode}
                     onClick={() => runAction(
                       () => permanentlyDeletePlant(plant.id),
                       'Не удалось удалить растение навсегда. Попробуйте ещё раз.'

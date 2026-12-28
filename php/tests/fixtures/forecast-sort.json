@@ -1,0 +1,1991 @@
+[
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {},
+    "expected": {
+      "state": "empty",
+      "daysUntilCheck": null,
+      "intervalDays": null
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-12-10"
+      ]
+    },
+    "expected": {
+      "state": "learning",
+      "daysUntilCheck": null,
+      "intervalDays": null
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -13,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22"
+      ],
+      "wateringSettings": {
+        "mode": "off"
+      }
+    },
+    "expected": {
+      "state": "off",
+      "daysUntilCheck": null,
+      "intervalDays": null
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-12-10"
+      ],
+      "wateringSettings": {
+        "mode": "fixed",
+        "fixedIntervalDays": 2
+      }
+    },
+    "expected": {
+      "state": "today",
+      "daysUntilCheck": 0,
+      "intervalDays": 2
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22"
+      ],
+      "wateringSettings": {
+        "mode": "fixed",
+        "fixedIntervalDays": 0
+      }
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -13,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22",
+        "invalid",
+        "2026-12-31",
+        "2026-11-22T23:59:00.000Z"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -13,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22"
+      ],
+      "wateringCheckOverride": {
+        "until": "2026-12-13",
+        "wateringAt": "2026-11-22",
+        "reason": "postponed",
+        "createdAt": "2026-12-11T12:00:00.000Z"
+      }
+    },
+    "expected": {
+      "state": "soon",
+      "daysUntilCheck": 1,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22"
+      ],
+      "wateringCheckOverride": {
+        "until": "2026-12-13",
+        "wateringAt": "2026-11-15",
+        "reason": "postponed",
+        "createdAt": "2026-12-11T12:00:00.000Z"
+      }
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -13,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [],
+      "wateringCheckOverride": {
+        "until": "2026-12-12",
+        "wateringAt": null,
+        "reason": "postponed",
+        "createdAt": "2026-12-11T12:00:00.000Z"
+      }
+    },
+    "expected": {
+      "state": "today",
+      "daysUntilCheck": 0,
+      "intervalDays": null
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22"
+      ],
+      "soilCheckLog": [
+        {
+          "checkedAt": "2026-11-05T12:00:00.000Z",
+          "wateringAt": "2026-11-01",
+          "condition": "wet"
+        },
+        {
+          "checkedAt": "2026-11-07T12:00:00.000Z",
+          "wateringAt": "2026-11-01",
+          "condition": "ready"
+        },
+        {
+          "checkedAt": "2026-11-11T12:00:00.000Z",
+          "wateringAt": "2026-11-08",
+          "condition": "slightlyMoist"
+        },
+        {
+          "checkedAt": "2026-11-13T12:00:00.000Z",
+          "wateringAt": "2026-11-08",
+          "condition": "ready"
+        }
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -15,
+      "intervalDays": 5
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-03-29T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-03-01T23:30:00.000Z",
+        "2026-03-08T23:30:00.000Z",
+        "2026-03-15T23:30:00.000Z",
+        "2026-03-22T23:30:00.000Z"
+      ],
+      "wateringSettings": {
+        "mode": "smart"
+      }
+    },
+    "expected": {
+      "state": "today",
+      "daysUntilCheck": 0,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-10",
+        "2026-09-15",
+        "2026-09-23",
+        "2026-10-01",
+        "2026-10-08",
+        "2026-10-12",
+        "2026-10-20",
+        "2026-10-21"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -45,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-05",
+        "2026-09-14",
+        "2026-09-15",
+        "2026-09-19",
+        "2026-09-28",
+        "2026-10-07",
+        "2026-10-09",
+        "2026-10-10"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -61,
+      "intervalDays": 2
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-05",
+        "2026-09-06",
+        "2026-09-09",
+        "2026-09-15",
+        "2026-09-20",
+        "2026-09-25",
+        "2026-09-30",
+        "2026-10-04"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -64,
+      "intervalDays": 5
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-09",
+        "2026-09-10",
+        "2026-09-16",
+        "2026-09-23",
+        "2026-09-24",
+        "2026-09-28",
+        "2026-10-04",
+        "2026-10-11"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -56,
+      "intervalDays": 6
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-10",
+        "2026-09-12",
+        "2026-09-14",
+        "2026-09-18",
+        "2026-09-25",
+        "2026-09-26",
+        "2026-10-04",
+        "2026-10-08"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -61,
+      "intervalDays": 4
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-08",
+        "2026-09-09",
+        "2026-09-10",
+        "2026-09-17",
+        "2026-09-24",
+        "2026-10-01",
+        "2026-10-09",
+        "2026-10-12"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -54,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-09",
+        "2026-09-18",
+        "2026-09-20",
+        "2026-09-29",
+        "2026-10-02",
+        "2026-10-06",
+        "2026-10-14",
+        "2026-10-19"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -49,
+      "intervalDays": 5
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-05",
+        "2026-09-12",
+        "2026-09-14",
+        "2026-09-15",
+        "2026-09-20",
+        "2026-09-24",
+        "2026-09-26",
+        "2026-10-04"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -65,
+      "intervalDays": 4
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-04",
+        "2026-09-09",
+        "2026-09-17",
+        "2026-09-25",
+        "2026-09-26",
+        "2026-09-27",
+        "2026-10-01",
+        "2026-10-07"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -62,
+      "intervalDays": 4
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-05",
+        "2026-09-11",
+        "2026-09-18",
+        "2026-09-25",
+        "2026-09-26",
+        "2026-10-05",
+        "2026-10-11",
+        "2026-10-18"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -48,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-02",
+        "2026-09-04",
+        "2026-09-07",
+        "2026-09-12",
+        "2026-09-15",
+        "2026-09-23",
+        "2026-10-02",
+        "2026-10-10"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -55,
+      "intervalDays": 8
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-06",
+        "2026-09-10",
+        "2026-09-11",
+        "2026-09-20",
+        "2026-09-25",
+        "2026-09-30",
+        "2026-10-01",
+        "2026-10-03"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -68,
+      "intervalDays": 2
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-02",
+        "2026-09-10",
+        "2026-09-14",
+        "2026-09-22",
+        "2026-09-29",
+        "2026-10-06",
+        "2026-10-12",
+        "2026-10-15"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -52,
+      "intervalDays": 6
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-08",
+        "2026-09-09",
+        "2026-09-18",
+        "2026-09-20",
+        "2026-09-21",
+        "2026-09-24",
+        "2026-10-03",
+        "2026-10-06"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -64,
+      "intervalDays": 3
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-03",
+        "2026-09-08",
+        "2026-09-11",
+        "2026-09-13",
+        "2026-09-19",
+        "2026-09-25",
+        "2026-10-03",
+        "2026-10-06"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -61,
+      "intervalDays": 6
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-05",
+        "2026-09-09",
+        "2026-09-13",
+        "2026-09-18",
+        "2026-09-20",
+        "2026-09-23",
+        "2026-09-26",
+        "2026-09-27"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -73,
+      "intervalDays": 3
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-08",
+        "2026-09-12",
+        "2026-09-19",
+        "2026-09-23",
+        "2026-09-24",
+        "2026-09-30",
+        "2026-10-06",
+        "2026-10-13"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -54,
+      "intervalDays": 6
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-09",
+        "2026-09-10",
+        "2026-09-12",
+        "2026-09-16",
+        "2026-09-22",
+        "2026-09-23",
+        "2026-10-02",
+        "2026-10-11"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -56,
+      "intervalDays": 6
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-07",
+        "2026-09-16",
+        "2026-09-21",
+        "2026-09-24",
+        "2026-09-30",
+        "2026-10-02",
+        "2026-10-07",
+        "2026-10-16"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -52,
+      "intervalDays": 5
+    }
+  },
+  {
+    "zone": "UTC",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-06",
+        "2026-09-10",
+        "2026-09-12",
+        "2026-09-17",
+        "2026-09-24",
+        "2026-09-26",
+        "2026-10-04",
+        "2026-10-08"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -61,
+      "intervalDays": 4
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {},
+    "expected": {
+      "state": "empty",
+      "daysUntilCheck": null,
+      "intervalDays": null
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-12-10"
+      ]
+    },
+    "expected": {
+      "state": "learning",
+      "daysUntilCheck": null,
+      "intervalDays": null
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -13,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22"
+      ],
+      "wateringSettings": {
+        "mode": "off"
+      }
+    },
+    "expected": {
+      "state": "off",
+      "daysUntilCheck": null,
+      "intervalDays": null
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-12-10"
+      ],
+      "wateringSettings": {
+        "mode": "fixed",
+        "fixedIntervalDays": 2
+      }
+    },
+    "expected": {
+      "state": "today",
+      "daysUntilCheck": 0,
+      "intervalDays": 2
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22"
+      ],
+      "wateringSettings": {
+        "mode": "fixed",
+        "fixedIntervalDays": 0
+      }
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -13,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22",
+        "invalid",
+        "2026-12-31",
+        "2026-11-22T23:59:00.000Z"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -12,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22"
+      ],
+      "wateringCheckOverride": {
+        "until": "2026-12-13",
+        "wateringAt": "2026-11-22",
+        "reason": "postponed",
+        "createdAt": "2026-12-11T12:00:00.000Z"
+      }
+    },
+    "expected": {
+      "state": "soon",
+      "daysUntilCheck": 1,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22"
+      ],
+      "wateringCheckOverride": {
+        "until": "2026-12-13",
+        "wateringAt": "2026-11-15",
+        "reason": "postponed",
+        "createdAt": "2026-12-11T12:00:00.000Z"
+      }
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -13,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [],
+      "wateringCheckOverride": {
+        "until": "2026-12-12",
+        "wateringAt": null,
+        "reason": "postponed",
+        "createdAt": "2026-12-11T12:00:00.000Z"
+      }
+    },
+    "expected": {
+      "state": "today",
+      "daysUntilCheck": 0,
+      "intervalDays": null
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22"
+      ],
+      "soilCheckLog": [
+        {
+          "checkedAt": "2026-11-05T12:00:00.000Z",
+          "wateringAt": "2026-11-01",
+          "condition": "wet"
+        },
+        {
+          "checkedAt": "2026-11-07T12:00:00.000Z",
+          "wateringAt": "2026-11-01",
+          "condition": "ready"
+        },
+        {
+          "checkedAt": "2026-11-11T12:00:00.000Z",
+          "wateringAt": "2026-11-08",
+          "condition": "slightlyMoist"
+        },
+        {
+          "checkedAt": "2026-11-13T12:00:00.000Z",
+          "wateringAt": "2026-11-08",
+          "condition": "ready"
+        }
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -15,
+      "intervalDays": 5
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-03-29T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-03-01T23:30:00.000Z",
+        "2026-03-08T23:30:00.000Z",
+        "2026-03-15T23:30:00.000Z",
+        "2026-03-22T23:30:00.000Z"
+      ],
+      "wateringSettings": {
+        "mode": "smart"
+      }
+    },
+    "expected": {
+      "state": "soon",
+      "daysUntilCheck": 1,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-10",
+        "2026-09-15",
+        "2026-09-23",
+        "2026-10-01",
+        "2026-10-08",
+        "2026-10-12",
+        "2026-10-20",
+        "2026-10-21"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -45,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-05",
+        "2026-09-14",
+        "2026-09-15",
+        "2026-09-19",
+        "2026-09-28",
+        "2026-10-07",
+        "2026-10-09",
+        "2026-10-10"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -61,
+      "intervalDays": 2
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-05",
+        "2026-09-06",
+        "2026-09-09",
+        "2026-09-15",
+        "2026-09-20",
+        "2026-09-25",
+        "2026-09-30",
+        "2026-10-04"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -64,
+      "intervalDays": 5
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-09",
+        "2026-09-10",
+        "2026-09-16",
+        "2026-09-23",
+        "2026-09-24",
+        "2026-09-28",
+        "2026-10-04",
+        "2026-10-11"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -56,
+      "intervalDays": 6
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-10",
+        "2026-09-12",
+        "2026-09-14",
+        "2026-09-18",
+        "2026-09-25",
+        "2026-09-26",
+        "2026-10-04",
+        "2026-10-08"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -61,
+      "intervalDays": 4
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-08",
+        "2026-09-09",
+        "2026-09-10",
+        "2026-09-17",
+        "2026-09-24",
+        "2026-10-01",
+        "2026-10-09",
+        "2026-10-12"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -54,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-09",
+        "2026-09-18",
+        "2026-09-20",
+        "2026-09-29",
+        "2026-10-02",
+        "2026-10-06",
+        "2026-10-14",
+        "2026-10-19"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -49,
+      "intervalDays": 5
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-05",
+        "2026-09-12",
+        "2026-09-14",
+        "2026-09-15",
+        "2026-09-20",
+        "2026-09-24",
+        "2026-09-26",
+        "2026-10-04"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -65,
+      "intervalDays": 4
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-04",
+        "2026-09-09",
+        "2026-09-17",
+        "2026-09-25",
+        "2026-09-26",
+        "2026-09-27",
+        "2026-10-01",
+        "2026-10-07"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -62,
+      "intervalDays": 4
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-05",
+        "2026-09-11",
+        "2026-09-18",
+        "2026-09-25",
+        "2026-09-26",
+        "2026-10-05",
+        "2026-10-11",
+        "2026-10-18"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -48,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-02",
+        "2026-09-04",
+        "2026-09-07",
+        "2026-09-12",
+        "2026-09-15",
+        "2026-09-23",
+        "2026-10-02",
+        "2026-10-10"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -55,
+      "intervalDays": 8
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-06",
+        "2026-09-10",
+        "2026-09-11",
+        "2026-09-20",
+        "2026-09-25",
+        "2026-09-30",
+        "2026-10-01",
+        "2026-10-03"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -68,
+      "intervalDays": 2
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-02",
+        "2026-09-10",
+        "2026-09-14",
+        "2026-09-22",
+        "2026-09-29",
+        "2026-10-06",
+        "2026-10-12",
+        "2026-10-15"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -52,
+      "intervalDays": 6
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-08",
+        "2026-09-09",
+        "2026-09-18",
+        "2026-09-20",
+        "2026-09-21",
+        "2026-09-24",
+        "2026-10-03",
+        "2026-10-06"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -64,
+      "intervalDays": 3
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-03",
+        "2026-09-08",
+        "2026-09-11",
+        "2026-09-13",
+        "2026-09-19",
+        "2026-09-25",
+        "2026-10-03",
+        "2026-10-06"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -61,
+      "intervalDays": 6
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-05",
+        "2026-09-09",
+        "2026-09-13",
+        "2026-09-18",
+        "2026-09-20",
+        "2026-09-23",
+        "2026-09-26",
+        "2026-09-27"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -73,
+      "intervalDays": 3
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-08",
+        "2026-09-12",
+        "2026-09-19",
+        "2026-09-23",
+        "2026-09-24",
+        "2026-09-30",
+        "2026-10-06",
+        "2026-10-13"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -54,
+      "intervalDays": 6
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-09",
+        "2026-09-10",
+        "2026-09-12",
+        "2026-09-16",
+        "2026-09-22",
+        "2026-09-23",
+        "2026-10-02",
+        "2026-10-11"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -56,
+      "intervalDays": 6
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-07",
+        "2026-09-16",
+        "2026-09-21",
+        "2026-09-24",
+        "2026-09-30",
+        "2026-10-02",
+        "2026-10-07",
+        "2026-10-16"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -52,
+      "intervalDays": 5
+    }
+  },
+  {
+    "zone": "Europe/Moscow",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-06",
+        "2026-09-10",
+        "2026-09-12",
+        "2026-09-17",
+        "2026-09-24",
+        "2026-09-26",
+        "2026-10-04",
+        "2026-10-08"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -61,
+      "intervalDays": 4
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {},
+    "expected": {
+      "state": "empty",
+      "daysUntilCheck": null,
+      "intervalDays": null
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-12-10"
+      ]
+    },
+    "expected": {
+      "state": "learning",
+      "daysUntilCheck": null,
+      "intervalDays": null
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -12,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22"
+      ],
+      "wateringSettings": {
+        "mode": "off"
+      }
+    },
+    "expected": {
+      "state": "off",
+      "daysUntilCheck": null,
+      "intervalDays": null
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-12-10"
+      ],
+      "wateringSettings": {
+        "mode": "fixed",
+        "fixedIntervalDays": 2
+      }
+    },
+    "expected": {
+      "state": "soon",
+      "daysUntilCheck": 1,
+      "intervalDays": 2
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22"
+      ],
+      "wateringSettings": {
+        "mode": "fixed",
+        "fixedIntervalDays": 0
+      }
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -12,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22",
+        "invalid",
+        "2026-12-31",
+        "2026-11-22T23:59:00.000Z"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -12,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22"
+      ],
+      "wateringCheckOverride": {
+        "until": "2026-12-13",
+        "wateringAt": "2026-11-22",
+        "reason": "postponed",
+        "createdAt": "2026-12-11T12:00:00.000Z"
+      }
+    },
+    "expected": {
+      "state": "waiting",
+      "daysUntilCheck": 2,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22"
+      ],
+      "wateringCheckOverride": {
+        "until": "2026-12-13",
+        "wateringAt": "2026-11-15",
+        "reason": "postponed",
+        "createdAt": "2026-12-11T12:00:00.000Z"
+      }
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -12,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [],
+      "wateringCheckOverride": {
+        "until": "2026-12-12",
+        "wateringAt": null,
+        "reason": "postponed",
+        "createdAt": "2026-12-11T12:00:00.000Z"
+      }
+    },
+    "expected": {
+      "state": "soon",
+      "daysUntilCheck": 1,
+      "intervalDays": null
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-11-01",
+        "2026-11-08",
+        "2026-11-15",
+        "2026-11-22"
+      ],
+      "soilCheckLog": [
+        {
+          "checkedAt": "2026-11-05T12:00:00.000Z",
+          "wateringAt": "2026-11-01",
+          "condition": "wet"
+        },
+        {
+          "checkedAt": "2026-11-07T12:00:00.000Z",
+          "wateringAt": "2026-11-01",
+          "condition": "ready"
+        },
+        {
+          "checkedAt": "2026-11-11T12:00:00.000Z",
+          "wateringAt": "2026-11-08",
+          "condition": "slightlyMoist"
+        },
+        {
+          "checkedAt": "2026-11-13T12:00:00.000Z",
+          "wateringAt": "2026-11-08",
+          "condition": "ready"
+        }
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -14,
+      "intervalDays": 5
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-03-29T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-03-01T23:30:00.000Z",
+        "2026-03-08T23:30:00.000Z",
+        "2026-03-15T23:30:00.000Z",
+        "2026-03-22T23:30:00.000Z"
+      ],
+      "wateringSettings": {
+        "mode": "smart"
+      }
+    },
+    "expected": {
+      "state": "soon",
+      "daysUntilCheck": 1,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-10",
+        "2026-09-15",
+        "2026-09-23",
+        "2026-10-01",
+        "2026-10-08",
+        "2026-10-12",
+        "2026-10-20",
+        "2026-10-21"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -44,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-05",
+        "2026-09-14",
+        "2026-09-15",
+        "2026-09-19",
+        "2026-09-28",
+        "2026-10-07",
+        "2026-10-09",
+        "2026-10-10"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -60,
+      "intervalDays": 2
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-05",
+        "2026-09-06",
+        "2026-09-09",
+        "2026-09-15",
+        "2026-09-20",
+        "2026-09-25",
+        "2026-09-30",
+        "2026-10-04"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -63,
+      "intervalDays": 5
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-09",
+        "2026-09-10",
+        "2026-09-16",
+        "2026-09-23",
+        "2026-09-24",
+        "2026-09-28",
+        "2026-10-04",
+        "2026-10-11"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -55,
+      "intervalDays": 6
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-10",
+        "2026-09-12",
+        "2026-09-14",
+        "2026-09-18",
+        "2026-09-25",
+        "2026-09-26",
+        "2026-10-04",
+        "2026-10-08"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -60,
+      "intervalDays": 4
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-08",
+        "2026-09-09",
+        "2026-09-10",
+        "2026-09-17",
+        "2026-09-24",
+        "2026-10-01",
+        "2026-10-09",
+        "2026-10-12"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -53,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-09",
+        "2026-09-18",
+        "2026-09-20",
+        "2026-09-29",
+        "2026-10-02",
+        "2026-10-06",
+        "2026-10-14",
+        "2026-10-19"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -48,
+      "intervalDays": 5
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-05",
+        "2026-09-12",
+        "2026-09-14",
+        "2026-09-15",
+        "2026-09-20",
+        "2026-09-24",
+        "2026-09-26",
+        "2026-10-04"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -64,
+      "intervalDays": 4
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-04",
+        "2026-09-09",
+        "2026-09-17",
+        "2026-09-25",
+        "2026-09-26",
+        "2026-09-27",
+        "2026-10-01",
+        "2026-10-07"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -61,
+      "intervalDays": 4
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-05",
+        "2026-09-11",
+        "2026-09-18",
+        "2026-09-25",
+        "2026-09-26",
+        "2026-10-05",
+        "2026-10-11",
+        "2026-10-18"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -47,
+      "intervalDays": 7
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-02",
+        "2026-09-04",
+        "2026-09-07",
+        "2026-09-12",
+        "2026-09-15",
+        "2026-09-23",
+        "2026-10-02",
+        "2026-10-10"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -54,
+      "intervalDays": 8
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-06",
+        "2026-09-10",
+        "2026-09-11",
+        "2026-09-20",
+        "2026-09-25",
+        "2026-09-30",
+        "2026-10-01",
+        "2026-10-03"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -67,
+      "intervalDays": 2
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-02",
+        "2026-09-10",
+        "2026-09-14",
+        "2026-09-22",
+        "2026-09-29",
+        "2026-10-06",
+        "2026-10-12",
+        "2026-10-15"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -51,
+      "intervalDays": 6
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-08",
+        "2026-09-09",
+        "2026-09-18",
+        "2026-09-20",
+        "2026-09-21",
+        "2026-09-24",
+        "2026-10-03",
+        "2026-10-06"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -63,
+      "intervalDays": 3
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-03",
+        "2026-09-08",
+        "2026-09-11",
+        "2026-09-13",
+        "2026-09-19",
+        "2026-09-25",
+        "2026-10-03",
+        "2026-10-06"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -60,
+      "intervalDays": 6
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-05",
+        "2026-09-09",
+        "2026-09-13",
+        "2026-09-18",
+        "2026-09-20",
+        "2026-09-23",
+        "2026-09-26",
+        "2026-09-27"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -72,
+      "intervalDays": 3
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-08",
+        "2026-09-12",
+        "2026-09-19",
+        "2026-09-23",
+        "2026-09-24",
+        "2026-09-30",
+        "2026-10-06",
+        "2026-10-13"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -53,
+      "intervalDays": 6
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-09",
+        "2026-09-10",
+        "2026-09-12",
+        "2026-09-16",
+        "2026-09-22",
+        "2026-09-23",
+        "2026-10-02",
+        "2026-10-11"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -55,
+      "intervalDays": 6
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-07",
+        "2026-09-16",
+        "2026-09-21",
+        "2026-09-24",
+        "2026-09-30",
+        "2026-10-02",
+        "2026-10-07",
+        "2026-10-16"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -51,
+      "intervalDays": 5
+    }
+  },
+  {
+    "zone": "America/Los_Angeles",
+    "now": "2026-12-12T00:30:00.000Z",
+    "plant": {
+      "wateringLog": [
+        "2026-09-06",
+        "2026-09-10",
+        "2026-09-12",
+        "2026-09-17",
+        "2026-09-24",
+        "2026-09-26",
+        "2026-10-04",
+        "2026-10-08"
+      ]
+    },
+    "expected": {
+      "state": "overdue",
+      "daysUntilCheck": -60,
+      "intervalDays": 4
+    }
+  }
+]

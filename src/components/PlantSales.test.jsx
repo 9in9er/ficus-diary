@@ -29,7 +29,7 @@ let emit;
 const snapshot = () => ({ docs: records.map(({ id, ...data }) => ({ id, data: () => data })) });
 const renderPage = () => render(<MemoryRouter><PlantsPage /></MemoryRouter>);
 const openArchive = () => fireEvent.click(screen.getByRole('button', { name: 'Архив' }));
-const menu = () => fireEvent.click(screen.getByRole('button', { name: 'menu' }));
+const menu = () => fireEvent.click(screen.getByRole('button', { name: 'Действия с растением' }));
 const originalResizeObserver = window.ResizeObserver;
 beforeAll(() => { window.ResizeObserver = class { observe() {} disconnect() {} }; });
 afterAll(() => { window.ResizeObserver = originalResizeObserver; });
@@ -69,7 +69,7 @@ test.each(['1200', '0'])('sells for %s, keeps ID, photo and history, and exposes
   expect(screen.getByRole('button', { name: 'Проданные (1)' })).toHaveAttribute('aria-pressed', 'true');
   const card = within(screen.getByRole('listitem', { name: 'Фикус' }));
   expect(card.queryByRole('textbox', { name: 'Новая заметка' })).not.toBeInTheDocument();
-  expect(card.queryByRole('button', { name: 'iconEmojiDroplet' })).not.toBeInTheDocument();
+  expect(card.queryByRole('button', { name: 'Полить' })).not.toBeInTheDocument();
   expect(card.getByRole('button', { name: 'Увеличить фото: Фикус' })).toBeEnabled();
   const history = card.getByText('История ухода и заметки').closest('details');
   fireEvent.click(within(history).getByText('История ухода и заметки'));
@@ -140,6 +140,8 @@ test('edits sale and purchase data, moves to trash and restores to sold with the
   menu(); fireEvent.click(screen.getByRole('button', { name: 'Удалить' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Проданные (0)' })).toBeInTheDocument());
   fireEvent.click(screen.getByRole('button', { name: 'Корзина (1)' }));
+  expect(screen.queryByText(/Цена продажи|Дата продажи|Разница:/)).toBeNull();
+  expect(screen.getByText('Цена покупки: 0 ₽')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Восстановить растение' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Проданные (1)' })).toBeInTheDocument());
   fireEvent.click(screen.getByRole('button', { name: 'Проданные (1)' }));

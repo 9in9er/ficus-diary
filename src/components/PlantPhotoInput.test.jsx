@@ -149,7 +149,7 @@ test.each([false, true])('dropping an image highlights the zone and uses the exi
   expect(dataTransfer.dropEffect).toBe('copy');
   fireEvent.drop(zone, { dataTransfer });
   expect(zone).not.toHaveClass('photoFileUpload--dragging');
-  expect(resizePlantPhoto).toHaveBeenCalledWith(file);
+  expect(resizePlantPhoto).toHaveBeenCalledWith(file, expect.any(AbortSignal));
   expect(screen.getByRole('button', { name: 'Обрабатываем фото…' })).toBeDisabled();
   await act(async () => finishResize(blob));
   expect(screen.getByRole('img', { name: 'Предпросмотр фотографии' })).toHaveAttribute('src', expect.stringContaining('blob:'));

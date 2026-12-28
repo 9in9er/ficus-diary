@@ -26,7 +26,7 @@ beforeEach(() => {
   mockTransaction(runTransaction, updateDoc, ref => ({ ...records.find(p => p.id === ref.id), userId: 'owner' }));
 });
 const renderPage = (props) => render(<MemoryRouter><PlantsPage {...props} /></MemoryRouter>);
-const edit = () => { fireEvent.click(screen.getByRole('button', { name: 'menu' })); fireEvent.click(screen.getByRole('button', { name: 'iconEmojiPencil' })); };
+const edit = () => { fireEvent.click(screen.getByRole('button', { name: 'Действия с растением' })); fireEvent.click(screen.getByRole('button', { name: 'Редактировать' })); };
 const modeSelect = () => screen.getByRole('combobox', { name: 'Прогнозирование проверки грунта' });
 const mode = (value) => fireEvent.change(modeSelect(), { target: { value } });
 test('opening and cancelling settings performs no writes', () => {
@@ -68,7 +68,7 @@ test('soil check can be cancelled without writing, and wet results persist after
 test.each([false, true])('ready check with watering=%s keeps the two facts distinct', async water => {
   renderPage();
   fireEvent.click(screen.getByRole('button', { name: 'Проверить грунт', exact: true }));
-  fireEvent.click(screen.getByRole('button', { name: water ? 'Полить' : 'Только сохранить проверку', exact: true }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: water ? 'Полить' : 'Только сохранить проверку', exact: true }));
   await waitFor(() => expect(records[0].soilCheckLog).toHaveLength(1));
   expect(records[0].soilCheckLog[0]).toMatchObject({ condition: 'ready', wateringAt: plant.wateringLog.at(-1) });
   expect(records[0].wateringLog).toHaveLength(plant.wateringLog.length + (water ? 1 : 0));
@@ -125,7 +125,7 @@ test('disabled forecasts keep history and permit watering without changing setti
   const history = within(screen.getByRole('dialog', { name: 'История полива' }));
   expect(history.queryByText('Следующая проверка (прогноз)')).not.toBeInTheDocument();
   fireEvent.keyDown(document, { key: 'Escape' });
-  fireEvent.click(screen.getByRole('button', { name: 'iconEmojiDroplet' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Полить' }));
   await waitFor(() => expect(records[0].wateringLog).toHaveLength(5));
   expect(records[0].wateringSettings).toEqual({ mode: 'off', fixedIntervalDays: 12 });
 });
@@ -146,7 +146,7 @@ test('active due filter immediately removes a plant after disabling forecasts', 
 test('sold and wishlist forms have no watering settings', () => {
   records[0] = { ...plant, soldAt: '2026-10-28', salePrice: 0, wateringSettings: { mode: 'fixed', fixedIntervalDays: 7 } };
   const { unmount } = renderPage(); fireEvent.click(screen.getByRole('button', { name: 'Архив' }));
-  fireEvent.click(screen.getByRole('button', { name: 'menu' })); fireEvent.click(screen.getByRole('button', { name: 'Редактировать' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Действия с растением' })); fireEvent.click(screen.getByRole('button', { name: 'Редактировать' }));
   expect(screen.queryByText('Режим полива')).not.toBeInTheDocument(); unmount();
   records[0] = { ...plant, isWishlisted: true }; renderPage({ isWishlist: true });
   fireEvent.click(screen.getByRole('button', { name: 'Действия с растением' })); fireEvent.click(screen.getByRole('button', { name: 'Редактировать' }));

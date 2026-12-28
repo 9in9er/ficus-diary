@@ -303,7 +303,7 @@ test('moves the same record into the collection with today’s date and shows a 
   expect(card.queryByText(wish.price)).not.toBeInTheDocument();
   expect(card.queryByRole('link', { name: 'example.com' })).not.toBeInTheDocument();
   expect(card.queryByRole('img', { name: wish.name })).not.toBeInTheDocument();
-  expect(card.getByRole('button', { name: 'iconEmojiDroplet' })).toBeEnabled();
+  expect(card.getByRole('button', { name: 'Полить' })).toBeEnabled();
   expect(card.getByText(/Дата появления/).parentElement).toHaveTextContent(new Date().toLocaleDateString('ru-RU'));
 });
 

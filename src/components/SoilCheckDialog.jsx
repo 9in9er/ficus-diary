@@ -7,15 +7,19 @@ export const soilConditionLabel = {
   ready: 'Достаточно просох для полива', slightlyMoist: 'Ещё немного влажный', wet: 'Влажный, поливать рано',
 };
 
-export default function SoilCheckDialog({ plant, postpone = false, onSave, onClose, isPending }) {
+export default function SoilCheckDialog({ plant, postpone = false, onSave, onClose, isPending, sqlMode = false }) {
   const [condition, setCondition] = useState('ready');
   const [days, setDays] = useState(1);
-  const [wateringAt] = useState(() => wateringCycle(plant.wateringLog, new Date()));
+  const [snapshot] = useState(() => ({
+    wateringAt: sqlMode ? plant.wateringAt ?? null : wateringCycle(plant.wateringLog, new Date()),
+    revision: plant.revision,
+  }));
   const [error, setError] = useState('');
   const titleId = `soil-check-${plant.id}`;
   const save = async (water = false) => {
     setError('');
-    const saved = await onSave({ kind: postpone ? 'postpone' : 'check', wateringAt, condition, days, water });
+    const action = { kind: postpone ? 'postpone' : 'check', wateringAt: snapshot.wateringAt, condition, days, water };
+    const saved = sqlMode ? await onSave(action, snapshot.revision) : await onSave(action);
     if (saved) onClose(); else setError('Не удалось сохранить. Проверьте соединение и актуальность истории полива.');
   };
   return <ModalDialog labelledBy={titleId} onClose={onClose} isBusy={isPending}>

@@ -258,3 +258,55 @@ Gitleaks отдельно проверяет историю Git, staged-файл
 историю сохранено; архивный список предназначен для просмотра. Перезагрузка страницы
 не возобновляет незавершённое действие автоматически. Тариф и latency production не измерялись.
 Новые зависимости, уведомления, внешние AI API, датчики и сезонная коррекция не добавлены.
+
+## SQL care simplification and retention (schema 8)
+
+Collection care statistics returns watering/fertilizing counts, the number of plants
+with actual care, and sparse daily activity. Defaults remain visible/30 days.
+Periods 7/30/90/365 and custom half-open calendar ranges of at most 365 days are
+accepted. All-time and longer ranges return 422 with an actionable message;
+collection soil/postponement filters return 422. A plantId on the shared endpoint
+uses the single-plant contract, including all-time watering/fertilizing intervals.
+Financial statistics retains its separate all-time contract unchanged.
+
+Single-plant interval windows retain their original semantics. Soil/check-postpone
+analytics is restricted to configured calendar coverage, even if operative exceptions
+retain older rows. `limitedHistory` in statistics/history identifies nominal coverage;
+actual history may be shorter before archive initialization or longer for dependencies.
+No collection median, min/max, interval histogram or all-time scan is calculated.
+Existing indexes remain: archive/history/rebuild still use them.
+
+Manual CLI (no cron, no automatic migration cleanup):
+
+```
+php php/bin/care-retention.php --owner=synthetic_owner --batch=100
+php php/bin/care-retention.php --all --batch=100
+php php/bin/care-retention.php --owner=synthetic_owner --batch=100 --apply
+```
+
+Dry-run is the default. `--apply` is required for deletion. Each invocation processes
+at most batch parents with at most batch removable events per parent (batch 1..500).
+Reports contain only aggregate counts, a parent continuation cursor and completion.
+Pass `--after=<next>` until complete, retaining the same owner scope. If interrupted
+before receiving a report, restart from the last acknowledged cursor: committed
+batches are safe to repeat. Dry-run eligible counts describe the bounded page,
+not an unbounded total. `preserved` counts eligible dependencies on visited parents.
+Changes between dry-run and apply are rechecked under owner then parent locks.
+
+Central server policy: `FICUS_SOIL_HISTORY_DAYS=365` and
+`FICUS_POSTPONE_HISTORY_DAYS=90`. Cutoffs use the owner's current timezone and
+persisted event_day, strictly before local today minus N calendar days. Boundary
+day is retained. There is no UI configuration. Watering/fertilizing, notes, financial
+records, settings, receipts and existing tombstones have no automatic age deletion.
+
+The latest 32 nondeleted soil checks and the event referenced by the current override
+are retained regardless of age. Parents with any pre-existing audit issues are skipped
+and reported, never repaired implicitly. Projections, forecasts, overrides and revisions
+are untouched; remaining archive rows rebuild the same operative state. No audit gap
+is suppressed. Retired event IDs are stored transactionally in care_retired_events
+without payload, preventing recreation with a different request key; original durable
+receipts preserve replay. These minimal fences have no TTL. This adds a smaller,
+still growing storage component; it is not analytical aggregation.
+
+Migration 008 adds the identity fence table only. Migrations 001–007 and photos remain
+unchanged. No real-data apply is authorized by this implementation or future import.

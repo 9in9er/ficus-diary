@@ -13,6 +13,9 @@
     gap: rem.convert(14px);
   }
 
+}
+
+.wishlistForm {
   label { display: grid; gap: rem.convert(6px); min-width: 0; }
   input, textarea { box-sizing: border-box; width: 100%; min-width: 0; font: inherit; }
   .input { padding: rem.convert(10px); border: 1px solid #ddd; border-radius: rem.convert(5px); }

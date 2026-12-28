@@ -1,0 +1,64 @@
+<?php
+declare(strict_types=1);
+(new \Ficus\Next\UserRepository($pdo))->create('photo_owner','photo-owner@example.invalid');
+$db->execute("UPDATE users SET status='active' WHERE id='photo_owner'");$db->defaults('photo_owner',$config);
+$photoSession=$authSessions->issue('photo_owner');$repo->create('photo_owner','photo_probe','Synthetic ticket');
+$photoMutations=new \Ficus\Next\DomainMutations($db,$authSessions);
+$photoTickets=new \Ficus\Next\PhotoTickets($db,$authSessions,$photoMutations);
+$ticketKey=bin2hex(random_bytes(16));$first=$photoTickets->issue($photoSession['token'],$ticketKey,'photo_probe',['size'=>100],1)['data'];
+check($first['url']==='/api/v1/photo-uploads/'.$first['uploadId'].'/content'&&$first['expiresIn']<=300,'SQL photo capability relative URL and bounded expiry');
+$token=$first['uploadId'];$claims=$db->execute('SELECT user_id,plant_id,byte_size FROM photo_uploads WHERE id=?',[$token])->fetch();
+check($claims['user_id']==='photo_owner'&&$claims['plant_id']==='photo_probe'&&(int)$claims['byte_size']===100,'SQL upload claims owner plant and exact size');
+$again=$photoTickets->issue($photoSession['token'],$ticketKey,'photo_probe',['size'=>100],1)['data'];
+check($again['uploadId']===$first['uploadId']&&(int)$db->execute("SELECT COUNT(*) FROM photo_uploads WHERE user_id='photo_owner'")->fetchColumn()===1,'SQL ticket replay preserves identity and quota');
+$receipt=$db->execute("SELECT response_data FROM domain_operations WHERE user_id='photo_owner'")->fetchColumn();check(!str_contains($receipt,'token=')&&!str_contains($receipt,'url'),'SQL durable photo receipt contains no capability');
+rejects(fn()=>$photoTickets->issue($photoSession['token'],$ticketKey,'photo_probe',['size'=>101],1),'ticket immutable request',409);
+rejects(fn()=>$photoTickets->issue($photoSession['token'],bin2hex(random_bytes(16)),'photo_probe',['size'=>5242881],1),'ticket rejects over 5MiB',422);
+rejects(fn()=>$photoTickets->issue($photoSession['token'],bin2hex(random_bytes(16)),'photo_probe',['size'=>100,'userId'=>'domain_other'],1),'ticket rejects system fields',422);
+rejects(fn()=>$photoTickets->issue($otherSession['token'],bin2hex(random_bytes(16)),'photo_probe',['size'=>100],1),'ticket creation foreign owner denied',404);
+rejects(fn()=>$photoTickets->descriptor($otherSession['token'],$first['uploadId']),'ticket retrieval foreign owner denied',404);
+$different=$authSessions->issue('photo_owner');rejects(fn()=>$photoTickets->descriptor($different['token'],$first['uploadId']),'upload ticket bound to issuing session',404);
+$photoTickets->issue($photoSession['token'],bin2hex(random_bytes(16)),'photo_probe',['size'=>100],1);
+rejects(fn()=>$photoTickets->issue($photoSession['token'],bin2hex(random_bytes(16)),'photo_probe',['size'=>100],1),'two active SQL upload tickets enforced',429);
+$db->execute("UPDATE photo_uploads SET expires_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE id=?",[$first['uploadId']]);
+rejects(fn()=>$photoTickets->descriptor($photoSession['token'],$first['uploadId']),'expired ticket cannot refresh capability',410);
+$db->execute("UPDATE user_quotas SET upload_hourly=2 WHERE user_id='photo_owner'");rejects(fn()=>$photoTickets->issue($photoSession['token'],bin2hex(random_bytes(16)),'photo_probe',['size'=>100],1),'expired ticket still consumes issuance quota',429);
+$authSessions->revoke($photoSession['token']);rejects(fn()=>$photoTickets->descriptor($photoSession['token'],$first['uploadId']),'revoked SQL session cannot retrieve capability',401);
+
+// Synthetic-only PUT fixture. Kept outside the public directory and never committed.
+$putRoot=sys_get_temp_dir().DIRECTORY_SEPARATOR.'ficus-photo-put-'.bin2hex(random_bytes(8));mkdir($putRoot,0700);
+$putFiles=new \Ficus\LocalFiles($putRoot);
+$db->execute("UPDATE user_quotas SET upload_hourly=60 WHERE user_id='photo_owner'");
+$db->execute("UPDATE photo_uploads SET expires_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE user_id='photo_owner'");
+$repo->create('photo_owner','put_probe','Synthetic PUT');
+$img=imagecreatetruecolor(400,200);ob_start();imagewebp($img,null,80);$putBytes=ob_get_clean();imagedestroy($img);
+$putTicket=$photoTickets->issue($different['token'],bin2hex(random_bytes(16)),'put_probe',['size'=>strlen($putBytes)],1)['data'];
+$putToken=$putTicket['uploadId'];
+rejects(fn()=>$photoTickets->upload($otherSession['token'],$putToken,$putBytes,$putFiles),'PUT foreign owner rejected',404);
+$anotherSession=$authSessions->issue('photo_owner');
+rejects(fn()=>$photoTickets->upload($anotherSession['token'],$putToken,$putBytes,$putFiles),'PUT other issuing session rejected',404);
+rejects(fn()=>$photoTickets->upload($different['token'],$putToken,$putBytes.'x',$putFiles),'PUT exact size required',422);
+rejects(fn()=>$photoTickets->upload($different['token'],$putToken,str_repeat('x',strlen($putBytes)),$putFiles),'PUT corrupt image rejected',400);
+$db->execute("CREATE TRIGGER photo_put_rollback BEFORE UPDATE ON photo_uploads FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='synthetic rollback'");
+try {
+    rejects(fn()=>$photoTickets->upload($different['token'],$putToken,$putBytes,$putFiles),'PUT SQL rollback injected');
+} finally { $db->execute('DROP TRIGGER photo_put_rollback'); }
+check($db->execute('SELECT state FROM photo_uploads WHERE id=?',[$putTicket['uploadId']])->fetchColumn()==='issued','PUT SQL rollback preserves issued ticket');
+$staged=$putFiles->path($db->execute('SELECT upload_key FROM photo_uploads WHERE id=?',[$putToken])->fetchColumn());
+check(is_file($staged)&&hash_file('sha256',$staged)===hash('sha256',$putBytes),'PUT retry can reuse staging bytes after SQL rollback');
+$putResult=$photoTickets->upload($different['token'],$putToken,$putBytes,$putFiles);
+check($putResult['data']['state']==='uploaded','PUT persists uploaded SQL state');
+$putPath=$staged;$putHash=hash_file('sha256',$putPath);
+$photoTickets->upload($different['token'],$putToken,$putBytes,$putFiles);
+check(hash_file('sha256',$putPath)===$putHash,'PUT replay preserves identical immutable staging bytes');
+$db->execute("UPDATE plants SET photo_generation=photo_generation+1 WHERE user_id='photo_owner' AND id='put_probe'");
+rejects(fn()=>$photoTickets->upload($different['token'],$putToken,$putBytes,$putFiles),'PUT stale generation rejected',409);
+$db->execute("UPDATE plants SET photo_generation=photo_generation-1 WHERE user_id='photo_owner' AND id='put_probe'");
+$db->execute("UPDATE photo_uploads SET expires_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE id=?",[$putTicket['uploadId']]);
+rejects(fn()=>$photoTickets->upload($different['token'],$putToken,$putBytes,$putFiles),'PUT expired database ticket rejected',410);
+$db->execute("UPDATE photo_uploads SET expires_at=UTC_TIMESTAMP(6)+INTERVAL 100 SECOND WHERE id=?",[$putTicket['uploadId']]);
+$db->execute("UPDATE users SET status='blocked' WHERE id='photo_owner'");
+rejects(fn()=>$photoTickets->upload($different['token'],$putToken,$putBytes,$putFiles),'PUT blocked account rejected',401);
+$db->execute("UPDATE users SET status='active' WHERE id='photo_owner'");
+$authSessions->revoke($different['token']);
+rejects(fn()=>$photoTickets->upload($different['token'],$putToken,$putBytes,$putFiles),'PUT revoked session rejected',401);

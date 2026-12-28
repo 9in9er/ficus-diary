@@ -116,8 +116,8 @@ test('preserves a note after a failed save and allows retrying', async () => {
 test('preserves edits after a failed save and allows retrying', async () => {
   updateDoc.mockRejectedValueOnce(new Error('offline'));
   renderPage();
-  fireEvent.click(screen.getByRole('button', { name: 'menu' }));
-  fireEvent.click(screen.getByRole('button', { name: 'iconEmojiPencil' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Действия с растением' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Редактировать' }));
   fireEvent.change(screen.getByLabelText('Название растения'), { target: { value: 'Фикус эластика' } });
   fireEvent.submit(screen.getByRole('form', { name: 'Данные растения' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось сохранить изменения');

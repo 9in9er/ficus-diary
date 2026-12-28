@@ -2,6 +2,14 @@
 <html lang="ru">
   <head>
     <meta charset="utf-8" />
+    <meta name="ficus-backend" content="%REACT_APP_BACKEND%" />
+    <script>
+      // Remove action proof before the browser discovers styles or resources.
+      if (location.pathname === '/auth/action' || /purpose=|token=/.test(location.hash)) {
+        window.__ficusActionFragment = location.hash;
+        history.replaceState(null, '', location.pathname + location.search);
+      }
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#000000" />
     <meta

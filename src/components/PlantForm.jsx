@@ -14,7 +14,11 @@ function PlantForm({
   isProcessingPhoto = false,
   error = '',
   showWateringSettings = false,
+  preserveLegacyPrice = false,
+  fieldsDisabled = false,
 }) {
+  const locked = isSubmitting || fieldsDisabled || photoForm.cancellingUpload;
+  const legacyPrice = preserveLegacyPrice && photoForm.draft.price && !/^\d+(?:\.\d{1,2})?$/.test(photoForm.draft.price);
   return (
     <form className='mainForm' onSubmit={(event) => {
       if (!photoForm.isPhotoReady) { event.preventDefault(); return; }
@@ -31,7 +35,7 @@ function PlantForm({
               value={name}
               onChange={(e) => onNameChange(e.target.value)}
               required
-              disabled={isSubmitting}
+              disabled={locked}
             />
           </label>
           <label className='dateLabel'>
@@ -41,7 +45,7 @@ function PlantForm({
               type='date'
               value={acquiredAt}
               onChange={(e) => onDateChange(e.target.value)}
-              disabled={isSubmitting}
+              disabled={locked}
             />
           </label>
         </div>
@@ -50,33 +54,36 @@ function PlantForm({
       <label className='moneyLabel'>
         Цена покупки, ₽
         <input className='input' type='number' min='0' max='1000000000000' step='0.01'
-          value={photoForm.draft.price ?? ''} disabled={isSubmitting}
+          value={legacyPrice ? '' : photoForm.draft.price ?? ''} disabled={locked}
           onChange={(event) => photoForm.setField('price', event.target.value)} />
       </label>
+      {legacyPrice && <small>Сохранённая примерная цена: {photoForm.draft.price}. Она сохранится, если не вводить новую цену. <button type='button' disabled={locked} onClick={() => photoForm.setField('price', '')}>Очистить сохранённую цену</button></small>}
       {photoForm.draft.hasSale && <div className='saleFields'>
         <label className='moneyLabel'>Цена продажи, ₽
           <input className='input' type='number' min='0' max='1000000000000' step='0.01' required
-            value={photoForm.draft.salePrice ?? ''} disabled={isSubmitting}
+            value={photoForm.draft.salePrice ?? ''} disabled={locked}
             onChange={(event) => photoForm.setField('salePrice', event.target.value)} />
         </label>
         <label className='moneyLabel'>Дата продажи
-          <input className='plantDate' type='date' required value={photoForm.draft.soldAt} disabled={isSubmitting}
+          <input className='plantDate' type='date' required value={photoForm.draft.soldAt} disabled={locked}
             onChange={(event) => photoForm.setField('soldAt', event.target.value)} />
         </label>
       </div>}
 
-      <PlantPhotoInput form={photoForm} disabled={isSubmitting} />
-      {showWateringSettings && <WateringSettingsForm form={photoForm} disabled={isSubmitting} />}
+      <PlantPhotoInput form={photoForm} disabled={locked} />
+      {showWateringSettings && <WateringSettingsForm form={photoForm} disabled={locked} />}
+      {fieldsDisabled && <small>Результат сохранения неизвестен. Повторите сохранение с прежними данными.</small>}
       {error && <p className='formError' role='alert'>{error}</p>}
+      {photoForm.cancelUpload && <button className='btn btnToggle' type='button' disabled={photoForm.cancellingUpload} onClick={photoForm.cancelUpload}>Отменить загрузку фото</button>}
       <div className='modalButtons'>
-        <button className='btn btnSubmit' type='submit' disabled={isSubmitting || isProcessingPhoto || !photoForm.isPhotoReady}>
-          {isSubmitting ? 'Сохраняем…' : isProcessingPhoto ? 'Обрабатываем фото…' : 'Сохранить'}
+        <button className='btn btnSubmit' type='submit' disabled={isSubmitting || photoForm.cancellingUpload || isProcessingPhoto || !photoForm.isPhotoReady}>
+          {isSubmitting ? (photoForm.progress || 'Сохраняем…') : isProcessingPhoto ? 'Обрабатываем фото…' : 'Сохранить'}
         </button>
         <button
           className='btn btnCancel'
           type='button'
           onClick={onCancel}
-          disabled={isSubmitting}
+          disabled={locked}
         >
           Отмена
         </button>

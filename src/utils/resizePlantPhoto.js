@@ -2,13 +2,21 @@ const MAX_SIDE = 1600;
 const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
-export function resizePlantPhoto(file) {
+export function resizePlantPhoto(file, signal) {
   return new Promise((resolve, reject) => {
     const fail = () => reject(new Error('Не удалось обработать изображение. Выберите JPG, PNG или WebP до 25 МБ.'));
-    if (!file.type.startsWith('image/') || file.size > MAX_SOURCE_BYTES || !file.size) return fail();
+    if (signal?.aborted || (file.type && !file.type.startsWith('image/')) || file.size > MAX_SOURCE_BYTES || !file.size) return fail();
     const url = URL.createObjectURL(file);
     const image = new Image();
-    const release = () => URL.revokeObjectURL(url);
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      signal?.removeEventListener('abort', abort);
+      URL.revokeObjectURL(url);
+    };
+    const abort = () => { release(); image.onload = null; image.onerror = null; fail(); };
+    signal?.addEventListener('abort', abort, { once: true });
     image.onerror = () => { release(); fail(); };
     image.onload = () => {
       try {

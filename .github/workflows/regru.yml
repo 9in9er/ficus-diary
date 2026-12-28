@@ -1,135 +1,107 @@
-name: REG.RU checks and deployment
+name: SQL checks and REG.RU release
 on:
   push:
-    branches: [main]
+    branches: [integration/sql-regru, main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
-      deploy:
-        description: Deploy the selected revision to the configured REG.RU target
-        type: boolean
-        default: false
-      phase:
-        description: Deployment phase (backend first for a staged release)
+      action:
         type: choice
-        options: [full, backend, frontend]
-        default: full
-      care_history_gate:
-        description: Enable the care history gate immediately before index.html publication
-        type: boolean
-        default: false
+        description: Owner-approved operation
+        options: [verify, publish, rollback]
+        required: true
+      revision:
+        type: string
+        description: Full SHA to publish, verify or roll back from
+        required: true
 
 permissions:
   contents: read
-concurrency:
-  group: regru-${{ github.ref }}
-  cancel-in-progress: false
 
 jobs:
+  mysql:
+    uses: ./.github/workflows/mysql-foundation.yml
   checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Scan complete Git history and current tracked files
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/ficus-tools" "$RUNNER_TEMP/ficus-source"
-          bash scripts/install-gitleaks.sh "$RUNNER_TEMP/ficus-tools"
-          "$RUNNER_TEMP/ficus-tools/gitleaks" git --log-opts='--all --full-history -m' --redact --no-banner .
-          git archive HEAD | tar -x -C "$RUNNER_TEMP/ficus-source"
-          "$RUNNER_TEMP/ficus-tools/gitleaks" dir --redact --no-banner "$RUNNER_TEMP/ficus-source"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
-          cache: npm
-      - uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea # v2
+      - uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea
         with:
           php-version: '8.4'
-          extensions: curl, fileinfo, gd, mbstring, openssl, sodium, iconv
-          tools: composer:v2
+          extensions: pdo_mysql, curl, fileinfo, gd, mbstring, openssl, sodium, zip
           coverage: none
-      - run: npm ci
-      - run: composer install --working-dir=php --no-interaction --prefer-dist --no-dev --optimize-autoloader
-      - run: composer validate --working-dir=php --strict && composer audit --working-dir=php
-      - run: find php/src php/bin php/tests deploy/regru -name '*.php' -print0 | xargs -0 -n1 php -l
+          tools: composer:v2
+      - run: |
+          mkdir -p "$RUNNER_TEMP/ficus-tools"
+          bash scripts/install-gitleaks.sh "$RUNNER_TEMP/ficus-tools"
+          "$RUNNER_TEMP/ficus-tools/gitleaks" git --log-opts='--all --full-history -m' --redact --no-banner .
+      - run: composer validate --working-dir=php --strict
+      - run: composer install --working-dir=php --no-interaction --no-dev --prefer-dist --optimize-autoloader --no-scripts --no-plugins
+      - run: composer check-platform-reqs --working-dir=php --no-dev
       - run: php php/tests/run.php
-      - run: php php/tests/cli-preflight.php
-      - run: php php/tests/gate-helper.php
+      - run: php scripts/sql-release/test.php
+      - run: npm ci --no-audit
       - run: npm run test:server
       - run: npm run typecheck
       - run: npm test -- --watchAll=false --runInBand
+      - run: npm run build:sql-local
         env:
-          CI: 'true'
-      - name: Build CRA with public Firebase web configuration only
-        run: npm run build
-        env:
-          CI: 'true'
-          GENERATE_SOURCEMAP: 'false'
-          REACT_APP_FIREBASE_API_KEY: ${{ vars.REACT_APP_FIREBASE_API_KEY }}
-          REACT_APP_FIREBASE_AUTH_DOMAIN: ${{ vars.REACT_APP_FIREBASE_AUTH_DOMAIN }}
-          REACT_APP_FIREBASE_PROJECT_ID: ${{ vars.REACT_APP_FIREBASE_PROJECT_ID }}
-          REACT_APP_FIREBASE_STORAGE_BUCKET: ${{ vars.REACT_APP_FIREBASE_STORAGE_BUCKET }}
-          REACT_APP_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.REACT_APP_FIREBASE_MESSAGING_SENDER_ID }}
-          REACT_APP_FIREBASE_APP_ID: ${{ vars.REACT_APP_FIREBASE_APP_ID }}
+          REACT_APP_SQL_ORIGIN: https://ficus-diary.ru
+          FICUS_LOCAL_SQL_BUILD: .tools/sql-candidate/web
+      - run: |
+          bash scripts/sql-release/package.sh
+          "$RUNNER_TEMP/ficus-tools/gitleaks" dir --redact --no-banner .tools/sql-candidate
+          sha256sum .tools/sql-candidate.tgz > .tools/archive.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: sql-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .tools/sql-candidate.tgz
+            .tools/archive.sha256
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
 
-  deploy:
-    needs: checks
-    # Production deploys follow successful main checks or an explicit manual request.
+  production:
+    needs: [checks, mysql]
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' && inputs.deploy)
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      (inputs.action == 'rollback' || inputs.revision == github.sha)
     runs-on: ubuntu-latest
     environment: regru
     concurrency:
       group: regru-deployment
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          node-version: '24'
-          cache: npm
-      - uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea # v2
-        with:
-          php-version: '8.4'
-          extensions: curl, fileinfo, gd, mbstring, openssl, sodium, iconv
-          tools: composer:v2
-          coverage: none
-      - run: npm ci
-      - run: composer install --working-dir=php --no-interaction --prefer-dist --no-dev --optimize-autoloader
-      - run: npm run build
+          name: sql-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .tools
+      - run: sha256sum -c .tools/archive.sha256
+      - name: Reject stale main after approval
+        if: inputs.action != 'rollback'
         env:
-          CI: 'true'
-          GENERATE_SOURCEMAP: 'false'
-          REACT_APP_FIREBASE_API_KEY: ${{ vars.REACT_APP_FIREBASE_API_KEY }}
-          REACT_APP_FIREBASE_AUTH_DOMAIN: ${{ vars.REACT_APP_FIREBASE_AUTH_DOMAIN }}
-          REACT_APP_FIREBASE_PROJECT_ID: ${{ vars.REACT_APP_FIREBASE_PROJECT_ID }}
-          REACT_APP_FIREBASE_STORAGE_BUCKET: ${{ vars.REACT_APP_FIREBASE_STORAGE_BUCKET }}
-          REACT_APP_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.REACT_APP_FIREBASE_MESSAGING_SENDER_ID }}
-          REACT_APP_FIREBASE_APP_ID: ${{ vars.REACT_APP_FIREBASE_APP_ID }}
-      - name: Deploy over pinned SSH host connection
-        shell: bash
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Switch approved SQL release
         env:
+          ACTION: ${{ inputs.action }}
+          REVISION: ${{ inputs.revision }}
+          REGRU_PRIVATE: ${{ vars.REGRU_PRIVATE }}
           REGRU_HOST: ${{ secrets.REGRU_HOST }}
           REGRU_USER: ${{ secrets.REGRU_USER }}
           REGRU_PORT: ${{ secrets.REGRU_PORT }}
-          REGRU_BASE: ${{ secrets.REGRU_BASE }}
           REGRU_SSH_PRIVATE_KEY: ${{ secrets.REGRU_SSH_PRIVATE_KEY }}
           REGRU_KNOWN_HOSTS: ${{ secrets.REGRU_KNOWN_HOSTS }}
-          REGRU_DEPLOY_PHASE: ${{ inputs.phase || 'full' }}
-          REGRU_CARE_HISTORY_GATE: ${{ inputs.care_history_gate || vars.CARE_HISTORY_GATE_REQUIRED == 'true' }}
-          REGRU_FIREBASE_PROJECT_ID: ${{ vars.REACT_APP_FIREBASE_PROJECT_ID }}
-        run: |
-          umask 077
-          export REGRU_SSH_KEY_FILE="$RUNNER_TEMP/ficus-deploy-key"
-          export REGRU_KNOWN_HOSTS_FILE="$RUNNER_TEMP/ficus-known-hosts"
-          trap 'rm -f -- "$REGRU_SSH_KEY_FILE" "$REGRU_KNOWN_HOSTS_FILE"' EXIT
-          printf '%s\n' "$REGRU_SSH_PRIVATE_KEY" > "$REGRU_SSH_KEY_FILE"
-          printf '%s\n' "$REGRU_KNOWN_HOSTS" > "$REGRU_KNOWN_HOSTS_FILE"
-          unset REGRU_SSH_PRIVATE_KEY REGRU_KNOWN_HOSTS
-          bash scripts/deploy-regru.sh
+        run: bash scripts/sql-release/send.sh
