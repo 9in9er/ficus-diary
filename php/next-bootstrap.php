@@ -8,12 +8,12 @@ return static function(Config $config): Api {
     $readOnly=getenv('FICUS_SQL_READ_ONLY');
     if($readOnly!==false&&!in_array($readOnly,['0','1'],true))throw new RuntimeException('Invalid read-only configuration');
     $mode=getenv('FICUS_ACCOUNT_DELETION');
-    if($mode==='recovery')throw new RuntimeException('Offline restore');
+    if(in_array($mode,['recovery','operator-recovery'],true))throw new RuntimeException('Offline restore');
     $pdo=Connection::open($config);
     // Verify only: HTTP must never apply migrations.
     (new Migrations($pdo,__DIR__.'/migrations'))->assertCompatible();
     $security=AuthConfig::environment();$sessions=new SessionRepository($pdo,$config,$security);$rates=new RateLimiter($pdo);$db=new AuthRepository($pdo);
-    if(in_array($mode,['production','paused'],true)||getenv('FICUS_DELETION_JOURNAL_DIR')!==false){
+    if(in_array($mode,['production','operator','paused'],true)||getenv('FICUS_DELETION_JOURNAL_DIR')!==false){
         \Ficus\Next\AccountDeletion::assertReady($db,new \Ficus\Next\DeletionJournal());
     }
     $auth=new AuthService($db,$sessions,new Passwords(),new MailQueue($db,$config,$security),$rates,$config,$security);

@@ -16,8 +16,8 @@ try {
         if(!preg_match('/^--(owner|batch|seconds)=(.+)$/D',$arg,$match)||isset($options[$match[1]]))throw new InvalidArgumentException();
         $options[$match[1]]=$match[2];
     }
-    if(!in_array($command,['status','run','retry-files','initialize','replay','check'],true)||($command==='retry-files'&&!isset($options['owner'])))throw new InvalidArgumentException();
-    if(in_array($command,['initialize','check','replay'],true)&&$options)throw new InvalidArgumentException();
+    if(!in_array($command,['status','run','retry-files','initialize','replay','check','confirm','restore'],true)||($command==='retry-files'&&!isset($options['owner'])))throw new InvalidArgumentException();
+    if(in_array($command,['initialize','check','replay','confirm','restore'],true)&&$options)throw new InvalidArgumentException();
     foreach(['batch'=>[100,500],'seconds'=>[30,300]] as $key=>[$default,$max]){
         $value=$options[$key]??(string)$default;
         if(!ctype_digit($value)||strlen($value)>3||(int)$value<1||(int)$value>$max)throw new InvalidArgumentException();
@@ -37,18 +37,18 @@ try{
         putenv('FICUS_PUBLIC_ROOT='.dirname($private).'/public');
     }
     if(!$isolated&&(!isset($env['FICUS_ACCOUNT_DELETION'],$env['FICUS_SQL_READ_ONLY'],$env['FICUS_DB_SOCKET'])
-        ||!in_array($env['FICUS_ACCOUNT_DELETION'],['production','recovery'],true))){
+        ||!in_array($env['FICUS_ACCOUNT_DELETION'],['production','recovery','operator','operator-recovery'],true))){
         echo "{\"error\":\"account_deletion_disabled\"}\n";
         exit(2);
     }
     $mode=getenv('FICUS_ACCOUNT_DELETION');
     $config=Config::environment();
-    $recovery=$mode==='recovery'&&getenv('FICUS_SQL_READ_ONLY')==='1'
-        &&in_array($command,['initialize','check','replay','status'],true);
+    $recovery=in_array($mode,['recovery','operator-recovery'],true)&&getenv('FICUS_SQL_READ_ONLY')==='1'
+        &&in_array($command,['initialize','check','replay','status','restore'],true);
     if($isolated?(!AccountDeletion::enabled($config)||!str_starts_with($config->database,'ficus_test_')
         ||!in_array($command,['status','run','retry-files'],true))
         :(!isset($env)||$config->unixSocket===null||getenv('FICUS_SQL_TESTS')!==false
-            ||(!$recovery&&(!AccountDeletion::enabled($config)||!in_array($command,['status','run','retry-files','check'],true))))){
+            ||(!$recovery&&(!AccountDeletion::enabled($config)||!in_array($command,['status','run','retry-files','check','confirm'],true))))){
         echo '{"error":"account_deletion_disabled"}'."\n";exit(2);
     }
     if(!$isolated){
@@ -69,6 +69,16 @@ try{
         if($command==='initialize'){
             if($db->execute('SELECT 1 FROM account_deletions LIMIT 1')->fetchColumn())throw new RuntimeException();
             $journal->initialize();
+            if(DeletionJournal::operatorMode()){
+                echo "{\"initialized\":true,\"ready\":false}\n";
+                exit(0);
+            }
+        }
+        if(in_array($command,['confirm','restore'],true)){
+            if(!DeletionJournal::operatorMode())throw new RuntimeException();
+            $journal->exchange($command,\Ficus\Next\DeletionApproval::pipe(...));
+            echo "{\"verified\":true}\n";
+            exit(0);
         }
         if($command==='replay'||$command==='run'){
             $replayed=AccountDeletion::replay($db,$journal,100);
@@ -78,6 +88,13 @@ try{
             }
         }
         AccountDeletion::assertReady($db,$journal);
+        if(DeletionJournal::operatorMode()&&$command!=='status'){
+            try { $journal->entries(null,true); }
+            catch(UnderflowException){
+                echo "{\"error\":\"operator_export_required\"}\n";
+                exit(3);
+            }
+        }
         if(in_array($command,['initialize','check','replay'],true)){
             echo "{\"ready\":true}\n";
             exit(0);

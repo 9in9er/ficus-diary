@@ -6,7 +6,7 @@ final class AccountDeletion
 {
     public static function enabled(Config $config): bool
     {
-        if(getenv('FICUS_ACCOUNT_DELETION')==='production'){
+        if(in_array(getenv('FICUS_ACCOUNT_DELETION'),['production','operator'],true)){
             return getenv('FICUS_SQL_READ_ONLY')==='0' && getenv('FICUS_SQL_TESTS')===false
                 && $config->unixSocket!==null && !str_starts_with($config->database,'ficus_test_');
         }
@@ -14,6 +14,14 @@ final class AccountDeletion
             && getenv('FICUS_SQL_TESTS')==='isolated'
             && in_array($config->host,['127.0.0.1','localhost'],true)
             && preg_match('/^ficus_(?:test|frontend)_[a-f0-9]+$/D',$config->database)===1;
+    }
+
+    public static function requireApproval(string $owner): void
+    {
+        if(!DeletionJournal::operatorMode())return;
+        if(getenv('FICUS_ACCOUNT_DELETION')!=='operator')throw new \RuntimeException('Offline restore');
+        $approved=(new DeletionJournal())->entries(null,true);
+        if(!isset($approved[bin2hex(self::digest($owner))]))throw new \RuntimeException('Operator approval required');
     }
 
     private const PREFIX='ficus-account-deletion-v1:';
@@ -27,7 +35,7 @@ final class AccountDeletion
     public static function request(AuthRepository $db,string $owner): void
     {
         self::protectAdmin($db,$owner);
-        if(getenv('FICUS_ACCOUNT_DELETION')==='production'){
+        if(in_array(getenv('FICUS_ACCOUNT_DELETION'),['production','operator'],true)){
             // Once durable this is an accepted request, even if COMMIT loses its connection.
             (new DeletionJournal())->entries(bin2hex(self::digest($owner)));
         }

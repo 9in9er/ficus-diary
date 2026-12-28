@@ -32,6 +32,7 @@ final readonly class AccountDeletionWorker
         if($owner!==null)Validation::id($owner);
         $owner??=$this->db->execute("SELECT user_id FROM account_deletions WHERE user_id IS NOT NULL ORDER BY checked_at,requested_at LIMIT 1")->fetchColumn()?:null;
         if($owner===null)return ['phase'=>'idle'];
+        AccountDeletion::requireApproval($owner);
         $lock='ficus_delete_'.substr(hash('sha256',$this->db->execute('SELECT DATABASE()')->fetchColumn().'|'.$owner),0,48);
         if(!(int)$this->db->execute('SELECT GET_LOCK(?,0)',[$lock])->fetchColumn())return ['phase'=>'busy'];
         $timeout=(int)$this->db->execute('SELECT @@SESSION.innodb_lock_wait_timeout')->fetchColumn();

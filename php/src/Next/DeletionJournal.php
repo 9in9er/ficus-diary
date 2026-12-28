@@ -6,19 +6,19 @@ namespace Ficus\Next;
 final readonly class DeletionJournal
 {
     private string $log;
-    private string $witness;
+    private ?string $witness;
     private string $key;
 
     public function __construct()
     {
         $this->log=self::directory('FICUS_DELETION_JOURNAL_DIR').DIRECTORY_SEPARATOR.'requests.ledger';
-        $this->witness=self::directory('FICUS_DELETION_WITNESS_DIR').DIRECTORY_SEPARATOR.'heads.ledger';
+        $this->witness=self::operatorMode()?null:self::directory('FICUS_DELETION_WITNESS_DIR').DIRECTORY_SEPARATOR.'heads.ledger';
         $key=base64_decode(getenv('FICUS_DELETION_KEY_BASE64')?:'',true);
-        if($this->log===$this->witness||dirname($this->log)===dirname($this->witness)
+        if(($this->witness!==null&&dirname($this->log)===dirname($this->witness))
             ||$key===false||strlen($key)!==32||$key===AuthConfig::environment()->key){
             throw new \RuntimeException('Invalid journal configuration');
         }
-        if(getenv('FICUS_SQL_TESTS')!=='isolated'){
+        if($this->witness!==null&&getenv('FICUS_SQL_TESTS')!=='isolated'){
             $primary=stat(dirname($this->log));
             $remote=stat(dirname($this->witness));
             if(!$primary||!$remote||$primary['dev']===$remote['dev'])throw new \RuntimeException('Independent witness required');
@@ -45,7 +45,7 @@ final readonly class DeletionJournal
         $mask=umask(0077);
         try {
             $genesis=hash_hmac('sha256','ficus-deletions-v1',$this->key)."\n";
-            foreach([$this->log,$this->witness] as $path){
+            foreach(array_filter([$this->log,$this->witness]) as $path){
                 $stream=fopen($path,'xb');
                 if(!$stream)throw new \RuntimeException();
                 try { self::write($stream,$genesis); } finally { fclose($stream); }
@@ -69,39 +69,93 @@ final readonly class DeletionJournal
         return $stream;
     }
 
+    public static function operatorMode(): bool
+    {
+        return in_array(getenv('FICUS_ACCOUNT_DELETION'),['operator','operator-recovery'],true);
+    }
+
+    /** Verify the entire chain, including genesis. A host witness is only used in strict mode. */
+    private function verify(string $bytes,?string $heads): array
+    {
+        $head=hash_hmac('sha256','ficus-deletions-v1',$this->key);
+        if(!str_starts_with($bytes,$head."\n")||(strlen($bytes)-65)%129!==0)throw new \RuntimeException();
+        $expected=$head."\n";
+        $seen=[];
+        for($i=65;$i<strlen($bytes);$i+=129){
+            $digest=substr($bytes,$i,64);
+            $head=hash_hmac('sha256',$head.$digest,$this->key);
+            if(!ctype_xdigit($digest)||isset($seen[$digest])||!hash_equals($head."\n",substr($bytes,$i+64,65))){
+                throw new \RuntimeException();
+            }
+            $expected.=$head."\n";
+            $seen[$digest]=true;
+        }
+        if($heads!==null&&!hash_equals($expected,$heads))throw new \RuntimeException();
+        return [$seen,$head];
+    }
+
     /** auth_policy serializes SQL writers. Never wait for SQL while holding flock. */
-    public function entries(?string $append=null): array
+    public function entries(?string $append=null,bool $requireReceipt=false): array
     {
         $log=self::open($this->log,$append!==null);
         try {
             if(!flock($log,($append===null?LOCK_SH:LOCK_EX)|LOCK_NB))throw new \RuntimeException();
-            $witness=self::open($this->witness,$append!==null);
+            $witness=$this->witness===null?null:self::open($this->witness,$append!==null);
             try {
                 rewind($log);
-                rewind($witness);
-                $head=hash_hmac('sha256','ficus-deletions-v1',$this->key);
-                if(fgets($log,67)!==$head."\n"||fgets($witness,67)!==$head."\n")throw new \RuntimeException();
-                $seen=[];
-                while(($line=fgets($log,131))!==false){
-                    $digest=substr($line,0,64);
-                    $head=hash_hmac('sha256',$head.$digest,$this->key);
-                    if(!ctype_xdigit($digest)||strlen($digest)!==64||isset($seen[$digest])
-                        ||!hash_equals($head."\n",substr($line,64))||fgets($witness,67)!==$head."\n"){
-                        throw new \RuntimeException();
-                    }
-                    $seen[$digest]=true;
+                if($witness)rewind($witness);
+                $bytes=stream_get_contents($log);
+                [$seen,$head]=$this->verify($bytes,$witness?stream_get_contents($witness):null);
+                if(!$witness){
+                    DeletionApproval::verify(dirname($this->log),$bytes,$requireReceipt||getenv('FICUS_ACCOUNT_DELETION')==='operator-recovery');
                 }
-                if(!feof($log)||fgets($witness,67)!==false||!feof($witness))throw new \RuntimeException();
                 if($append!==null&&!isset($seen[$append])){
                     if(strlen($append)!==64||!ctype_xdigit($append))throw new \InvalidArgumentException();
                     $head=hash_hmac('sha256',$head.$append,$this->key);
-                    if(fseek($log,0,SEEK_END)!==0||fseek($witness,0,SEEK_END)!==0)throw new \RuntimeException();
                     self::write($log,$append.$head."\n");
-                    self::write($witness,$head."\n");
+                    if($witness)self::write($witness,$head."\n");
                     $seen[$append]=true;
                 }
                 return $seen;
-            } finally { fclose($witness); }
+            } finally { if($witness)fclose($witness); }
+        } finally { fclose($log); }
+    }
+
+    /** Only the private CLI exchanges snapshots. A stale prefix must never discard a newer local request. */
+    public function exchange(string $action,callable $transport): void
+    {
+        if($this->witness!==null||PHP_SAPI!=='cli')throw new \RuntimeException();
+        $restore=$action==='restore';
+        if(!in_array($action,['confirm','restore'],true)||$restore!==(getenv('FICUS_ACCOUNT_DELETION')==='operator-recovery'))throw new \RuntimeException();
+        $directory=dirname($this->log);
+        if($restore&&!file_exists($this->log)){
+            $mask=umask(0077);
+            try {
+                $new=fopen($this->log,'xb');
+                if(!$new)throw new \RuntimeException();
+                try { self::write($new,hash_hmac('sha256','ficus-deletions-v1',$this->key)."\n"); }
+                finally { fclose($new); }
+            } finally { umask($mask); }
+        }
+        $log=self::open($this->log,true);
+        try {
+            if(!flock($log,LOCK_EX|LOCK_NB))throw new \RuntimeException();
+            rewind($log);
+            $bytes=stream_get_contents($log);
+            $this->verify($bytes,null);
+            if(!$restore)DeletionApproval::verify($directory,$bytes,false);
+            [$copy,$receipt]=DeletionApproval::exchange($bytes,$restore,$transport);
+            $this->verify($copy,null);
+            if(!str_starts_with($copy,$bytes)||(!$restore&&$copy!==$bytes))throw new \RuntimeException();
+            if($copy!==$bytes)self::write($log,substr($copy,strlen($bytes)));
+            $temp=tempnam($directory,'approval-');
+            if(!$temp||dirname($temp)!==$directory)throw new \RuntimeException();
+            try {
+                $stream=fopen($temp,'wb');
+                if(!$stream)throw new \RuntimeException();
+                try { self::write($stream,$receipt); } finally { fclose($stream); }
+                if(!rename($temp,$directory.DIRECTORY_SEPARATOR.'approval.ledger'))throw new \RuntimeException();
+            } finally { if(is_file($temp))unlink($temp); }
         } finally { fclose($log); }
     }
 }
