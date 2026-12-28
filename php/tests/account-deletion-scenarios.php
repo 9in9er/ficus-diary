@@ -32,6 +32,7 @@ $oldSetting=getenv('FICUS_ACCOUNT_DELETION');
 $owner='deletion_fixture_a';$foreign='deletion_fixture_b';
 $originalSession=$makeDeletionOwner($owner);$foreignSession=$makeDeletionOwner($foreign);
 try {
+    require __DIR__.'/account-deletion-restore.php';
     putenv('FICUS_ACCOUNT_DELETION');
     check($deletePost('auth/reauth/account-deletion',$originalSession,['password'=>$deletionPassword])['status']===404,'account deletion defaults to disabled');
     putenv('FICUS_ACCOUNT_DELETION=isolated');
