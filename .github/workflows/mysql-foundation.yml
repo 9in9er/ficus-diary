@@ -2,7 +2,7 @@ name: Isolated MySQL foundation
 on:
   push:
     branches: [feat/mysql-foundation]
-  pull_request:
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
