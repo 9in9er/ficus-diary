@@ -29,9 +29,16 @@ final readonly class PhotoStorageAudit
             $out['complete']=$out['rows']===count($rows)&&count($rows)<$batch;if(!$out['complete'])$out['cursor']=$this->cursors->encode($scope,['after'=>$last]);if($out['hash_deferred']>0){$out['complete']=false;$out['cursor']=$this->cursors->encode($scope,['after'=>$after]);}return $out;
         }
         $scan=(new PhotoFileInventory($this->files,$this->cursors))->scan($owner,$batch,$deadline,$cursor);$out['visited']=$scan['visited'];$out['unsafe']=$scan['unsafe'];$out['cursor']=$scan['cursor'];$out['complete']=$scan['cursor']===null;
+        $out['file_bytes']=0;
         foreach($scan['entries'] as $key){
             if(microtime(true)>=$deadline){$out['complete']=false;$out['cursor']=$cursor??$this->cursors->encode((new PhotoFileInventory($this->files,$this->cursors))->scope($owner),['frames'=>[['path'=>$owner===null?'plants':'plants/'.hash('sha256',$owner),'offset'=>0]]]);break;}
             $base=preg_replace('/\.[a-f0-9]{24}\.part$/D','',$key);$parts=explode('/',$base);$known=false;if($base!==$key)$out['partial']++;
+            try {
+                $out['file_bytes']+=$this->files->cleanupFile($key,false)['bytes'];
+            } catch (\RuntimeException) {
+                $out['unsafe']++;
+                continue;
+            }
             $parent=$this->db->execute('SELECT user_id,id,photo_key,photo_thumb_key FROM plants WHERE id=?',[$parts[2]])->fetch();
             if($parent&&hash('sha256',$parent['user_id'])!==$parts[1]){$out['contradictions']++;continue;}
             if($parent){

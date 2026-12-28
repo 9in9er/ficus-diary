@@ -12,7 +12,7 @@ mkdir -p "$stage/php/dev" "$stage/php/bin"
 cp -R php/src php/vendor php/migrations php/composer.{json,lock} php/next-{bootstrap,http}.php "$stage/php/"
 cp php/bin/php84-cli.sh "$stage/php/bin/"
 cp php/dev/auth-action.{js,html} "$stage/php/dev/"
-cp php/bin/{account-deletion,auth,care-projections,care-retention,photo-cleanup,photo-lifecycle,photo-maintenance}.php "$stage/php/bin/"
+cp php/bin/{account-deletion,auth,care-projections,care-retention,photo-cleanup,photo-lifecycle,photo-maintenance,operations}.php "$stage/php/bin/"
 # Exclude upstream documentation containing example signing keys.
 find "$stage/php/vendor" -type f -iname 'readme*' -delete
 cp scripts/sql-release/switch.php "$stage/"
