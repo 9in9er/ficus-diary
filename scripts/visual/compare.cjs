@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 const root = path.resolve('.tools/visual7z');
 const widths = [...new Set([360,390,430,768,1024,1280,1440,1600,1920,
   ...[480,481,616,799,1216,1280,1440,1680,1750,1900].flatMap(n=>[n-1,n,n+1])])];
-const variants = ['reference','before','firebase','sql'];
+const variants = ['reference','sql'];
 const results = [];
 async function main() {
   const browser = await chromium.launch({executablePath:process.env.CHROME_PATH, headless:true});
@@ -81,14 +81,14 @@ async function main() {
         const buffer=await page.screenshot({path:path.join(root,variant,key+'.png'),animations:'disabled'});
         return {buffer,metrics};
       }));
-      const row={key,reference:shots[0].buffer.equals(shots[3].buffer),firebase:shots[2].buffer.equals(shots[3].buffer),
-        geometry:JSON.stringify(shots[2].metrics.rects)===JSON.stringify(shots[3].metrics.rects),
+      const row={key,reference:shots[0].buffer.equals(shots[1].buffer),
+        geometry:JSON.stringify(shots[0].metrics.rects)===JSON.stringify(shots[1].metrics.rects),
         overflow:shots.map(s=>s.metrics.overflow),fonts:shots.map(s=>s.metrics.font)};
       results.push(row);
       fs.writeFileSync(path.join(root,'results.json'),JSON.stringify(results,null,2));
-      if (!row.firebase || !row.reference || row.overflow.some(Boolean)) {
+      if (!row.reference || row.overflow.some(Boolean)) {
         fs.writeFileSync(path.join(root,key+'.json'),JSON.stringify(shots.map(s=>s.metrics)));
-        console.log(key,row.reference,row.firebase,row.geometry,row.overflow);
+        console.log(key,row.reference,row.geometry,row.overflow);
       }
     }
     const quick=process.argv.includes('--quick');
@@ -99,9 +99,9 @@ async function main() {
     }
     if (!quick) for(const columns of [2,3,5]) await compare('plants',columns===5?1920:columns===3?1700:1280,columns);
     console.log('Compared',results.length);
-    assert(results.every(r=>r.fonts.every(Boolean) && !r.overflow[3]));
+    assert(results.every(r=>r.fonts.every(Boolean) && !r.overflow[1]));
     const shared = results.filter(r=>/^(plants|wishlist)-/.test(r.key) && !/-(add|sold|trash)$/.test(r.key));
-    assert(shared.every(r=>r.firebase && r.geometry), 'Shared view differs between backends');
+    assert(shared.every(r=>r.geometry), 'Shared view differs from the SQL reference');
     assert(shared.filter(r=>!r.key.endsWith('-long')).every(r=>r.reference), 'Approved reference differs');
   } finally { await browser.close(); }
 }

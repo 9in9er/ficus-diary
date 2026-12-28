@@ -4,15 +4,13 @@ import { AuthContext } from '../contexts/AuthContext';
 import AuthGuard from '../components/AuthGuard';
 import { SqlAuthScreen, errorText } from './SqlApp';
 import { captureAction, takeAction } from './action';
-jest.mock('../firebase', () => { throw Error('SQL must not initialize Firebase'); });
-jest.mock('firebase/auth', () => { throw Error('SQL must not load Firebase auth'); });
 jest.mock('../components/YandexMetrika', () => { throw Error('SQL must not initialize analytics'); });
 const token = 'c'.repeat(64);
 function setup(action, overrides = {}) {
   const auth = { user: null, authLoading: false, authError: null, retrySession: jest.fn(), login: jest.fn().mockResolvedValue({}), authAction: jest.fn().mockResolvedValue({}), ...overrides };
   render(<MemoryRouter><AuthContext.Provider value={auth}><SqlAuthScreen initialAction={action} /></AuthContext.Provider></MemoryRouter>); return auth;
 }
-test('default form has closed registration, no public registration button or Firebase imports', () => { setup(); expect(screen.getByText('Регистрация доступна только по приглашению.')).toBeInTheDocument(); expect(screen.queryByRole('button', { name: /регистрац/i })).toBeNull(); });
+test('default form has closed registration, no public registration button', () => { setup(); expect(screen.getByText('Регистрация доступна только по приглашению.')).toBeInTheDocument(); expect(screen.queryByRole('button', { name: /регистрац/i })).toBeNull(); });
 test('login submits once and clears password', async () => { const auth = setup(); fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'local@example.invalid' } }); fireEvent.change(screen.getByLabelText('Пароль'), { target: { value: 'ephemeral synthetic phrase' } }); const button = screen.getByRole('button', { name: 'Войти' }); fireEvent.click(button); fireEvent.click(button); await waitFor(() => expect(auth.login).toHaveBeenCalledTimes(1)); await waitFor(() => expect(screen.getByLabelText('Пароль')).toHaveValue('')); });
 test('blocked/invalid password presents generic server contract message', async () => { setup(null, { login: jest.fn().mockRejectedValue({ code: 'invalid_credentials', status: 401 }) }); fireEvent.submit(screen.getByRole('button', { name: 'Войти' }).closest('form')); expect(await screen.findByRole('alert')).toHaveTextContent('Проверьте данные и доступность аккаунта'); });
 test.each([

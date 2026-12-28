@@ -4,10 +4,10 @@ if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 ini_set('display_errors','0');ini_set('log_errors','0');ini_set('zend.exception_ignore_args','1');umask(0077);
 try{
     $action=$argv[1]??'';
-    $script=match($action){'migrate'=>'migrate-sql.php','final'=>'firebase-final.php','auth'=>'auth.php',default=>throw new RuntimeException('Invalid command')};
+    $script=match($action){'migrate'=>'migrate-sql.php','auth'=>'auth.php',default=>throw new RuntimeException('Invalid command')};
     $config=require __DIR__.'/config.php';
     if(!is_array($config))throw new RuntimeException('Invalid config');
-    $role=$action==='migrate'?'mig':($action==='final'&&($argv[2]??'')==='export'?'ro':null);
+    $role=$action==='migrate'?'mig':null;
     if($role!==null){
         $roles=require __DIR__.'/roles.php';$credentials=$roles[$role]??null;
         if(!is_array($credentials)||array_keys($credentials)!==['FICUS_DB_USER','FICUS_DB_PASSWORD'])throw new RuntimeException('Invalid roles');

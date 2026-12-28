@@ -86,9 +86,9 @@ test('changing archive filters clears the cursor, selects a plant and deletes wi
 
 test('finance keeps zero acquisition cost distinct from unknown and hides a misleading difference', () => {
   const aggregate = { count: 2, missingSalePrice: 1, revenue: '0.30', purchase: '0.10', incomplete: 0, difference: '0.20', acquiredCount: 1, acquisitionCost: null, incompleteData: true, missingAcquisitionPrice: 1 };
-  const { rerender } = render(<SalesSummary sqlMode serverSummary={aggregate} />);
+  const { rerender } = render(<SalesSummary serverSummary={aggregate} />);
   expect(screen.getByText('Стоимость приобретений: не указана')).toBeInTheDocument();
   expect(screen.getByText('Разница: недостаточно данных')).toBeInTheDocument();
-  rerender(<SalesSummary sqlMode serverSummary={{ ...aggregate, acquisitionCost: '0.00' }} />);
+  rerender(<SalesSummary serverSummary={{ ...aggregate, acquisitionCost: '0.00' }} />);
   expect(screen.getByText('Стоимость приобретений: 0 ₽')).toBeInTheDocument();
 });

@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import PlantPhoto from './PlantPhoto';
 import PlantCareHistory from './PlantCareHistory';
 import waterIcon from '../i/icons/droplet.svg';
@@ -7,15 +6,12 @@ import clockIcon from '../i/icons/clock.svg';
 import sproutIcon from '../i/icons/sprout.svg';
 import statisticsIcon from '../i/icons/chart-column.svg';
 
-const PlantCareStatistics = process.env.REACT_APP_BACKEND === 'sql-local' ? () => null : require('./CareStatistics').default;
-export default function CareRow({ row, selected, onSelect, busy, run, actions, onDialog, sqlMode = false, timezone, onStatistics, onArchive }) {
+export default function CareRow({ row, selected, onSelect, busy, run, actions, onDialog, timezone, onStatistics, onArchive }) {
   const { plant, forecast } = row;
-  const [statisticsOpen, setStatisticsOpen] = useState(false);
   return <article className='careRow' role='listitem' aria-label={plant.name} aria-busy={busy}>
-    {!sqlMode && statisticsOpen && <PlantCareStatistics plant={plant} onClose={() => setStatisticsOpen(false)} />}
     <input type='checkbox' aria-label={`Выбрать: ${plant.name}`} checked={selected} disabled={busy} onChange={onSelect} />
     <div className='carePhoto'>
-      {(plant.photoKey && plant.photoThumbKey) || (sqlMode && plant.photo) ? <PlantPhoto plant={plant} className='careThumbnail' variant='thumbnail' zoomable={false} /> : <img src={sproutIcon} alt='' />}
+      {(plant.photoKey && plant.photoThumbKey) || (plant.photo) ? <PlantPhoto plant={plant} className='careThumbnail' variant='thumbnail' zoomable={false} /> : <img src={sproutIcon} alt='' />}
     </div>
     <div className='careName'><strong title={plant.name}>{plant.name}</strong></div>
     <PlantCareHistory plantId={plant.id} log={Array.isArray(plant.wateringLog) ? plant.wateringLog : []} forecast={forecast}
@@ -25,7 +21,7 @@ export default function CareRow({ row, selected, onSelect, busy, run, actions, o
       onDelete={actions.deleteWateringEntry ? (id, log, entry) => run(plant, () => actions.deleteWateringEntry(id, log, entry, true), 'Не удалось удалить полив.') : undefined}
       onDeleteSoilCheck={forecast.mode !== 'off' && actions.deleteSoilCheck ? checkedAt => run(plant, () => actions.deleteSoilCheck(plant.id, checkedAt, true), 'Не удалось удалить проверку.') : undefined} />
     {forecast.mode === 'off' && <small className='careOff'>Прогнозирование отключено</small>}
-    <button className='btn careStatisticsButton' aria-label='Статистика ухода' title='Статистика ухода' disabled={busy} onClick={() => onStatistics ? onStatistics(plant) : setStatisticsOpen(true)}>
+    <button className='btn careStatisticsButton' aria-label='Статистика ухода' title='Статистика ухода' disabled={busy} onClick={() => onStatistics?.(plant)}>
       <img src={statisticsIcon} alt='' />
     </button>
     {forecast.mode !== 'off' && <div className='careCheckActions' role='group' aria-label={`Проверка грунта: ${plant.name}`}>

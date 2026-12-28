@@ -3,7 +3,7 @@ import '../styles/Base.scss';
 import '../styles/App.scss';
 import { useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, Outlet } from 'react-router-dom';
-import { AuthProvider } from '../contexts/AuthContext';
+import AuthProvider from './SqlAuthProvider';
 import { useAuth } from '../hooks/useAuth';
 import AuthGuard from '../components/AuthGuard';
 import SqlAdminPage from './SqlAdminPage';

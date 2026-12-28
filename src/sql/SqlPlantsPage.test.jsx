@@ -7,14 +7,9 @@ import { SqlApiClient } from '../api/client';
 import { resizePlantPhoto } from '../utils/resizePlantPhoto';
 jest.mock('../utils/resizePlantPhoto', () => ({ resizePlantPhoto: jest.fn() }));
 beforeEach(() => { URL.createObjectURL = jest.fn(() => 'blob:synthetic-photo'); URL.revokeObjectURL = jest.fn(); });
-const previousMode = process.env.REACT_APP_BACKEND;
-process.env.REACT_APP_BACKEND = 'sql-local';
 const SqlPlantsPage = require('./SqlPlantsPage').default;
 const SqlPlantDomain = require('./SqlPlantsPage').SqlPlantDomain;
 const SqlCarePage = require('./SqlCarePage').default;
-jest.mock('../firebase', () => { throw Error('SQL must not initialize Firebase'); });
-jest.mock('../services/plantPhotos', () => { throw Error('SQL must not load legacy photo services'); });
-jest.mock('../services/careHistory', () => { throw Error('SQL must not load Firebase care services'); });
 // Reuse the React19 SVG shim used by existing PlantsToolbar tests.
 jest.mock('../i/icons/grid-3-columns.svg', () => ({ ReactComponent: () => <svg /> }));
 jest.mock('../i/icons/grid-4-columns.svg', () => ({ ReactComponent: () => <svg /> }));
@@ -24,7 +19,6 @@ jest.mock('../i/icons/grid-1-column.svg', () => ({ ReactComponent: () => <svg />
 jest.mock('../i/icons/grid-2-columns.svg', () => ({ ReactComponent: () => <svg /> }));
 const makePlant = (extra = {}) => ({ id: 'p1', name: 'Фикус', price: '0.00', acquiredAt: '2026-03-29', description: 'original', links: [], revision: 1, photoGeneration: 7, photoKey: 'synthetic-reference', photoThumbKey: 'synthetic-thumbnail-reference', photo: null, pinned: false, hidden: false, replanted: false, isWishlisted: false, soldAt: null, deletedAt: null, salePrice: null, createdAt: null, notes: [], notesCount: 0, wateringLog: [], fertilizingLog: [], soilCheckLog: [], wateringSettings: { mode: 'smart' }, wateringCheckOverride: null, careHistoryRevision: 3, careHistoryVersion: 1, ...extra });
 beforeAll(() => Object.defineProperty(globalThis, 'crypto', { configurable: true, value: require('crypto').webcrypto }));
-afterAll(() => { if (previousMode === undefined) delete process.env.REACT_APP_BACKEND; else process.env.REACT_APP_BACKEND = previousMode; });
 const careForecast = { mode: 'fixed', state: 'today', daysUntilCheck: 0, progress: 100, count: 1, elapsedDays: 1, intervalDays: 1, intervals: [], lastWatering: '2026-12-13T10:00:00.000Z', nextCheck: '2026-12-14T00:00:00.000Z' };
 
 test('collection sentinel loads consecutive pages once, stops on error, and disappears at the end', async () => {

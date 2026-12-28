@@ -2,7 +2,7 @@
 
 The subsequent plant-domain extension uses schema4 and adds domain routes/quotas described in [plant-domain.md](plant-domain.md). The authentication mechanisms and boundaries below remain in force; schema3 refers to the auth migration itself.
 
-The production React frontend, Firebase Auth/Firestore and deployed photo API are unchanged. This API is loaded only by php/next-bootstrap.php through the dedicated loopback development router. No production configuration, data, Rules, deployment routing or DNS was changed. Do not copy php/dev into a public production directory. No Firebase Auth hashes or real accounts are imported.
+Do not copy php/dev into a public production directory.
 
 ## Runtime and configuration
 
@@ -106,11 +106,11 @@ php php/bin/auth.php mail-work
 
 First-admin requires an independently confirmed identity and password from a private stdin pipe/password manager; TTY input is refused to avoid echo. It cannot run again once any admin exists, cannot overwrite an existing account, has no default password, and the last active admin cannot be blocked. Invitation creation queues mail and prints only a non-bearer handle for revoke. No actual first administrator was created outside the disposable synthetic test DB.
 
-Activation requires independently confirmed owner identity and exact reviewed UID. FICUS_CLI_PRIVATE_DIR must be a pre-existing private directory (0700 on POSIX), and FICUS_PUBLIC_ROOT must identify the real public directory. Output is a new0600 file, not stdout, inside the private directory outside public root. Check Windows ACLs explicitly; chmod is not a Windows ACL guarantee. Deliver the grant through the existing trusted channel; /activation/start sends a separate email proof; /finish requires both, sets a new password and activates only that UID atomically. No Firebase bridge is implemented. No real pending accounts are touched.
+Activation requires independently confirmed owner identity and exact reviewed UID. FICUS_CLI_PRIVATE_DIR must be a pre-existing private directory (0700 on POSIX), and FICUS_PUBLIC_ROOT must identify the real public directory. Output is a new0600 file, not stdout, inside the private directory outside public root. Check Windows ACLs explicitly; chmod is not a Windows ACL guarantee. Deliver the grant through the existing trusted channel; /activation/start sends a separate email proof; /finish requires both, sets a new password and activates only that UID atomically. No real pending accounts are touched.
 
 ## Verification and release gates
 
-php php/tests/sql-integration.php runs the foundation, auth-service, actual parallel PHP-process, HTTP and CLI suites against a disposable loopback DB. It checks cross-owner FKs/reads, rollback/row-lock/revision conflicts, invitation races/cap/closure, all token purposes/replay/expiry, pending takeover rejection, session rotation/revocation/fresh expiry, cookie wire properties, unknown-account responses, rate limits/forwarded-header distrust, encrypted queue and SMTP failures/retries, actual CLI and secret-free logs. No mock PDO is used for integrity tests. Current Firebase/PHP/Node/frontend/Rules checks stay in place; mysql-foundation workflow additionally loads sodium.
+php php/tests/sql-integration.php runs the foundation, auth-service, actual parallel PHP-process, HTTP and CLI suites against a disposable loopback DB. It checks cross-owner FKs/reads, rollback/row-lock/revision conflicts, invitation races/cap/closure, all token purposes/replay/expiry, pending takeover rejection, session rotation/revocation/fresh expiry, cookie wire properties, unknown-account responses, rate limits/forwarded-header distrust, encrypted queue and SMTP failures/retries, actual CLI and secret-free logs. No mock PDO is used for integrity tests. mysql-foundation workflow additionally loads sodium.
 
 Before any real migration/deployment: confirm actual REG.RU database compatibility, PDO/sodium/Argon2 in web and CLI, CPU/RAM/hash timing/worker limits, SMTP TLS/rate quota, cron/private environment, canonical HTTPS redirect and access-log policy. Private backups need the outbox key separately and restore tests. Then integrate the existing React screens via the fixtures (no localStorage bearer), and extend plant/domain endpoints under the same owner/session invariants. This branch is ready for that development, not authorization to migrate data, send real mail, push, merge or deploy.
 

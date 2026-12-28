@@ -3,7 +3,6 @@ import { formatDate } from '../utils/plantDates';
 import WishlistDetails from './WishlistDetails';
 import PlantPhoto from './PlantPhoto';
 import WishlistForm from './WishlistForm';
-import ModalDialog from './ModalDialog';
 import { getWishlistDetails } from '../utils/wishlist';
 import pencilIcon from '../i/icons/pencil.svg';
 import trashIcon from '../i/icons/trash.svg';
@@ -14,9 +13,8 @@ import closeIcon from '../i/icons/close.svg';
 import '../styles/PlantCard.scss';
 import CardSavingOverlay from './CardSavingOverlay';
 
-export default function WishlistCard({ plant, actions, editor, isTrash, isPending, runAction, onAcquired, sqlMode = false }) {
+export default function WishlistCard({ plant, actions, editor, isTrash, isPending, runAction, onAcquired }) {
   const [editError, setEditError] = useState('');
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDotsMenuOpen, setIsDotsMenuOpen] = useState(false);
   const menuId = useId();
   const submitEdit = async (event) => {
@@ -44,14 +42,14 @@ export default function WishlistCard({ plant, actions, editor, isTrash, isPendin
       {isPending && <CardSavingOverlay />}
       <div className='wishlistCardContent'>
         {editor.editingId === plant.id && !isTrash ? (
-          <WishlistForm form={editor} onSubmit={submitEdit} onCancel={editor.discard || editor.cancelEdit} isSubmitting={isPending} error={editError} fieldsDisabled={sqlMode && editor.locked} />
+          <WishlistForm form={editor} onSubmit={submitEdit} onCancel={editor.discard || editor.cancelEdit} isSubmitting={isPending} error={editError} fieldsDisabled={editor.locked} />
         ) : <div className='wishlistCardLayout'>
           <div className='wishlistCardHeader'>
             <h3 className='wishlistName'>{plant.name}</h3>
             <div className='wishlistCardActions'>
               {isTrash ? <>
                 <button className='btn btnRestore' type='button' aria-label='Восстановить' title='Восстановить' disabled={isPending} onClick={() => runAction(() => actions.restorePlant(plant.id), 'Не удалось восстановить растение.')}><span><img src={recycleIcon} alt='' /></span></button>
-                <button className='btn btnDelete' type='button' aria-label='Удалить навсегда' title={sqlMode ? 'Окончательное удаление недоступно' : 'Удалить навсегда'} disabled={isPending || sqlMode} onClick={() => setConfirmDelete(true)}><span><img src={trashIcon} alt='' /></span></button>
+                <button className='btn btnDelete' type='button' aria-label='Удалить навсегда' title={'Окончательное удаление недоступно'} disabled><span><img src={trashIcon} alt='' /></span></button>
               </> : <>
                 <button className='btn wishlistAcquire' type='button' disabled={isPending} onClick={async () => {
                   setIsDotsMenuOpen(false);
@@ -86,17 +84,6 @@ export default function WishlistCard({ plant, actions, editor, isTrash, isPendin
           </div>
         </div>}
       </div>
-      {confirmDelete && <ModalDialog labelledBy={`deleteWish-${plant.id}`} onClose={() => setConfirmDelete(false)} isBusy={isPending}>
-        <h2 id={`deleteWish-${plant.id}`}>Удалить «{plant.name}» навсегда?</h2>
-        <p>Восстановить эту запись уже не получится.</p>
-        <div className='modalButtons'>
-          <button className='btn btnSubmit' disabled={isPending} onClick={() => setConfirmDelete(false)}>Отмена</button>
-          <button className='btn btnCancel' disabled={isPending} onClick={async () => {
-            const removed = await runAction(() => actions.permanentlyDeletePlant(plant.id), 'Не удалось удалить растение навсегда.');
-            if (removed) setConfirmDelete(false);
-          }}>Удалить навсегда</button>
-        </div>
-      </ModalDialog>}
     </article>
   );
 }

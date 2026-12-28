@@ -4,8 +4,6 @@ import { SqlApiClient } from '../api/client';
 import { AuthContext } from '../contexts/AuthContext';
 import SqlAccountPage from './SqlAccountPage';
 
-jest.mock('../firebase', () => { throw Error('SQL account must not initialize Firebase'); });
-jest.mock('firebase/auth', () => { throw Error('SQL account must not load Firebase auth'); });
 
 beforeAll(() => Object.defineProperty(globalThis, 'crypto', { configurable: true, value: require('crypto').webcrypto }));
 
@@ -27,7 +25,7 @@ function setup(verified = true, accountDeletionEnabled = false) {
   render(<MemoryRouter><AuthContext.Provider value={auth}><SqlAccountPage /></AuthContext.Provider></MemoryRouter>);
   return { auth, wire };
 }
-test('account renders SQL identity, refreshes confirmation and never initializes Firebase', async () => {
+test('account renders SQL identity, refreshes confirmation', async () => {
   const { auth } = setup(false);
   expect(screen.getByText('account@example.invalid')).toBeInTheDocument();
   expect(screen.getByText('Почта не подтверждена')).toBeInTheDocument();

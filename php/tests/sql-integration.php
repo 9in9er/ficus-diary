@@ -3,7 +3,7 @@ declare(strict_types=1);
 require dirname(__DIR__).'/vendor/autoload.php';
 use Ficus\Next\{Api,AuthMiddleware,Config,Connection,EventRepository,HttpError,Migrations,NoteRepository,Passwords,PlantRepository,PlantService,RateLimiter,SessionRepository,SettingsRepository,Tokens,UserRepository,Validation};
 
-// Only explicitly opted-in, loopback, disposable test databases. No Firebase imports.
+// Only explicitly opted-in, loopback, disposable test databases.
 if (getenv('FICUS_SQL_TESTS')!=='isolated') { fwrite(STDERR,"Set FICUS_SQL_TESTS=isolated for a disposable MySQL test server.\n");exit(1); }
 $host=getenv('FICUS_TEST_HOST')?:'127.0.0.1';$port=(int)(getenv('FICUS_TEST_PORT')?:3306);
 if (!in_array($host,['127.0.0.1','localhost'],true)) throw new RuntimeException('Tests require loopback MySQL');
