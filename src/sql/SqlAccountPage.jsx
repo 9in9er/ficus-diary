@@ -128,6 +128,7 @@ function Account({ auth }) {
     <Link className='accountBackLink' to='/plants'>← К растениям</Link>
     <main className='accountPanel'>
       <h1>Личный кабинет</h1>
+      {user.role === 'admin' && <Link className='accountBackLink' to='/admin'>Управление бетой</Link>}
       <p className='accountEmail'>{user.email}</p>
       <p>{user.emailVerified ? 'Почта подтверждена' : 'Почта не подтверждена'}</p>
       {!user.emailVerified && <button className='btn btnToggle' disabled={busy}

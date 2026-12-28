@@ -20,6 +20,10 @@ final class AccountDeletion
     /** Caller holds the policy, owner and current session locks. */
     public static function request(AuthRepository $db,string $owner): void
     {
+        if($db->execute("SELECT role FROM users WHERE id=?",[$owner])->fetchColumn()==='admin'
+            &&(int)$db->execute("SELECT COUNT(*) FROM users WHERE role='admin' AND status='active'")->fetchColumn()<=1){
+            throw new HttpError(409,'last_admin');
+        }
         $db->execute('INSERT INTO account_deletions(owner_digest,user_id) VALUES (?,?)',[self::digest($owner),$owner]);
         $db->execute("UPDATE users SET status='deleting',password_hash=NULL WHERE id=?",[$owner]);
         $db->invalidate($owner);

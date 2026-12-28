@@ -1,0 +1,63 @@
+@use './variables' as *;
+
+.betaPage .accountPanel {
+  width: 100%;
+  max-width: 760px;
+  overflow-wrap: anywhere;
+
+  fieldset {
+    padding: 0;
+    border: 0;
+    margin: 0;
+    min-width: 0;
+  }
+
+  p { margin: 8px 0; line-height: 1.45; }
+  article { border-top: 1px solid $borderColor; margin-top: 16px; padding-top: 16px; }
+  h3 { margin: 0; font-size: 18px; }
+  summary { color: $pixelatedGrassColor; cursor: pointer; padding: 10px 0; }
+  form, .betaRow {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 12px 0;
+  }
+  label { flex: 1 1 140px; min-width: 0; }
+  label:first-child { flex-grow: 2; }
+  input, select {
+    display: block;
+    margin-top: 6px;
+    width: 100%;
+    min-width: 0;
+    padding: 10px;
+    font: inherit;
+    border: 1px solid $borderColor;
+    border-radius: 6px;
+    background: white;
+    box-sizing: border-box;
+  }
+  button { min-height: 42px; max-width: 100%; }
+  .betaRow button {
+    background: white;
+    color: $pixelatedGrassColor;
+    border: 1px solid $pixelatedGrassColor;
+    border-radius: 6px;
+    font: inherit;
+    padding: 8px 12px;
+    cursor: pointer;
+    &:hover, &[aria-pressed=true] { color: white; background: $pixelatedGrassColor; }
+  }
+  .betaTabs button { flex: 1; }
+  .betaLink { padding: 12px; background: #edf5e6; border-radius: 6px; }
+  .betaLink button { margin: 8px 6px 0 0; }
+  [role=alert] { color: #962e2e; }
+  [role=status] { margin: 10px 0; color: $pixelatedGrassColor; }
+
+  @media (max-width: 520px) {
+    padding: 16px;
+    form label { flex-basis: 100%; }
+    button { flex-grow: 1; }
+    h1 { font-size: 23px; }
+  }
+}

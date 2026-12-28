@@ -29,5 +29,5 @@ return static function(Config $config): Api {
         $storage,$policy);
     $export=new \Ficus\Next\AccountExportApi($middleware,$rates,$security,new \Ficus\Next\AccountExport($db,$sessions,$storage));
     return new Api($middleware,new PlantService(new PlantRepository($pdo)),$rates,
-        static function(array $entry): void { error_log(json_encode($entry,JSON_THROW_ON_ERROR)); },new AuthApi($auth,$config,$security),$domainApi,$photoApi,$export,$readOnly==='1');
+        static function(array $entry): void { error_log(json_encode($entry,JSON_THROW_ON_ERROR)); },new AuthApi($auth,$config,$security,new \Ficus\Next\AdminApi($db,$sessions,$config,$security,$storage)),$domainApi,$photoApi,$export,$readOnly==='1');
 };

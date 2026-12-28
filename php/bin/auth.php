@@ -14,7 +14,7 @@ try {
         if(!ctype_digit($value)||strlen(ltrim($value,'0'))>10)throw new RuntimeException('Invalid number');
         return (int)$value;
     };
-    $allowed=match($command){'first-admin'=>['email','identity-confirmed'],'invite'=>['email','seconds'],'revoke-invite','invitations'=>['handle'],
+    $allowed=match($command){'promote-owner'=>['identity-confirmed'],'first-admin'=>['email','identity-confirmed'],'invite'=>['email','seconds'],'revoke-invite','invitations'=>['handle'],
         'reissue-invite'=>['handle','seconds'],'accounts','account-usage'=>['uid'],
         'set-quotas'=>['uid','plant-limit','upload-hourly','upload-daily','parallel-uploads'],
         'registration'=>['state','limit'],'plant-quota'=>['uid','limit'],'block','unblock','revoke-sessions'=>['uid'],'activation'=>['uid','email','identity-confirmed','output'],
@@ -24,6 +24,13 @@ try {
     (new Migrations($pdo,dirname(__DIR__).'/migrations'))->assertCompatible();
     $db=new AuthRepository($pdo);$queue=new MailQueue($db,$config,$security);$admin=new AuthAdmin($db,$queue,$config,$security);
     switch($command){
+        case 'promote-owner':
+            if(($options['identity-confirmed']??false)!==true||stream_isatty(STDIN))throw new RuntimeException('Private input required');
+            $uid=trim((string)fgets(STDIN,132));
+            $email=trim((string)fgets(STDIN,258));
+            if(!feof(STDIN)&&fgets(STDIN)!==false)throw new RuntimeException('Invalid input');
+            $admin->promoteOwner($uid,$email);
+            break;
         case 'first-admin':
             if(($options['identity-confirmed']??false)!==true||stream_isatty(STDIN))throw new RuntimeException('Use independently verified identity and a private stdin pipe');
             $password=stream_get_contents(STDIN,1026);if($password===false||strlen($password)>1025)throw new RuntimeException('Invalid password input');
