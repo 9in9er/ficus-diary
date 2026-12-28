@@ -16,9 +16,12 @@ try {
     if(!in_array($action,['enroll','save','restore'],true)||$argc!==5
         ||!preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/D',$argv[3])
         ||!preg_match('~^/[a-zA-Z0-9_./-]+/account-deletion\.php$~D',$argv[4]))throw new RuntimeException();
+    $php=getenv('FICUS_DELETION_REMOTE_PHP');
+    if($php===false)$php='/opt/php/8.4/bin/php';
+    if(!preg_match('~^/(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*/)*php(?:[0-9]+(?:\.[0-9]+)?)?$~D',$php))throw new RuntimeException();
     $remote=$action==='save'?'confirm':'restore';
     $ssh=proc_open(['ssh','-T','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes',$argv[3],
-        '/opt/php84/bin/php '.$argv[4].' '.$remote],[0=>['pipe','r'],1=>['pipe','w'],2=>STDERR],$pipes);
+        $php.' '.$argv[4].' '.$remote],[0=>['pipe','r'],1=>['pipe','w'],2=>STDERR],$pipes);
     if(!is_resource($ssh))throw new RuntimeException();
     $packet=json_decode(fgets($pipes[1],4194304)?:'',true,4,JSON_THROW_ON_ERROR);
     $response=operatorArchive($action,$argv[2],$packet);
