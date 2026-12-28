@@ -27,6 +27,7 @@ $b=LocalFiles::uuid();$backup->capture($b,true);$old=$repo->photoParent($bu,'bac
 PhotoCleanupPolicy::enqueue($db,$bu,'backup_active',$old['photo_key'],'superseded');$replacement=$bphoto('backup_active');$bage();
 $r=$worker->run($bu,true,100);check($r['protected_backup']===2&&is_file($bf->path($old['photo_key']))&&is_file($bf->path($old['photo_thumb_key'])),'backup pins protect superseded pair including pre-existing cleanup job');
 check((int)$db->execute('SELECT attempts FROM photo_file_jobs WHERE storage_key=?',[$old['photo_key']])->fetchColumn()===0,'backup protection does not consume cleanup failure budget');
+require __DIR__.'/operations.php';
 $db->execute('UPDATE photo_backups SET created_at=UTC_TIMESTAMP(6)-INTERVAL 365 DAY WHERE id=?',[$a]);$bage();$worker->run($bu,true,100);check(is_file($bf->path($old['photo_key'])),'backup unfinished pins have no automatic age expiry');
 $cursor='';$pages=0;$copied=0;do{$r=$backup->copy($a,true,3,30,$cursor);$copied+=$r['bytes_copied'];$cursor=$r['after']??'';$pages++;}while(!$r['complete']);
 check($pages===4&&$copied>0&&is_file($bfDestination->generation($a)->root.DIRECTORY_SEPARATOR.'manifest.json'),'backup bounded streaming copy publishes immutable manifest and exact generation');

@@ -158,8 +158,9 @@ final class AuthAdmin
             return $grant;
         });
     }
-    public function cleanup(): array
+    public function cleanup(int $limit=1000): array
     {
+        if($limit<1||$limit>1000)throw new \InvalidArgumentException('Invalid cleanup batch');
         $counts=[];
         foreach([
             'sessions'=>'idle_expires_at<=UTC_TIMESTAMP(6) OR absolute_expires_at<=UTC_TIMESTAMP(6)',
@@ -168,7 +169,7 @@ final class AuthAdmin
             'rate_buckets'=>'expires_at<=UTC_TIMESTAMP(6)',
             'account_export_pins'=>'expires_at<=UTC_TIMESTAMP(6)',
             'mail_outbox'=>"expires_at<=UTC_TIMESTAMP(6) OR (state IN ('sent','failed') AND created_at<TIMESTAMPADD(DAY,-1,UTC_TIMESTAMP(6)))",
-        ] as $table=>$condition)$counts[$table]=$this->db->execute("DELETE FROM $table WHERE $condition LIMIT 1000")->rowCount();
+        ] as $table=>$condition)$counts[$table]=$this->db->execute("DELETE FROM $table WHERE $condition LIMIT $limit")->rowCount();
         return $counts;
     }
     public function plantLimit(string $id,?int $limit):void

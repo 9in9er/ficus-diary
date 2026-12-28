@@ -71,6 +71,8 @@ id_ed25519*
 .ssh/
 /photos/
 /php/config.php
+/config.php
+/.operations.*
 /deploy/regru/config.php
 **/config.local.php
 **/config.private.php
