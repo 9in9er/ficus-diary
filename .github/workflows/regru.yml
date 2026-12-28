@@ -60,7 +60,7 @@ jobs:
           "$RUNNER_TEMP/ficus-tools/gitleaks" dir --redact --no-banner .tools/sql-candidate
           sha256sum .tools/sql-candidate.tgz > .tools/archive.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         with:
           name: sql-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -73,8 +73,9 @@ jobs:
   production:
     needs: [checks, mysql]
     if: >-
-      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
-      (inputs.action == 'rollback' || inputs.revision == github.sha)
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' && (inputs.action == 'rollback' || inputs.revision == github.sha)))
     runs-on: ubuntu-latest
     environment: regru
     concurrency:
@@ -96,8 +97,8 @@ jobs:
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
       - name: Switch approved SQL release
         env:
-          ACTION: ${{ inputs.action }}
-          REVISION: ${{ inputs.revision }}
+          ACTION: ${{ github.event_name == 'push' && 'publish' || inputs.action }}
+          REVISION: ${{ github.event_name == 'push' && github.sha || inputs.revision }}
           REGRU_PRIVATE: ${{ vars.REGRU_PRIVATE }}
           REGRU_HOST: ${{ secrets.REGRU_HOST }}
           REGRU_USER: ${{ secrets.REGRU_USER }}
