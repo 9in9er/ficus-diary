@@ -45,6 +45,7 @@ final class PhotoLifecycle
                 $user=$this->db->user($owner,true);
                 if(!$user){$delta['contradictions']++;return;}
                 if($user['status']==='deleting'&&$operation!=='tickets')return;
+                if($apply&&$user['status']==='deleting')AccountDeletion::requireApproval($owner);
                 $parent=(new PlantRepository($this->db->pdo))->photoParent($owner,$plant,true);
                 if(!$parent){$delta['contradictions']++;return;}
                 if($operation==='tickets'){

@@ -68,6 +68,7 @@ final class PhotoCleanup
         }
         // These are current locking reads, before any consistent snapshot is made.
         $user=$this->db->user($owner,true);
+        if($apply&&($user['status']??null)==='deleting')AccountDeletion::requireApproval($owner);
         $parent=(new PlantRepository($this->db->pdo))->photoParent($owner,$plant,true);
         $candidateBase=preg_replace('/\.[a-f0-9]{24}\.part$/D','',$candidate['storage_key']);
         $tickets=$this->db->execute("SELECT * FROM photo_uploads WHERE user_id=? AND plant_id=? AND (state IN ('issued','uploaded','prepared') OR id=? OR upload_key=? OR prepared_key=? OR prepared_thumb_key=?) ORDER BY id FOR UPDATE",[$owner,$plant,$candidate['source_upload_id'],$candidateBase,$candidateBase,$candidateBase])->fetchAll();

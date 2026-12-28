@@ -78,3 +78,6 @@ id_ed25519*
 *secrets*.json
 *.har
 *.jsonl
+# Private deletion archives and operator state
+*.ledger
+operator.pub
