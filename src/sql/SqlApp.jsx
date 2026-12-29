@@ -3,6 +3,8 @@ import '../styles/Base.scss';
 import '../styles/App.scss';
 import { useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, Outlet } from 'react-router-dom';
+import LegalDocument, { DocumentLinks } from './LegalDocuments';
+import { documents } from './documentEditions';
 import AuthProvider from './SqlAuthProvider';
 import { useAuth } from '../hooks/useAuth';
 import AuthGuard from '../components/AuthGuard';
@@ -16,6 +18,7 @@ import '../styles/AuthScreen.scss';
 export function errorText(error) {
   if (error?.status === 429) return `Слишком много попыток. Повторите позже${error.retryAfter !== null ? ` (через ${error.retryAfter} сек.)` : ''}.`;
   const messages = {
+    invalid_consent: 'Проверьте согласие. Если версия изменилась, заново откройте приглашение и прочитайте новую редакцию.',
     invalid_credentials: 'Не удалось войти. Проверьте данные и доступность аккаунта.',
     invalid_token: 'Ссылка недействительна, использована или срок её действия истёк.',
     invalid_grant: 'Данные активации недействительны или срок их действия истёк.',
@@ -38,6 +41,7 @@ export function SqlAuthScreen({ initialAction = null, consumeAction }) {
     proof.current = action?.token || '';
     return modeFor[action?.purpose] || 'login';
   });
+  const [consentAccepted, setConsentAccepted] = useState(false);
   const [fields, setFields] = useState({ email: '', password: '', grant: '' });
   const [busy, setBusy] = useState(false), [feedback, setFeedback] = useState(''), [error, setError] = useState('');
   const locked = useRef(false), generation = useRef(0);
@@ -45,7 +49,7 @@ export function SqlAuthScreen({ initialAction = null, consumeAction }) {
   useEffect(() => {
     if (previousAccount.current === account) return;
     previousAccount.current = account; generation.current++; proof.current = '';
-    setFields({ email: '', password: '', grant: '' }); setFeedback('');
+    setConsentAccepted(false); setFields({ email: '', password: '', grant: '' }); setFeedback('');
     setError('Сессия изменилась. Для действия по ссылке откройте её заново.');
   }, [account]);
   // Component unmount suppresses stale account feedback, and discards proofs.
@@ -56,14 +60,20 @@ export function SqlAuthScreen({ initialAction = null, consumeAction }) {
     const expiry = setTimeout(() => { proof.current = ''; }, 15 * 60 * 1000);
     return () => { clearTimeout(expiry); mounted.current = false; proof.current = ''; };
   }, []);
-  const changeMode = next => { generation.current++; proof.current = ''; setFields({ email: '', password: '', grant: '' }); setFeedback(''); setError(''); setMode(next); };
+  const changeMode = next => { generation.current++; proof.current = ''; setConsentAccepted(false); setFields({ email: '', password: '', grant: '' }); setFeedback(''); setError(''); setMode(next); };
   async function submit(event) {
     event.preventDefault(); if (locked.current) return;
+    if (mode === 'register' && !consentAccepted) {
+      setError('Для регистрации требуется согласие на обработку персональных данных.');
+      return;
+    }
     locked.current = true; setBusy(true); setError(''); setFeedback(''); const current = generation.current;
     try {
       const { email, password, grant } = fields;
       if (mode === 'login') await auth.login(email, password);
-      else if (mode === 'register') await auth.authAction('register', { invitationToken: proof.current, email, password });
+      else if (mode === 'register') await auth.authAction('register', {
+        invitationToken: proof.current, email, password, consentAccepted, consentVersion: documents.consent.current,
+      });
       else if (mode === 'forgot') await auth.authAction('password/forgot', { email });
       else if (mode === 'resend') await auth.authAction('email/resend', { email });
       else if (mode === 'activate') await auth.authAction('activation/start', { grant, email });
@@ -73,7 +83,7 @@ export function SqlAuthScreen({ initialAction = null, consumeAction }) {
       else if (mode === 'activate-finish') await auth.authAction('activation/finish', { grant, emailToken: proof.current, newPassword: password });
       if (!mounted.current || current !== generation.current) return;
       proof.current = '';
-      setFields({ email: '', password: '', grant: '' });
+      setConsentAccepted(false); setFields({ email: '', password: '', grant: '' });
       if (['register', 'forgot', 'resend', 'activate'].includes(mode)) setFeedback('Если данные подходят, письмо с дальнейшими инструкциями будет подготовлено.');
       else if (mode !== 'login') { proof.current = ''; setFeedback('Готово. Теперь можно войти в аккаунт.'); if (['reset', 'email-change'].includes(mode)) await auth.retrySession(); }
     } catch (failure) { if (mounted.current && current === generation.current) setError(errorText(failure)); }
@@ -93,6 +103,14 @@ export function SqlAuthScreen({ initialAction = null, consumeAction }) {
       {password && <label className='authField'>Пароль<input className='inputPass' placeholder='Пароль' name='password' type='password' autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'login' ? undefined : 12} required disabled={busy} value={fields.password} onChange={e => setFields({ ...fields, password: e.target.value })} /></label>}
       {grant && <label className='authField'>Код активации<input className='inputPass' name='grant' type='password' autoComplete='off' required disabled={busy} value={fields.grant} onChange={e => setFields({ ...fields, grant: e.target.value })} /></label>}
       {password && mode !== 'login' && <small>Не менее 12 символов.</small>}
+      {mode === 'register' && <>
+        <DocumentLinks newTab />
+        <label className='consentField'>
+          <input type='checkbox' name='consentAccepted' required autoComplete='off' disabled={busy || !!feedback}
+            checked={consentAccepted} onChange={event => setConsentAccepted(event.target.checked)} />
+          <span>Я даю согласие на обработку моих персональных данных по версии {documents.consent.current} (черновик).</span>
+        </label>
+      </>}
       {mode === 'invalid' ? <p>Откройте полную ссылку из письма или запросите новую.</p> : <button className='btn btnSubmit' disabled={busy || !!feedback} type='submit'>{busy ? 'Выполняем…' : mode === 'login' ? 'Войти' : 'Продолжить'}</button>}
       {error && <div className='authError' role='alert'>{error} <button type='button' disabled={busy} onClick={auth.retrySession}>Обновить сессию</button></div>}
       {feedback && <p role='status'>{feedback}</p>}
@@ -105,14 +123,22 @@ export function SqlAuthScreen({ initialAction = null, consumeAction }) {
         <button className='forgotPasswordLink' type='button' disabled={busy} onClick={() => changeMode('forgot')}>Забыли пароль?</button>
       </div>}
       <small>Регистрация доступна только по приглашению.</small>
+      {mode !== 'register' && <DocumentLinks />}
     </form></div></div>;
 }
 export default function SqlApp() {
   assertSqlOrigin(window.location.origin);
+  return <BrowserRouter><Routes>
+    <Route path='/legal/:slug/:version?' element={<LegalDocument />} />
+    <Route path='*' element={<SessionRoutes />} />
+  </Routes></BrowserRouter>;
+}
+
+function SessionRoutes() {
   const SqlPlantsPage = require('./SqlPlantsPage').default;
   const SqlPlantDomain = require('./SqlPlantsPage').SqlPlantDomain;
   const SqlCarePage = require('./SqlCarePage').default;
-  return <BrowserRouter><AuthProvider><Routes>
+  return <AuthProvider><Routes>
     <Route path='/login' element={<SqlAuthScreen />} />
     <Route path='/auth/action' element={<SqlAuthScreen consumeAction={takeAction} />} />
     <Route path='/' element={<Navigate to='/plants' replace />} />
@@ -124,5 +150,5 @@ export default function SqlApp() {
     <Route path='/admin' element={<AuthGuard><SqlAdminPage /></AuthGuard>} />
     <Route path='/account' element={<AuthGuard><SqlAccountPage /></AuthGuard>} />
     <Route path='*' element={<Navigate to='/plants' replace />} />
-  </Routes></AuthProvider></BrowserRouter>;
+  </Routes></AuthProvider>;
 }

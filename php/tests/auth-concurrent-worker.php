@@ -11,7 +11,7 @@ try{
     $queue=new MailQueue($db,$config,$security);
     $auth=new AuthService($db,$sessions,new Passwords(),$queue,new RateLimiter($pdo),$config,$security);
     match($job['action']){
-        'register'=>$auth->register($sessions->anonymous()['token'],$job['token'],$job['email'],$job['password'],'127.0.2.1'),
+        'register'=>$auth->register($sessions->anonymous()['token'],$job['token'],$job['email'],$job['password'],'127.0.2.1',true,AuthService::CONSENT_VERSION),
         'reissue'=>(new AuthAdmin($db,$queue,$config,$security))->reissueInvite($job['handle']),
         'verify'=>$auth->verifyEmail($job['token'],'127.0.2.2'),
         'reauth'=>$auth->reauth($job['token'],$job['password'],'127.0.2.3'),

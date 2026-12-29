@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { PlantApi, PlantStore } from '../api/plants';
+import { DocumentLinks } from './LegalDocuments';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
 import ModalDialog from '../components/ModalDialog';
@@ -128,6 +129,7 @@ function Account({ auth }) {
     <Link className='accountBackLink' to='/plants'>← К растениям</Link>
     <main className='accountPanel'>
       <h1>Личный кабинет</h1>
+      <DocumentLinks />
       {user.role === 'admin' && <Link className='accountBackLink' to='/admin'>Управление бетой</Link>}
       <p className='accountEmail'>{user.email}</p>
       <p>{user.emailVerified ? 'Почта подтверждена' : 'Почта не подтверждена'}</p>
