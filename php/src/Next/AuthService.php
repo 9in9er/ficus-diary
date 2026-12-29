@@ -69,8 +69,13 @@ final class AuthService
             return ['data'=>['user'=>$this->publicUser($current),'csrfToken'=>$session['csrf']],'session'=>$session];
         });
     }
-    public function register(string $sid,string $invite,string $email,string $password,string $ip): array
+    public const CONSENT_VERSION = 'beta-1';
+
+    public function register(string $sid,string $invite,string $email,string $password,string $ip,mixed $consentAccepted,string $consentVersion): array
     {
+        if ($consentAccepted !== true || $consentVersion !== self::CONSENT_VERSION) {
+            throw new HttpError(422, 'invalid_consent');
+        }
         $email=AuthRepository::email($email);$this->limit('register',$ip,$email,3,6,3600);
         if($this->sessions->resolve($sid,true)['user_id']!==null)throw new HttpError(409,'already_authenticated');
         $hash=$this->passwords->hash($password);
@@ -81,7 +86,13 @@ final class AuthService
             $size=(int)$this->db->execute("SELECT COUNT(*) FROM users WHERE status<>'deleting'")->fetchColumn();
             if(!$policy['registration_open']||!$invitation||$invitation['email_normalized']!==$email||$size>=(int)$policy['beta_limit']||$this->db->byEmail($email))return ['accepted'=>true];
             $id=Tokens::generate();
-            $this->db->execute("INSERT INTO users(id,email,email_normalized,password_hash,status,source_data) VALUES (?,?,?,?,'active','{}')",[$id,$email,$email,$hash]);
+            $this->db->execute(
+                "INSERT INTO users(id,email,email_normalized,password_hash,status,source_data)
+                 VALUES (?,?,?,?,'active',JSON_OBJECT('registrationConsent',JSON_OBJECT(
+                    'version',?, 'acceptedAt',DATE_FORMAT(UTC_TIMESTAMP(6),'%Y-%m-%dT%H:%i:%s.%fZ')
+                 )))",
+                [$id,$email,$email,$hash,self::CONSENT_VERSION]
+            );
             $this->db->defaults($id,$this->config);
             $this->db->execute('UPDATE invitations SET consumed_at=UTC_TIMESTAMP(6) WHERE token_hash=?',[Tokens::digest($invite)]);
             $token=$this->db->issueToken($id,'verify_email',$this->security->verifySeconds,$email);$this->mail->enqueue($email,'verify_email',$token,$id);

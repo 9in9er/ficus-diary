@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-use Ficus\Next\{Api,AuthApi,AuthMiddleware,PlantRepository,PlantService,RateLimiter,SessionRepository,Tokens};
+use Ficus\Next\{Api,AuthApi,AuthService,AuthMiddleware,PlantRepository,PlantService,RateLimiter,SessionRepository,Tokens};
 
 // First run truly parallel services against the same MySQL rows.
 function simultaneous(array $job):array{
@@ -25,7 +25,7 @@ $raceHandle=$operator->invite('race@example.invalid');
 $queue->work($delivery,100);
 $oldInvite=$delivery->token('invitation','race@example.invalid');
 check(simultaneous(['action'=>'reissue','handle'=>$raceHandle])===[200,409],'parallel reissue creates one successor');
-$auth->register($authSessions->anonymous()['token'],$oldInvite,'race@example.invalid','synthetic concurrent passphrase','127.0.2.8');
+$auth->register($authSessions->anonymous()['token'],$oldInvite,'race@example.invalid','synthetic concurrent passphrase','127.0.2.8',true,AuthService::CONSENT_VERSION);
 check($db->byEmail('race@example.invalid')===null&&$operator->invitations($raceHandle)[0]['status']==='revoked','reissue fences previous delivery');
 $queue->work($delivery,100);$raceInvite=$delivery->token('invitation','race@example.invalid');
 check(simultaneous(['action'=>'register','token'=>$raceInvite,'email'=>'race@example.invalid','password'=>'synthetic concurrent passphrase'])===[200,200],'parallel invitation requests both have generic public response');
@@ -73,8 +73,16 @@ try{
     check(str_contains($bootstrap['cookieHeader'],'Secure')&&str_contains($bootstrap['cookieHeader'],'HttpOnly')&&str_contains($bootstrap['cookieHeader'],'SameSite=Lax')&&str_contains($bootstrap['cookieHeader'],'Path=/')&&!str_contains(strtolower($bootstrap['cookieHeader']),'domain='),'HTTP cookie has __Host properties');
     $bad=httpAuth($port,'POST','/api/v1/auth/login',['email'=>'race@example.invalid','password'=>'synthetic concurrent passphrase'],$sid,'');check($bad['status']===403,'HTTP login rejects missing CSRF');
     $bad=httpAuth($port,'POST','/api/v1/auth/login',['email'=>'race@example.invalid','password'=>'synthetic concurrent passphrase'],$sid,$csrf,'https://evil.invalid');check($bad['status']===403,'HTTP login rejects foreign Origin');
-    $bad=httpAuth($port,'POST','/api/v1/auth/register',['email'=>'race@example.invalid','password'=>'synthetic concurrent passphrase','invitationToken'=>Tokens::generate(),'role'=>'admin'],$sid,$csrf);check($bad['status']===422,'HTTP body cannot elevate role');
-    $withoutInvite=httpAuth($port,'POST','/api/v1/auth/register',['email'=>'no-invite@example.invalid','password'=>'synthetic concurrent passphrase','invitationToken'=>Tokens::generate()],$sid,$csrf);
+    $bad=httpAuth($port,'POST','/api/v1/auth/register',['email'=>'race@example.invalid','password'=>'synthetic concurrent passphrase','invitationToken'=>Tokens::generate(),'consentAccepted'=>true,'consentVersion'=>AuthService::CONSENT_VERSION,'role'=>'admin'],$sid,$csrf);check($bad['status']===422,'HTTP body cannot elevate role');
+    $registration=['email'=>'no-invite@example.invalid','password'=>'synthetic concurrent passphrase','invitationToken'=>Tokens::generate()];
+    foreach ([[], ['consentVersion'=>AuthService::CONSENT_VERSION], ['consentAccepted'=>true],
+              ['consentAccepted'=>false,'consentVersion'=>AuthService::CONSENT_VERSION],
+              ['consentAccepted'=>'true','consentVersion'=>AuthService::CONSENT_VERSION],
+              ['consentAccepted'=>true,'consentVersion'=>'obsolete']] as $invalidConsent) {
+        $denied=httpAuth($port,'POST','/api/v1/auth/register',$registration+$invalidConsent,$sid,$csrf);
+        check($denied['status']===422,'HTTP registration requires explicit current consent');
+    }
+    $withoutInvite=httpAuth($port,'POST','/api/v1/auth/register',$registration+['consentAccepted'=>true,'consentVersion'=>AuthService::CONSENT_VERSION],$sid,$csrf);
     check($withoutInvite['status']===202&&$db->byEmail('no-invite@example.invalid')===null,'HTTP enrollment remains invite-only while gate is open');
     $login=httpAuth($port,'POST','/api/v1/auth/login',['email'=>'race@example.invalid','password'=>'synthetic concurrent passphrase'],$sid,$csrf);
     check($login['status']===200&&$login['cookie']!==$sid&&!str_contains(json_encode($login['body']),$login['cookie']),'HTTP login rotates SID and excludes bearer from JSON');

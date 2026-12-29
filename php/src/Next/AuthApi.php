@@ -37,7 +37,7 @@ final class AuthApi
         if($method==='GET'&&$path==='/api/v1/account')return ['data'=>$this->service->account($sid)];
         if($method==='GET'&&$path==='/api/v1/account/sessions')return ['data'=>$this->service->sessions($sid)];
         $routes=[
-            'POST /api/v1/auth/login'=>['email','password'], 'POST /api/v1/auth/register'=>['invitationToken','email','password'],
+            'POST /api/v1/auth/login'=>['email','password'], 'POST /api/v1/auth/register'=>['invitationToken','email','password','consentAccepted','consentVersion'],
             'POST /api/v1/auth/email/verify'=>['token'], 'POST /api/v1/auth/email/resend'=>['email'],
             'POST /api/v1/auth/password/forgot'=>['email'], 'POST /api/v1/auth/password/reset'=>['token','newPassword'],
             'POST /api/v1/auth/reauth'=>['password'], 'POST /api/v1/auth/logout'=>[],
@@ -53,7 +53,10 @@ final class AuthApi
         if(!$input instanceof \stdClass)throw new HttpError(400,'invalid_json');$input=(array)$input;
         $fields=$delete?[]:$routes[$key];
         if(array_diff(array_keys($input),$fields)||array_diff($fields,array_keys($input)))throw new HttpError(422,'invalid_fields');
-        foreach($input as $value)if(!is_string($value)||strlen($value)>2048)throw new HttpError(422,'invalid_fields');
+        foreach($input as $field=>$value){
+            if($field==='consentAccepted' && is_bool($value))continue;
+            if(!is_string($value)||strlen($value)>2048)throw new HttpError(422,'invalid_fields');
+        }
         // Expired logout may clear its cookie, but can never alter an active session without CSRF.
         if($path==='/api/v1/auth/logout'){
             if(($headers['origin']??'')!==$this->config->origin)throw new HttpError(403,'csrf_rejected');
@@ -64,7 +67,7 @@ final class AuthApi
         if($delete){$data=$this->service->revokeSession($sid,$matches[1]);return ['data'=>$data,'cookie'=>$data['current']?$this->cookie('',0):null];}
         $reply=match($path){
             '/api/v1/auth/login'=>$this->service->login($sid,$input['email'],$input['password'],$ip),
-            '/api/v1/auth/register'=>['data'=>$this->service->register($sid,$input['invitationToken'],$input['email'],$input['password'],$ip),'status'=>202],
+            '/api/v1/auth/register'=>['data'=>$this->service->register($sid,$input['invitationToken'],$input['email'],$input['password'],$ip,$input['consentAccepted'],$input['consentVersion']),'status'=>202],
             '/api/v1/auth/email/verify'=>['data'=>$this->service->verifyEmail($input['token'],$ip)],
             '/api/v1/auth/email/resend'=>['data'=>$this->service->requestEmail('verify_email',$input['email'],$ip),'status'=>202],
             '/api/v1/auth/password/forgot'=>['data'=>$this->service->requestEmail('reset_password',$input['email'],$ip),'status'=>202],

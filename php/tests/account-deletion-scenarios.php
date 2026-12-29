@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 use Ficus\LocalFiles;
-use Ficus\Next\{AccountDeletion,AccountDeletionWorker,AccountExport,Api,AuthApi,AuthMiddleware,Passwords,PhotoBackupProtection,PhotoCleanupPolicy,PhotoLifecycleCursor,PhotoReads,PlantService,RateLimiter,SessionRepository,Tokens};
+use Ficus\Next\{AccountDeletion,AccountDeletionWorker,AccountExport,Api,AuthApi,AuthService,AuthMiddleware,Passwords,PhotoBackupProtection,PhotoCleanupPolicy,PhotoLifecycleCursor,PhotoReads,PlantService,RateLimiter,SessionRepository,Tokens};
 
 $deletionRoot=sys_get_temp_dir().DIRECTORY_SEPARATOR.'ficus-photo-cleanup-'.bin2hex(random_bytes(8));
 mkdir($deletionRoot,0700);
@@ -170,7 +170,7 @@ try {
     }
     check(!(int)$db->execute('SELECT COUNT(*) FROM file_cleanup_intents WHERE owner_id=?',[$owner])->fetchColumn()
         &&$db->execute('SELECT user_id FROM account_deletions WHERE owner_digest=?',[AccountDeletion::digest($owner)])->fetchColumn()===null,'only a pseudonymous deletion marker and protected backup manifest survive');
-    $auth->register($authSessions->anonymous()['token'],$oldInvitation,$owner.'@example.invalid',$deletionPassword,'127.0.8.9');
+    $auth->register($authSessions->anonymous()['token'],$oldInvitation,$owner.'@example.invalid',$deletionPassword,'127.0.8.9',true,AuthService::CONSENT_VERSION);
     check($db->byEmail($owner.'@example.invalid')===null,'old invitation cannot recreate the account after purge');
 
     foreach([100,500,1000] as $size){

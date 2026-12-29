@@ -23,10 +23,17 @@ rejects(fn()=>$authSessions->resolve($legacySession['token']),'pre-auth foundati
 (new SessionRepository($pdo,$config))->revoke($legacySession['token']);
 $operator->registration(true,15);$inviteHandle=$operator->invite('member@example.invalid');$queue->work($delivery,100);
 $invite=$delivery->token('invitation','member@example.invalid');$anon=$authSessions->anonymous();$pass='Синтетическая длинная фраза 🌿';
-$auth->register($anon['token'],$invite,'member@example.invalid',$pass,'127.0.0.10');$member=$db->byEmail('member@example.invalid');
+foreach ([false, 'true', 1, null] as $choice) {
+    rejects(fn()=>$auth->register($anon['token'],$invite,'member@example.invalid',$pass,'127.0.0.10',$choice,AuthService::CONSENT_VERSION),'explicit boolean consent required',422);
+}
+rejects(fn()=>$auth->register($anon['token'],$invite,'member@example.invalid',$pass,'127.0.0.10',true,'obsolete'),'obsolete consent rejected',422);
+check(!$db->byEmail('member@example.invalid'),'consent rejection precedes account creation');
+$auth->register($anon['token'],$invite,'member@example.invalid',$pass,'127.0.0.10',true,AuthService::CONSENT_VERSION);$member=$db->byEmail('member@example.invalid');
 check($member!==null&&$member['role']==='member'&&$member['email_verified_at']===null,'invite registration creates unverified member only');
+$receipt=json_decode($member['source_data'],true)['registrationConsent'];
+check($receipt['version']===AuthService::CONSENT_VERSION && $receipt['acceptedAt']===str_replace(' ','T',$member['created_at']).'Z','consent uses server UTC and current version');
 check((int)$db->execute('SELECT COUNT(*) FROM user_settings WHERE user_id=?',[$member['id']])->fetchColumn()===1&&(int)$db->execute('SELECT COUNT(*) FROM user_quotas WHERE user_id=?',[$member['id']])->fetchColumn()===1,'registration creates settings and quotas atomically');
-$auth->register($anon['token'],$invite,'member@example.invalid',$pass,'127.0.0.11');check((int)$db->execute('SELECT COUNT(*) FROM users WHERE email_normalized=?',['member@example.invalid'])->fetchColumn()===1,'invitation replay cannot create second account');
+$auth->register($anon['token'],$invite,'member@example.invalid',$pass,'127.0.0.11',true,AuthService::CONSENT_VERSION);check((int)$db->execute('SELECT COUNT(*) FROM users WHERE email_normalized=?',['member@example.invalid'])->fetchColumn()===1,'invitation replay cannot create second account');
 rejects(fn()=>$auth->login($anon['token'],'member@example.invalid',$pass,'127.0.0.12'),'unverified account cannot login',401);
 $queue->work($delivery,100);$verify=$delivery->token('verify_email','member@example.invalid');$auth->verifyEmail($verify,'127.0.0.13');
 rejects(fn()=>$auth->verifyEmail($verify,'127.0.0.13'),'email verification token single use',422);
@@ -72,7 +79,7 @@ foreach(['expired','revoked','closed','capacity','mismatch']as $case){
     if($case==='revoked')$operator->revokeInvite($handle);
     if($case==='closed')$operator->registration(false);
     if($case==='capacity')$operator->registration(true,1);
-    $auth->register($authSessions->anonymous()['token'],$inv,$case==='mismatch'?'other@example.invalid':$email,$pass,'127.0.1.'.random_int(1,250));
+    $auth->register($authSessions->anonymous()['token'],$inv,$case==='mismatch'?'other@example.invalid':$email,$pass,'127.0.1.'.random_int(1,250),true,AuthService::CONSENT_VERSION);
     check($db->byEmail($email)===null,'registration rejects '.$case.' invitation policy without revealing account');$operator->registration(true,15);
 }
 $operator->registration(false);$anon=$authSessions->anonymous();check(isset($auth->login($anon['token'],'new@example.invalid','another synthetic long passphrase','127.0.0.28')['session']),'closed registration does not block existing login');
@@ -124,7 +131,7 @@ $db->execute('DELETE FROM rate_buckets');$targetAnon=$authSessions->anonymous();
 for($i=0;$i<5;$i++)rejects(fn()=>$auth->login($targetAnon['token'],'new@example.invalid','incorrect synthetic phrase','127.0.4.1'),'failed target credential is throttled normally',401);
 check(isset($auth->login($targetAnon['token'],'new@example.invalid',$rehashPassword,'127.0.4.2')['session']),'knowing email cannot lock out correct password on another peer');
 $operator->invite('binding@example.invalid');$queue->work($delivery,100);$bound=$delivery->token('invitation','binding@example.invalid');
-$auth->register($authSessions->anonymous()['token'],$bound,'other-binding@example.invalid',$pass,'127.0.3.8');
+$auth->register($authSessions->anonymous()['token'],$bound,'other-binding@example.invalid',$pass,'127.0.3.8',true,AuthService::CONSENT_VERSION);
 check($db->byEmail('binding@example.invalid')===null&&$db->byEmail('other-binding@example.invalid')===null,'invitation cannot be rebound to another email');
 // Test payload encryption before delivery and bounded retry exhaustion.
 $queue->enqueue('encrypted@example.invalid','password_changed');$cipher=$db->execute("SELECT encrypted_payload FROM mail_outbox WHERE state='pending' ORDER BY id DESC LIMIT 1")->fetchColumn();

@@ -49,7 +49,7 @@ All POST/PATCH/DELETE routes below require a bootstrapped anonymous or authentic
 |---|---|
 | GET /auth/session |user/null,csrfToken,expiresAt; may issue anonymous cookie|
 | POST /auth/login |email,password → user,csrfToken; new cookie, generic401 credentials|
-| POST /auth/register |invitationToken,email,password →202 accepted; same response for invalid/used/expired/revoked/closed/full/existing email|
+| POST /auth/register |invitationToken,email,password,consentAccepted (boolean true),consentVersion (current consent edition) →202 accepted; same response for invalid/used/expired/revoked/closed/full/existing email|
 | POST /auth/email/verify |token → confirmed; no auto login|
 | POST /auth/email/resend |email →202 accepted for all account states|
 | POST /auth/password/forgot |email →202 accepted for all account states|
@@ -115,3 +115,9 @@ php php/tests/sql-integration.php runs the foundation, auth-service, actual para
 Before any real migration/deployment: confirm actual REG.RU database compatibility, PDO/sodium/Argon2 in web and CLI, CPU/RAM/hash timing/worker limits, SMTP TLS/rate quota, cron/private environment, canonical HTTPS redirect and access-log policy. Private backups need the outbox key separately and restore tests. Then integrate the existing React screens via the fixtures (no localStorage bearer), and extend plant/domain endpoints under the same owner/session invariants. This branch is ready for that development, not authorization to migrate data, send real mail, push, merge or deploy.
 
 References: [PHP password API](https://www.php.net/password-hash), [OWASP session management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html), [OWASP recovery guidance](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html), [PHPMailer](https://packagist.org/packages/phpmailer/phpmailer). These inform the mechanisms; they do not prove this installation's hosting configuration.
+
+### Registration consent
+
+Public draft URLs use `/legal/{privacy|terms|consent}/<edition>`. The unversioned paths resolve to the current edition.
+Keep prior texts in `src/sql/documentEditions.js`. For a consent revision, add an edition and change both its current key and `AuthService::CONSENT_VERSION` in the same release.
+Missing, false, non-boolean or stale consent returns 422 before account creation. The user INSERT records the server version and UTC time in `users.source_data.registrationConsent.{version,acceptedAt}`. This receipt follows the account deletion lifecycle. Existing accounts have no inferred receipt.

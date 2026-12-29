@@ -27,6 +27,9 @@ function setup(verified = true, accountDeletionEnabled = false) {
 }
 test('account renders SQL identity, refreshes confirmation', async () => {
   const { auth } = setup(false);
+  for (const slug of ['privacy', 'terms', 'consent']) {
+    expect(document.querySelector(`a[href="/legal/${slug}/beta-1"]`)).toBeInTheDocument();
+  }
   expect(screen.getByText('account@example.invalid')).toBeInTheDocument();
   expect(screen.getByText('Почта не подтверждена')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Отправить подтверждение ещё раз' }));
