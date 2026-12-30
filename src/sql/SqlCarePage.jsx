@@ -118,6 +118,7 @@ export default function SqlCarePage() {
   }
   const record = (plant, command, revision = plant.revision) => store.care(plant.id, command, revision);
   const actionsFor = plant => ({
+    handleFertilizePlant: (id, command, revision) => record(plant, command, revision),
     handleWaterPlant: () => record(plant, { kind: 'water' }),
     deleteWateringEntry: (id, log, at) => record(plant, operativeDelete(plant, 'watering', at)),
     deleteSoilCheck: (id, at) => record(plant, operativeDelete(plant, 'soilCheck', at)),

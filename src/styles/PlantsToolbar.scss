@@ -132,7 +132,18 @@
     font-weight: 400;
   }
 
-  .sortControls {
+  .sortControls { display: flex; gap: rem.convert(6px); min-width: 0; }
+  .btn.sortDirection {
+    flex: none;
+    width: var(--toolbar-control-height);
+    height: var(--toolbar-control-height);
+    border: 1px solid var(--toolbar-border);
+    border-radius: var(--toolbar-radius);
+    font-size: rem.convert(22px);
+    &:hover { background: var(--toolbar-selected); }
+  }
+  .sortField {
+    flex: 1;
     position: relative;
     min-width: 0;
     select {

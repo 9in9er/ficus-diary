@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { formatDate, getDaysSinceLastAction } from '../utils/plantDates';
+import { calendarDayNumber, formatDate, getDaysSinceLastAction } from '../utils/plantDates';
 import WateringForecast, { WateringForecastDetails } from './WateringForecast';
 import { pluralizeDays as forecastDays } from '../utils/smartWatering.ts';
 import closeIcon from '../i/icons/close.svg';
@@ -9,23 +9,8 @@ import { readSoilChecks } from '../utils/soilChecks.ts';
 import { soilConditionLabel } from './SoilCheckDialog';
 
 const HISTORY_OPEN_EVENT = 'plant-care-history-open';
-const DAY_IN_MS = 24 * 60 * 60 * 1000;
 const POPOVER_GAP = 8;
 const VIEWPORT_MARGIN = 8;
-
-function calendarDayNumber(value, timezone) {
-  if (timezone) {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return null;
-    const day = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : new Intl.DateTimeFormat('sv-SE', {
-      timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
-    }).format(date);
-    return Date.parse(day) / DAY_IN_MS;
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_IN_MS;
-}
 
 export function getCareHistoryStats(log, timezone) {
   const entries = (Array.isArray(log) ? log : [])
@@ -63,7 +48,7 @@ function pluralizeDays(value) {
 
 export default function PlantCareHistory({
   plantId, log, title, historyTitle, emptyMessage, icon, iconAlt,
-  actionClassName, actionLabel, listClassName, isTrash, isPending, onAction, onDelete, forecast,
+  actionClassName, actionLabel, companionAction, listClassName, isTrash, isPending, onAction, onDelete, forecast,
   soilCheckLog, onDeleteSoilCheck, onCheck, onPostpone, forecastVariant, timezone, onArchive,
 }) {
   const popupId = useId();
@@ -205,10 +190,13 @@ export default function PlantCareHistory({
       {forecastVariant === 'card' && forecastView}
       <div className={`plantCareRow${forecast ? ' plantCareRow--forecast' : ''}`}>
         {!isTrash && (
-          <button className={`btn plantCareAction ${actionClassName}`} type='button' disabled={isPending} aria-label={iconAlt} title={iconAlt} onClick={onAction}>
-            <img src={icon} alt='' />
-            {actionLabel && <span>{actionLabel}</span>}
-          </button>
+          <div className='plantCareButtons'>
+            <button className={`btn plantCareAction ${actionClassName}`} type='button' disabled={isPending} aria-label={iconAlt} title={iconAlt} onClick={onAction}>
+              <img src={icon} alt='' />
+              {actionLabel && <span>{actionLabel}</span>}
+            </button>
+            {companionAction}
+          </div>
         )}
         <div className='plantCareContent'>
           {(checks.length > 0 || (forecast ? forecast.count > 0 : log.length > 0)) ? (

@@ -19,7 +19,7 @@
     --care-photo-width: clamp(72px, 5vw, 80px);
     display: grid;
     grid-template-columns: 20px var(--care-photo-width) minmax(0, 1fr) 32px;
-    grid-template-rows: minmax(rem.convert(32px), auto) auto 1fr auto;
+    grid-template-rows: minmax(rem.convert(32px), auto) auto 1fr auto auto;
     gap: rem.convert(4px 6px);
     align-items: center;
     padding: rem.convert(12px);
@@ -47,14 +47,21 @@
   .careOff { color: #777; }
   // This track shows progress toward the calculated check, rather than decoration.
   .wateringForecastTrack { max-width: rem.convert(180px); }
+  .plantCareButtons {
+    grid-column: 1 / -1; grid-row: 4; align-self: end; display: flex; gap: rem.convert(6px); margin-top: rem.convert(8px);
+  }
   .careRow .plantCareAction {
-    grid-column: 1 / 3; grid-row: 4; align-self: end; width: calc(100% + 20px + #{rem.convert(6px)}); height: 44px; margin-top: rem.convert(8px); padding: rem.convert(8px 6px);
+    flex: 1; height: 44px; padding: rem.convert(8px 6px);
     background: #eaf5fd; border-color: #9dc9e8; color: #17557b; font-weight: 600;
     &:hover:not(:disabled) { background: #dcedfa; border-color: #6eaed8; }
   }
+  .careRow .btnFertilizing {
+    background: #eaf6ee; border-color: #9abfa3; color: #006b2c;
+    &:hover:not(:disabled) { background: #daf1e1; border-color: #008c38; }
+  }
   .careRow .careStatisticsButton { grid-column: 4; grid-row: 1; align-self: start; width: rem.convert(32px); height: rem.convert(32px); padding: rem.convert(6px); img { width: rem.convert(20px); height: rem.convert(20px); } }
   .careCheckActions {
-    grid-column: 3 / -1; grid-row: 4; align-self: end; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); height: 44px; margin-top: rem.convert(8px); margin-left: calc(20px + #{rem.convert(6px)}); border: 1px solid #ddd; border-radius: rem.convert(7px); overflow: hidden; box-sizing: border-box;
+    grid-column: 1 / -1; grid-row: 5; align-self: end; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); height: 44px; margin-top: 0; border: 1px solid #ddd; border-radius: rem.convert(7px); overflow: hidden; box-sizing: border-box;
     .btn { height: 100%; border: 0; border-radius: 0; padding: rem.convert(6px); background: white; color: #444; }
     .btn + .btn { border-left: 1px solid #ddd; }
     .btn:focus-visible { outline-offset: -3px; }
@@ -62,11 +69,6 @@
   @container (min-width: 800px) { .careGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @container (min-width: 1200px) { .careGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   @container (min-width: 1600px) { .careGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-  @container (max-width: 799px) {
-    .careRow { grid-template-rows: minmax(rem.convert(32px), auto) auto 1fr auto auto; }
-    .careRow .plantCareAction { grid-column: 1 / -1; width: 100%; }
-    .careCheckActions { grid-column: 1 / -1; grid-row: 5; margin-top: 0; margin-left: 0; }
-  }
   .careBulkBar { position: sticky; bottom: rem.convert(12px); display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: rem.convert(8px); border: 1px solid #9abfa3; background: #f2faf4; border-radius: rem.convert(10px); padding: rem.convert(12px); margin-top: rem.convert(20px); box-shadow: 0 3px 16px #0001; z-index: 20; }
   .careEmpty, .careResult { padding: rem.convert(18px); border: 1px solid #ddd; border-radius: rem.convert(8px); background: #fff; overflow-wrap: anywhere; }
   .careResult[role='alert'] { border-color: #bf6d6d; }

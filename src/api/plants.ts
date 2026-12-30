@@ -20,8 +20,12 @@ export interface Quota { used: number; active: number; limit: number }
 type Navigation = Record<'attention' | 'sold' | 'trash' | 'wishlistTrash', number>;
 export interface Page { navigation?: Navigation; items: Plant[]; total: number; limit: number; offset: number; quota: Quota }
 export type View = 'collection' | 'wishlist' | 'sold' | 'trash' | 'wishlistTrash';
-export interface Query { search: string; sort: 'date' | 'name' | 'watering' | 'check' | 'recent' | 'oldest' | 'priceAsc' | 'priceDesc'; hidden: 'visible' | 'only' | 'all'; needsReplant: boolean; due: boolean; state?: 'active' | 'wishlist' | 'sold' | 'trash'; section?: 'collection' | 'wishlist' }
-export interface Preferences { plantsSortMode?: 'date' | 'name' | 'watering' | 'check'; wishlistSortMode?: 'date' | 'name' | 'watering'; plantsGridColumns?: number; wishlistGridColumns?: number; plantsMobileCompact?: boolean }
+type Direction = 'asc' | 'desc';
+export function defaultDirection(sort: Query['sort']): Direction {
+  return ['date', 'recent', 'priceDesc'].includes(sort) ? 'desc' : 'asc';
+}
+export interface Query { direction?: Direction; search: string; sort: 'date' | 'name' | 'watering' | 'check' | 'recent' | 'oldest' | 'priceAsc' | 'priceDesc'; hidden: 'visible' | 'only' | 'all'; needsReplant: boolean; due: boolean; state?: 'active' | 'wishlist' | 'sold' | 'trash'; section?: 'collection' | 'wishlist' }
+export interface Preferences { plantsSortDirection?: Direction; wishlistSortDirection?: Direction; plantsSortMode?: 'date' | 'name' | 'watering' | 'check'; wishlistSortMode?: 'date' | 'name' | 'watering'; plantsGridColumns?: number; wishlistGridColumns?: number; plantsMobileCompact?: boolean }
 export interface SalesSummary { count: number; revenue: string; purchase: string; difference: string; incomplete: number; missingSalePrice: number; acquiredCount: number; acquisitionCost: string | null; missingAcquisitionPrice: number; missingAcquisitionDate: number; from: string; to: string; incompleteData: boolean }
 export interface Settings { timezone: string; preferences: Preferences; revision: number }
 export interface NotePage { items: Note[]; total: number }
@@ -55,11 +59,15 @@ export interface PlantState { navigation?: Navigation; view: View; items: Plant[
 const empty = (view: View = 'collection'): PlantState => ({ view, items: [], total: 0, nextOffset: 0, loading: true, loadingMore: false, error: null, moreError: null, settings: null, quota: null, summary: null, summaryLoading: false, summaryError: null });
 interface Selection { query: Query; state: PlantState; ids: string[]; version: number; abort: AbortController | null; loaded: boolean; dirty: boolean }
 // Match CollectionService's care ordering, including NULLs and the ASCII id tie-breaker.
-function compareCareRank(a: Plant, b: Plant, sort: Query['sort']): number {
+function compareCareRank(a: Plant, b: Plant, query: Query): number {
   if (a.pinned !== b.pinned) return Number(b.pinned) - Number(a.pinned);
+  const { sort, direction } = query;
   const left = sort === 'watering' ? a.wateringLog.at(-1) ?? '' : a.forecast?.daysUntilCheck ?? Infinity;
   const right = sort === 'watering' ? b.wateringLog.at(-1) ?? '' : b.forecast?.daysUntilCheck ?? Infinity;
-  return left < right ? -1 : left > right ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  if (left === Infinity && right !== Infinity) return 1;
+  if (right === Infinity && left !== Infinity) return -1;
+  if (left !== right) return (left < right ? -1 : 1) * (direction === 'desc' ? -1 : 1);
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 const due = (plant: Plant) => ['overdue', 'today'].includes(plant.forecast?.state ?? '');
 export function belongs(plant: Plant, view: View): boolean {
@@ -156,9 +164,9 @@ export class PlantStore {
       const current = this.upsert(plant);
       const leaves = this.query.due && !due(current);
       const ranked = this.query.sort === 'watering' || this.query.sort === 'check';
-      const beyond = ranked && this.state.nextOffset < this.state.total && (!frontier || compareCareRank(current, frontier, this.query.sort) > 0);
+      const beyond = ranked && this.state.nextOffset < this.state.total && (!frontier || compareCareRank(current, frontier, this.query) > 0);
       if (leaves) this.ids = this.ids.filter(key => key !== id);
-      else if (ranked) this.ids = [...this.ids].sort((a, b) => compareCareRank(this.entities.get(a)!, this.entities.get(b)!, this.query.sort));
+      else if (ranked) this.ids = [...this.ids].sort((a, b) => compareCareRank(this.entities.get(a)!, this.entities.get(b)!, this.query));
       this.emit({ total: this.state.total - Number(leaves), nextOffset: this.state.nextOffset - Number(inPrefix) + Number(!leaves && !beyond), navigation: this.careNavigation(previous, current) });
     } catch (error) {
       if (epoch === this.epoch) await this.refreshLoaded();
@@ -172,8 +180,8 @@ export class PlantStore {
     this.state = { ...selection.state, view, items: selection.ids.map(id => this.entities.get(id)!).filter(plant => plant && belongs(plant, view)), settings: this.state.settings, quota: this.state.quota, summary: this.state.summary, summaryLoading: this.state.summaryLoading, summaryError: this.state.summaryError };
     this.emit({});
     if (!this.state.settings) return;
-    const sort = this.query.sort; this.applySort();
-    if (sort !== this.query.sort) await this.load(false, true);
+    const changed = this.applySort();
+    if (changed) await this.load(false, true);
     else if (selection.dirty || !selection.loaded) await this.refreshLoaded();
     if (this.active === view && view === 'sold' && this.summaryDirty) await this.loadSummary();
   }
@@ -243,7 +251,19 @@ export class PlantStore {
     } catch (error) { if (epoch === this.epoch) this.emit({ error: error as ApiError }); }
   }
   private emit(patch: Partial<PlantState>): void { if (this.disposed) return; this.state = { ...this.state, ...patch }; this.state.items = this.ids.map(id => this.entities.get(id)!).filter(plant => plant && belongs(plant, this.active)); this.selection().state = this.state; this.listeners.forEach(fn => fn(this.state)); }
-  private applySort(): void { if (this.active === 'collection') this.query.sort = this.state.settings?.preferences.plantsSortMode || 'date'; if (this.active === 'wishlist') this.query.sort = this.state.settings?.preferences.wishlistSortMode || 'date'; }
+  private savedSort(preferences: Preferences): Pick<Query, 'sort' | 'direction'> {
+    const wishlist = this.active === 'wishlist';
+    const sort = (wishlist ? preferences.wishlistSortMode : preferences.plantsSortMode) || 'date';
+    const direction = wishlist ? preferences.wishlistSortDirection : preferences.plantsSortDirection;
+    return { sort, direction: direction || defaultDirection(sort) };
+  }
+  private applySort(): boolean {
+    if (this.active !== 'collection' && this.active !== 'wishlist') return false;
+    const next = this.savedSort(this.state.settings?.preferences || {});
+    const changed = next.sort !== this.query.sort || next.direction !== this.query.direction;
+    Object.assign(this.query, next);
+    return changed;
+  }
   private acceptSettings(settings: Settings): Settings {
     const previous = this.state.settings, current = previous && previous.revision > settings.revision ? previous : settings;
     const pending = this.attempts.get('settings');
@@ -269,7 +289,7 @@ export class PlantStore {
   dispose(): void { this.clear(); this.disposed = true; this.unregister(); this.listeners.clear(); this.changeListeners.clear(); }
   async start(): Promise<void> {
     const epoch = this.epoch;
-    try { const settings = await this.api.settings(); this.current(epoch); this.acceptSettings(settings); const sort = this.query.sort; this.applySort(); const view = this.active; if (sort !== this.query.sort) await this.load(false, true); else await this.refreshLoaded(); if (this.active === view && view === 'sold' && this.summaryDirty) await this.loadSummary(); }
+    try { const settings = await this.api.settings(); this.current(epoch); this.acceptSettings(settings); const changed = this.applySort(); const view = this.active; if (changed) await this.load(false, true); else await this.refreshLoaded(); if (this.active === view && view === 'sold' && this.summaryDirty) await this.loadSummary(); }
     catch (error) { if (epoch === this.epoch) this.emit({ loading: false, error: error as ApiError }); }
   }
   setQuery(patch: Partial<Query>, view = this.active): Promise<void> {
@@ -399,8 +419,10 @@ export class PlantStore {
     const settings = this.state.settings; if (!settings) throw new ApiError(0, 'settings_not_ready');
     const result = await this.mutate<{ revision: number }>('settings', '/api/v1/settings', 'PATCH', { preferences: patch }, settings.revision);
     const current = this.acceptSettings({ ...settings, revision: result.revision, preferences: { ...settings.preferences, ...patch } });
-    if (patch.plantsSortMode && this.active === 'collection') await this.setQuery({ sort: current.preferences.plantsSortMode || 'date' });
-    if (patch.wishlistSortMode && this.active === 'wishlist') await this.setQuery({ sort: current.preferences.wishlistSortMode || 'date' });
+    if ((this.active === 'collection' && (patch.plantsSortMode || patch.plantsSortDirection))
+      || (this.active === 'wishlist' && (patch.wishlistSortMode || patch.wishlistSortDirection))) {
+      await this.setQuery(this.savedSort(current.preferences));
+    }
   }
   async timezone(timezone: string): Promise<void> {
     const settings = this.state.settings;

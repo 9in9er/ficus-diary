@@ -42,13 +42,23 @@ final class CareService
                 if($override&&(($e['type']==='watering'&&$override['wateringAt']===$e['source_at'])||($e['type']==='soilCheck'&&$override['reason']==='soilCheck'&&$override['createdAt']===$e['source_at'])))$override=null;
                 $eventIds[]=$e['id'];
             }else{
-                if(!in_array($kind,['water','fertilize','check','postpone'],true))throw new HttpError(422,'invalid_care_action');
+                if(!in_array($kind,['water','fertilize','waterAndFertilize','fertilizeWatering','check','postpone'],true))throw new HttpError(422,'invalid_care_action');
+                if($kind==='fertilizeWatering'){
+                    $watering=$input['wateringAt']??null;
+                    if(!ReadOnlyForecast::validWater($watering)||isset($input['at']))throw new HttpError(422,'invalid_event');
+                    $local=(new \DateTimeImmutable($watering,$zone))->setTimezone($zone);
+                    if($local>$now||$local->format('Y-m-d')!==$now->format('Y-m-d')||
+                        !in_array($watering,$state['wateringLog']??[],true)||
+                        !$this->db->execute("SELECT id FROM care_events WHERE user_id=? AND plant_id=? AND type='watering' AND source_at=? AND deleted=0",[$owner,$plant,$watering])->fetchColumn())
+                        throw new HttpError(409,'watering_cycle_conflict');
+                    $input['at']=$watering;
+                }
                 $at=$input['at']??$now->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.v\Z');
                 if(!is_string($at))throw new HttpError(422,'invalid_date');
                 if(strlen($at)===10)Validation::day($at);else{Validation::instant($at);if(!preg_match('/\.\d{3}Z$/D',$at))throw new HttpError(422,'invalid_timestamp');}
                 $when=new \DateTimeImmutable($at,$zone);
                 if($when>$now)throw new HttpError(422,'future_event');
-                $type=match($kind){'water'=>'watering','fertilize'=>'fertilizing','check'=>'soilCheck','postpone'=>'checkPostponed'};
+                $type=match($kind){'water'=>'watering','fertilize','waterAndFertilize','fertilizeWatering'=>'fertilizing','check'=>'soilCheck','postpone'=>'checkPostponed'};
                 $payload=[];
                 if(in_array($kind,['check','postpone'],true)){
                     if(strlen($at)===10||ReadOnlyForecast::settings(json_decode($p['watering_settings']??'null',true))['mode']==='off')throw new HttpError(409,'care_unavailable');
@@ -65,8 +75,11 @@ final class CareService
                     if($kind==='postpone')$payload['until']=$override['until'];
                     if($water)$eventIds[]=$this->append($events,$owner,$plant,'watering',$at,[],$zone);
                 }
+                if($kind==='waterAndFertilize'){
+                    $eventIds[]=$this->append($events,$owner,$plant,'watering',$at,[],$zone);
+                }
                 $eventIds[]=$this->append($events,$owner,$plant,$type,$at,$payload,$zone);
-                if($kind==='water')$override=null;
+                if($kind==='water'||$kind==='waterAndFertilize')$override=null;
             }
             $projection=$this->projection($owner,$plant);
             $this->db->execute('UPDATE plants SET care_state=?,watering_check_override=?,care_history_version=1,care_history_revision=care_history_revision+1,revision=revision+1 WHERE user_id=? AND id=?',[Validation::json($projection),$override===null?null:Validation::json($override),$owner,$plant]);

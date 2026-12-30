@@ -77,3 +77,16 @@ test('changes desktop and mobile views independently', () => {
     expect(desktop).toHaveAttribute('aria-pressed', 'true');
     expect(mobile).toHaveAttribute('aria-pressed', 'true');
 });
+
+test.each([
+    [{}, ['date', 'name', 'watering', 'check']],
+    [{ isWishlist: true }, ['date', 'name']],
+    [{ showSold: true }, ['recent', 'priceAsc', 'name']],
+    [{ showTrash: true, trashSortOnly: true }, ['date']],
+])('direction toggle covers each criterion for %j', (view, options) => {
+    const setSortMode = jest.fn();
+    renderToolbar({ ...view, sortMode: options[0], sortDirection: 'desc', setSortMode });
+    expect(screen.getAllByRole('option').map(option => option.value)).toEqual(options);
+    fireEvent.click(screen.getByRole('button', { name: 'Сортировать по возрастанию' }));
+    expect(setSortMode).toHaveBeenCalledWith(options[0], 'asc');
+});

@@ -1,3 +1,4 @@
+import useFertilize from './useFertilize';
 import { useState } from 'react';
 import PlantNotes from './PlantNotes';
 import statisticsIcon from '../i/icons/chart-column.svg';
@@ -41,6 +42,8 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
   const [confirmCancelSale, setConfirmCancelSale] = useState(false);
   const [soilDialog, setSoilDialog] = useState(null);
   const runAction = (...args) => { setIsDotsMenuOpen(false); return executeAction(...args); };
+  const fertilize = useFertilize(plant, timezone, isPending, (command, revision) =>
+    runAction(() => handleFertilizePlant(plant.id, command, revision), 'Не удалось сохранить подкормку.'));
   const sold = !isTrash && !plant.deletedAt && !plant.isWishlisted && isSold(plant);
   const difference = decimalDifference(plant.salePrice, plant.price);
   const isEditing = editingId === plant.id;
@@ -186,15 +189,13 @@ function PlantCard({ plant, actions, editor, noteText, onNoteTextChange, isTrash
                     listClassName='fertilizingList'
                     isTrash={isTrash}
                     isPending={isPending}
-                    onAction={() => runAction(
-                      () => handleFertilizePlant(plant.id, fertilizingLog),
-                      'Не удалось сохранить удобрение. Попробуйте ещё раз.'
-                    )}
+                    onAction={fertilize.start}
                     onDelete={(id, log, date) => runAction(
                       () => deleteFertilizingEntry(id, log, date),
                       'Не удалось удалить запись удобрения. Попробуйте ещё раз.'
                     )}
-                  /></>}
+                  />
+                  {fertilize.dialog}</>}
                 </div>
                 <div className='textInfos'>
                   <p className='dateOfAppearance'>
