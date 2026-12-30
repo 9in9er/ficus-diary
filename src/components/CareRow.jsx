@@ -27,6 +27,10 @@ export default function CareRow({ row, selected, onSelect, busy, run, actions, o
       onAction={() => run(plant, () => actions.handleWaterPlant(plant.id, undefined, true), 'Не удалось сохранить полив.')}
       onDelete={actions.deleteWateringEntry ? (id, log, entry) => run(plant, () => actions.deleteWateringEntry(id, log, entry, true), 'Не удалось удалить полив.') : undefined}
       onDeleteSoilCheck={forecast.mode !== 'off' && actions.deleteSoilCheck ? checkedAt => run(plant, () => actions.deleteSoilCheck(plant.id, checkedAt, true), 'Не удалось удалить проверку.') : undefined} />
+    <PlantCareHistory plantId={plant.id} log={plant.fertilizingLog || []} timezone={timezone}
+      title='Подкормка' historyTitle='История подкормок' emptyMessage='Ещё не удобряли'
+      actionClassName='btnFertilizing' listClassName='fertilizingList' isPending={busy}
+      onArchive={onArchive ? () => onArchive(plant) : undefined} />
     {fertilize.dialog}
     {forecast.mode === 'off' && <small className='careOff'>Прогнозирование отключено</small>}
     <button className='btn careStatisticsButton' aria-label='Статистика ухода' title='Статистика ухода' disabled={busy} onClick={() => onStatistics?.(plant)}>

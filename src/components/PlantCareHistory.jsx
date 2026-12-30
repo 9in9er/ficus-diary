@@ -189,7 +189,7 @@ export default function PlantCareHistory({
     <>
       {forecastVariant === 'card' && forecastView}
       <div className={`plantCareRow${forecast ? ' plantCareRow--forecast' : ''}`}>
-        {!isTrash && (
+        {!isTrash && onAction && (
           <div className='plantCareButtons'>
             <button className={`btn plantCareAction ${actionClassName}`} type='button' disabled={isPending} aria-label={iconAlt} title={iconAlt} onClick={onAction}>
               <img src={icon} alt='' />
