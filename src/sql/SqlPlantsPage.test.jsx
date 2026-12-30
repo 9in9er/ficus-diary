@@ -345,19 +345,30 @@ test.each(['off', 'today', 'learning', 'empty'])('uses server soil state and ori
   expect(s.data.bodies).toHaveLength(0);
 });
 
+test('care shows both histories and keeps a single pair of primary actions', async () => {
+  const at = new Date().toISOString();
+  setup([makePlant({ wateringLog: [at], wateringAt: at, fertilizingLog: [at] })], false, true, '/care');
+  const row = within(await screen.findByRole('listitem', { name: 'Фикус' }));
+  expect(row.getByRole('button', { name: 'Полить' })).toBeEnabled();
+  expect(row.getByRole('button', { name: 'Удобрить' })).toBeEnabled();
+  fireEvent.click(row.getByRole('button', { name: /Подкормка.*сегодня/ }));
+  expect(screen.getByRole('dialog', { name: 'История подкормок' })).toBeInTheDocument();
+});
+
 test('returning to care with a retained multi-page dashboard renders before effects subscribe', async () => {
   const items = Array.from({ length: 51 }, (_, i) => makePlant({ id: 'p' + i, name: 'Fixture ' + i, photoKey: null, photoThumbKey: null }));
   setup(items, false, true, '/plants');
   await screen.findByRole('listitem', { name: 'Fixture 0' });
   fireEvent.click(screen.getByRole('link', { name: /Уход/ }));
-  await screen.findByRole('heading', { name: 'Уход' });
+  await screen.findByRole('group', { name: 'Раздел ухода' });
   await screen.findByRole('listitem', { name: 'Fixture 0' });
   await screen.findByRole('button', { name: 'Показать ещё' });
   fireEvent.click(screen.getByRole('link', { name: 'Мои растения' }));
   await screen.findByRole('listitem', { name: 'Fixture 0' });
   fireEvent.click(screen.getByRole('link', { name: /Уход/ }));
   await screen.findByRole('button', { name: 'Показать ещё' });
-  expect(screen.getByRole('heading', { name: 'Уход' })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Уход' })).not.toBeInTheDocument();
+  expect(screen.getByRole('checkbox', { name: 'Выбрать показанные (50)' })).toBeInTheDocument();
 });
 
 test('collection forms omit description and links while edits retain both stored fields', async () => {

@@ -11,6 +11,15 @@ import { ReactComponent as GridOneIcon } from '../i/icons/grid-1-column.svg';
 import { ReactComponent as GridTwoIcon } from '../i/icons/grid-2-columns.svg';
 import '../styles/PlantsToolbar.scss';
 
+export function PlantSearch({ value, onChange, disabled = false }) {
+    return (
+        <div className='searchGroup'>
+            <input className='searchInput' type='search' placeholder='Поиск по названию...' aria-label='Поиск растений по названию' value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
+            {value && <button type='button' disabled={disabled} className='btn clearSearch' onClick={() => onChange('')} aria-label='Очистить поиск'>×</button>}
+        </div>
+    );
+}
+
 function ToolbarIcon({ name }) {
     const paths = {
         plus: <path d='M12 5v14M5 12h14' />,
@@ -85,10 +94,7 @@ export default function PlantsToolbar({
                 <button className='btn btnAddPlant' type='button' onClick={onAdd} aria-label={isWishlist ? 'Добавить в вишлист' : 'Добавить растение'}><ToolbarIcon name='plus' />Добавить</button>
             </PlantsPageHeader>
             <div className={`plantsToolbarControls ${isWishlist ? 'plantsToolbarControls--wishlist' : ''}`}>
-                <div className='searchGroup'>
-                    <input className='searchInput' type='search' placeholder='Поиск по названию...' aria-label='Поиск растений по названию' value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
-                    {searchQuery && <button type='button' className='btn clearSearch' onClick={() => setSearchQuery('')} aria-label='Очистить поиск'>×</button>}
-                </div>
+                <PlantSearch value={searchQuery} onChange={setSearchQuery} />
                 <div className='sortControls'>
                     <div className='sortField'>
                         <select disabled={sortPending} aria-label='Сортировать растения' value={sortMode} onChange={(e) => setSortMode(e.target.value)}>
