@@ -45,3 +45,33 @@ $locale=$collection->list('locale_owner',['sort'=>'name']);
 check(array_column($locale['items'],'name')===['Азалия','Ёлка','Ель','Ясень','Zebra'],'Russian collation preserves Cyrillic-first mixed-name ordering');
 $db->execute("UPDATE plants SET deleted_at='2026-03-01 00:00:00' WHERE id='locale_1'");$db->execute("UPDATE plants SET deleted_at='2026-03-02 00:00:00' WHERE id='locale_2'");
 $trash=$collection->list('locale_owner',['state'=>'trash','sort'=>'check']);check(array_column($trash['items'],'id')===['locale_2','locale_1'],'trash keeps deletion ordering when an active-view check sort remains selected');
+
+$ascending=$collection->list('locale_owner',['state'=>'trash','direction'=>'asc']);
+check(array_column($ascending['items'],'id')===['locale_1','locale_2'],'trash direction');
+rejects(fn()=>$collection->list('locale_owner',['direction'=>'other']),'direction allowlist',422);
+foreach(['asc','desc'] as $direction){
+    $query=['sort'=>'name','direction'=>$direction,'hidden'=>'all','search'=>'Растение'];
+    $all=$collection->list('bench_100',$query+['limit'=>'100']);
+    $ids=array_column($all['items'],'id');
+    $paged=[];
+    for($offset=0;$offset<$all['total'];$offset+=13){
+        $part=$collection->list('bench_100',$query+['limit'=>'13','offset'=>(string)$offset]);
+        array_push($paged,...array_column($part['items'],'id'));
+    }
+    check($ids===$paged&&$ids[0]==='bench_100_0099'&&$ids[1]===($direction==='asc'?'bench_100_0000':'bench_100_0098'),'global search, pin and page order '.$direction);
+    $ranked=$collection->list('bench_100',['sort'=>'check','direction'=>$direction,'hidden'=>'all','limit'=>'100']);
+    $deadlines=array_column(array_column($ranked['items'],'forecast'),'daysUntilCheck');
+    check($deadlines[1]!==null&&end($deadlines)===null,'missing forecasts last '.$direction);
+}
+
+$db->execute("UPDATE plants SET is_wishlisted=1 WHERE id IN ('locale_0','locale_3')");
+$wish=$collection->list('locale_owner',['state'=>'wishlist','sort'=>'name','direction'=>'desc']);
+check(array_column($wish['items'],'id')===['locale_0','locale_3'],'wishlist reverse collation');
+$db->execute("UPDATE plants SET deleted_at=NULL,sold_at='2026-03-01',sale_price=50 WHERE id='locale_1'");
+$db->execute("UPDATE plants SET deleted_at=NULL,sold_at='2026-03-02',sale_price=100 WHERE id='locale_2'");
+foreach(['priceAsc','recent'] as $criterion){
+    foreach(['asc','desc'] as $direction){
+        $sold=$collection->list('locale_owner',['state'=>'sold','sort'=>$criterion,'direction'=>$direction]);
+        check(array_column($sold['items'],'id')===($direction==='asc'?['locale_1','locale_2']:['locale_2','locale_1']),'sale order '.$criterion.' '.$direction);
+    }
+}

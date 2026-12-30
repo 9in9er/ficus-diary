@@ -29,6 +29,7 @@ final class SettingsService
     {
         $allowed=[
             'plantsSortMode'=>['date','name','watering','check'],'wishlistSortMode'=>['date','name','watering'],
+            'plantsSortDirection'=>['asc','desc'],'wishlistSortDirection'=>['asc','desc'],
             'plantsGridColumns'=>[2,3,4,5,8],'wishlistGridColumns'=>[2,3,4,5],'plantsMobileCompact'=>[true,false],
         ];
         PlantFields::keys($preferences,array_keys($allowed));foreach($preferences as $name=>$value)if(!in_array($value,$allowed[$name],true))throw new HttpError(422,'invalid_preference');

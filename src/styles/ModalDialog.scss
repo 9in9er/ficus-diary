@@ -26,3 +26,10 @@
     outline-offset: -1px;
   }
 }
+
+.modalDialog.fertilizeDialog[open] {
+  display: grid;
+  gap: rem.convert(10px);
+  h2, p { margin: 0; overflow-wrap: anywhere; }
+  .btn { min-height: rem.convert(44px); white-space: normal; }
+}

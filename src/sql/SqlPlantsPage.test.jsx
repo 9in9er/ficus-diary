@@ -384,3 +384,35 @@ test('wishlist creation retains its published description and link fields', asyn
   expect(within(form).getByLabelText('Описание')).toBeInTheDocument();
   expect(within(form).getByLabelText('Ссылки')).toBeInTheDocument();
 });
+
+test('collection fertilizer submits one combined care command', async () => {
+  const s = setup();
+  fireEvent.click(await screen.findByRole('button', { name: 'Удобрить' }));
+  await waitFor(() => expect(s.data.bodies).toHaveLength(1));
+  expect(s.data.bodies[0]).toMatchObject({ path: '/api/v1/plants/p1/care', body: { kind: 'waterAndFertilize' }, headers: { 'If-Match': '1' } });
+});
+
+test.each([
+  ['Добавить подкормку к поливу', 'fertilizeWatering'],
+  ['Новый полив с подкормкой', 'waterAndFertilize'],
+])('care row offers today’s watering or a new one: %s', async (label, kind) => {
+  const wateringAt = new Date().toISOString();
+  const s = setup([makePlant({ wateringLog: [wateringAt], wateringAt })], false, true, '/care');
+  fireEvent.click(await screen.findByRole('button', { name: 'Удобрить' }));
+  expect(s.data.bodies).toHaveLength(0);
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: label }));
+  await waitFor(() => expect(s.data.bodies).toHaveLength(1));
+  expect(s.data.bodies[0].body).toEqual(kind === 'fertilizeWatering' ? { kind, wateringAt } : { kind });
+});
+
+test('direction survives search and starts a fresh page with the saved criterion', async () => {
+  const s = setup();
+  await screen.findByRole('listitem', { name: 'Фикус' });
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Фик' } });
+  const latest = () => s.transport.mock.calls.map(([url]) => new URL(url)).filter(url => url.pathname === '/api/v1/plants').at(-1).searchParams;
+  await waitFor(() => expect(latest().get('search')).toBe('Фик'));
+  fireEvent.click(screen.getByRole('button', { name: 'Сортировать по возрастанию' }));
+  await waitFor(() => expect(latest().get('direction')).toBe('asc'));
+  expect(Object.fromEntries(latest())).toMatchObject({ sort: 'date', search: 'Фик', offset: '0' });
+  expect(s.data.settings.preferences.plantsSortDirection).toBe('asc');
+});
