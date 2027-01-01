@@ -48,7 +48,9 @@ check(domainRequest('DELETE',$notePath,[],2)['status']===200,'note delete succee
 check(domainRequest('GET',$path.'/notes',[],null,null,null,['limit'=>'2','offset'=>'1'])['body']['data']['total']===4,'notes pagination reports full total');
 // Settings are deliberate preference opt-in, not an automatic localStorage dump.
 $settings=domainRequest('GET','/api/v1/settings')['body']['data'];check($settings['revision']===0,'missing settings read has revision zero');
-check(domainRequest('PATCH','/api/v1/settings',['timezone'=>'Europe/Moscow','preferences'=>['plantsGridColumns'=>8,'wishlistGridColumns'=>3,'plantsMobileCompact'=>true,'plantsSortMode'=>'check']],0)['status']===200,'validated desktop and mobile preferences saved together');
+check(domainRequest('PATCH','/api/v1/settings',['timezone'=>'Europe/Moscow','preferences'=>['plantsGridColumns'=>8,'wishlistGridColumns'=>3,'plantsMobileCompact'=>true,'plantsSortMode'=>'check','plantsSortDirection'=>'desc','wishlistSortDirection'=>'asc']],0)['status']===200,'validated desktop and mobile preferences saved together');
+$saved=(array)domainRequest('GET','/api/v1/settings')['body']['data']['preferences'];
+check($saved['plantsSortDirection']==='desc'&&$saved['wishlistSortDirection']==='asc','separate collection and wishlist directions persist');
 check(domainRequest('PATCH','/api/v1/settings',['preferences'=>['plantsGridColumns'=>7]],1)['status']===422,'invalid grid value rejected without reinterpretation');
 check(domainRequest('PATCH','/api/v1/settings',['preferences'=>['sessionToken'=>'secret']],1)['status']===422,'local storage auth fields never become preferences');
 check(domainRequest('PATCH','/api/v1/settings',['preferences'=>['plantsGridColumns'=>4]],0)['status']===409,'settings stale revision rejected');

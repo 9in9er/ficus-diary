@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { PlantApi, PlantStore, userFields } from '../api/plants';
+import { defaultDirection, PlantApi, PlantStore, userFields } from '../api/plants';
 import { ApiError, idempotencyKey } from '../api/client';
 import { errorText } from './SqlApp';
 import PlantCard from '../components/PlantCard';
@@ -263,7 +263,7 @@ function Collection({ isWishlist = false }) {
   };
   const actions = { handleDeletePlant: id => lifecycle(id, 'trash'), restorePlant: id => lifecycle(id, 'restore'), permanentlyDeletePlant: unsupported,
     handleWaterPlant: id => record(id, { kind: 'water' }),
-    handleFertilizePlant: id => record(id, { kind: 'fertilize' }),
+    handleFertilizePlant: record,
     saveSoilCheck: (id, command, version) => record(id, command, version),
     deleteWateringEntry: (id, log, at) => removeCare(id, 'watering', at),
     deleteFertilizingEntry: (id, log, at) => removeCare(id, 'fertilizing', at),
@@ -280,7 +280,11 @@ function Collection({ isWishlist = false }) {
   const preference = patch => { void run('preferences', () => store.preferences(patch)); };
   return <><div className='mainBlock plantsPage'><PlantsToolbar count={currentView ? state.total : undefined} careDueCount={state.navigation?.attention} isWishlist={isWishlist} trashCount={state.navigation?.wishlistTrash ?? (showTrash && currentView ? state.total : undefined)} showArchive={showArchive} setShowArchive={!isWishlist ? value => { setShowArchive(value); if (value) setArchiveTab('sold'); } : undefined} showSold={showSold} trashSortOnly={showTrash} onAdd={() => { setError(''); setAddOpen(true); }}
     onShowAll={() => { setShowArchive(false); setWishTrash(false); void store.setQuery({ hidden: 'visible', needsReplant: false, due: false }, isWishlist ? 'wishlist' : 'collection'); }}
-    searchQuery={search} setSearchQuery={setSearch} sortMode={query.sort} setSortMode={value => showSold ? changeQuery({ sort: value }) : preference(isWishlist ? { wishlistSortMode: value } : { plantsSortMode: value })}
+    searchQuery={search} setSearchQuery={setSearch} sortMode={query.sort} sortPending={!showSold && !showTrash && pending.has('preferences')} sortDirection={query.direction || defaultDirection(query.sort)}
+    setSortMode={(sort, direction = defaultDirection(sort)) => {
+      if (showSold || showTrash) changeQuery({ sort, direction });
+      else preference(isWishlist ? { wishlistSortMode: sort, wishlistSortDirection: direction } : { plantsSortMode: sort, plantsSortDirection: direction });
+    }}
     showOnlyHidden={query.hidden === 'only'} setShowOnlyHidden={value => changeQuery({ hidden: value ? 'only' : 'visible' }, 'collection')}
     showOnlyNeedReplant={query.needsReplant} setShowOnlyNeedReplant={value => changeQuery({ needsReplant: value }, 'collection')} showOnlyCheckDue={query.due} setShowOnlyCheckDue={value => changeQuery({ due: value }, 'collection')}
     showTrash={showTrash} setShowTrash={value => { if (isWishlist) setWishTrash(value); }}

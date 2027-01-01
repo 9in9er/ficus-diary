@@ -11,6 +11,15 @@ import { ReactComponent as GridOneIcon } from '../i/icons/grid-1-column.svg';
 import { ReactComponent as GridTwoIcon } from '../i/icons/grid-2-columns.svg';
 import '../styles/PlantsToolbar.scss';
 
+export function PlantSearch({ value, onChange, disabled = false }) {
+    return (
+        <div className='searchGroup'>
+            <input className='searchInput' type='search' placeholder='Поиск по названию...' aria-label='Поиск растений по названию' value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
+            {value && <button type='button' disabled={disabled} className='btn clearSearch' onClick={() => onChange('')} aria-label='Очистить поиск'>×</button>}
+        </div>
+    );
+}
+
 function ToolbarIcon({ name }) {
     const paths = {
         plus: <path d='M12 5v14M5 12h14' />,
@@ -55,6 +64,8 @@ export default function PlantsToolbar({
     searchQuery,
     setSearchQuery,
     sortMode,
+    sortDirection = 'desc',
+    sortPending = false,
     setSortMode,
     showOnlyHidden,
     showOnlyCheckDue = false,
@@ -74,6 +85,8 @@ export default function PlantsToolbar({
     trashSortOnly = false,
     onShowAll,
 }) {
+    const descending = sortDirection === 'desc';
+    const toggleLabel = descending ? 'Сортировать по возрастанию' : 'Сортировать по убыванию';
     const showAll = !showOnlyCheckDue && !showOnlyHidden && !showOnlyNeedReplant && !showTrash && !showArchive;
     return (
         <section className='plantsToolbar' aria-label={isWishlist ? 'Управление вишлистом' : 'Управление растениями'}>
@@ -81,23 +94,24 @@ export default function PlantsToolbar({
                 <button className='btn btnAddPlant' type='button' onClick={onAdd} aria-label={isWishlist ? 'Добавить в вишлист' : 'Добавить растение'}><ToolbarIcon name='plus' />Добавить</button>
             </PlantsPageHeader>
             <div className={`plantsToolbarControls ${isWishlist ? 'plantsToolbarControls--wishlist' : ''}`}>
-                <div className='searchGroup'>
-                    <input className='searchInput' type='search' placeholder='Поиск по названию...' aria-label='Поиск растений по названию' value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
-                    {searchQuery && <button type='button' className='btn clearSearch' onClick={() => setSearchQuery('')} aria-label='Очистить поиск'>×</button>}
-                </div>
+                <PlantSearch value={searchQuery} onChange={setSearchQuery} />
                 <div className='sortControls'>
-                    <select aria-label='Сортировать растения' value={sortMode} onChange={(e) => setSortMode(e.target.value)}>
-                        {trashSortOnly ? <option value='date'>Удалены: новые → старые</option> : showSold ? <>
-                            <option value='recent'>Дата продажи: сначала недавние</option>
-                            <option value='oldest'>Дата продажи: сначала ранние</option>
-                            <option value='priceAsc'>Цена продажи: по возрастанию</option>
-                            <option value='priceDesc'>Цена продажи: по убыванию</option>
-                        </> : <option value='date'>Добавлены: новые → старые</option>}
-                        {!trashSortOnly && <option value='name'>Название: А → Я</option>}
-                        {!trashSortOnly && !isWishlist && !showSold && <option value='watering'>Полив: давно → недавно</option>}
-                        {!trashSortOnly && !isWishlist && !showSold && !showTrash && <option value='check'>По сроку проверки</option>}
-                    </select>
-                    <ToolbarIcon name='chevron' />
+                    <div className='sortField'>
+                        <select disabled={sortPending} aria-label='Сортировать растения' value={sortMode} onChange={(e) => setSortMode(e.target.value)}>
+                            {trashSortOnly ? <option value='date'>Дата удаления</option> : showSold ? <>
+                                <option value='recent'>Дата продажи</option>
+                                <option value='priceAsc'>Цена продажи</option>
+                            </> : <option value='date'>Добавление</option>}
+                            {!trashSortOnly && <option value='name'>Название</option>}
+                            {!trashSortOnly && !isWishlist && !showSold && <option value='watering'>Полив</option>}
+                            {!trashSortOnly && !isWishlist && !showSold && !showTrash && <option value='check'>Срок проверки</option>}
+                        </select>
+                        <ToolbarIcon name='chevron' />
+                    </div>
+                    <button className='btn sortDirection' disabled={sortPending} type='button' aria-label={toggleLabel} title={toggleLabel}
+                        onClick={() => setSortMode(sortMode, descending ? 'asc' : 'desc')}>
+                        <span aria-hidden='true'>{descending ? '↓' : '↑'}</span>
+                    </button>
                 </div>
                 <GridControls value={gridColumns} onChange={setGridColumns} compactColumns={isWishlist ? null : compactColumns} regularColumns={regularColumns} />
                 {!isWishlist && <GridControls mobile value={mobileCompact} onChange={setMobileCompact} />}

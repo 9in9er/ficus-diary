@@ -5,7 +5,8 @@ import type { WateringForecast } from '../utils/smartWatering';
 export type Delay = 1 | 2 | 3 | 5;
 export type Condition = 'ready' | 'slightlyMoist' | 'wet';
 export type CareCommand =
-  | { kind: 'water' | 'fertilize'; at?: string }
+  | { kind: 'fertilizeWatering'; wateringAt: string }
+  | { kind: 'water' | 'waterAndFertilize' | 'fertilize'; at?: string }
   | { kind: 'check'; wateringAt: string | null; condition: Condition; days: Delay; water: boolean }
   | { kind: 'postpone'; wateringAt: string | null; days: Delay }
   | { kind: 'delete'; eventId: string; eventRevision: number };

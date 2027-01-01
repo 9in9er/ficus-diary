@@ -49,6 +49,8 @@
   .wishlistCardInfo { min-width: 0; }
   .wishlistCardHeader {
     grid-column: 1 / -1;
+    position: relative;
+    container-type: inline-size;
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
@@ -65,8 +67,6 @@
     justify-content: flex-end;
     gap: rem.convert(10px);
 
-    .wishlistMoreActions { display: flex; gap: rem.convert(10px); }
-
     .btn {
       width: rem.convert(40px);
       height: rem.convert(40px);
@@ -80,7 +80,28 @@
       span { display: flex; flex-shrink: 0; }
       span img { width: rem.convert(24px); height: rem.convert(24px); }
     }
+  }
+  .wishlistCardControls {
+    display: flex;
+    margin-left: auto;
+    padding-right: rem.convert(50px);
+
+    .btnsWrap.cardBtns {
+      position: absolute;
+      inset: 0 0 auto auto;
+      margin: 0;
+      max-width: 100%;
+      flex-wrap: nowrap;
+    }
+
     .wishlistAcquire {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid #ddd;
+      color: #333;
+      background: white;
+      span { display: flex; }
       flex: 0 0 rem.convert(108px);
       width: rem.convert(108px);
       height: rem.convert(40px);
@@ -91,6 +112,15 @@
 
       span img { width: rem.convert(16px); height: rem.convert(16px); }
     }
+  }
+  // Keep the title and photo in flow while the menu covers the end of the title.
+  @container (width >= 270px) {
+    .wishlistName:has(+ .wishlistCardControls) { flex-basis: 0; }
+    .wishlistCardControls:has([aria-expanded='true']) .wishlistAcquire { transform: translateX(rem.convert(-100px)); }
+  }
+  @container (width < 270px) {
+    .wishlistCardControls { padding: 0; }
+    .wishlistName:has(+ .wishlistCardControls) { flex-basis: 100%; box-sizing: border-box; padding-right: rem.convert(50px); min-height: 44px; }
   }
   .wishlistName { flex: 1 1 rem.convert(150px); min-width: 0; margin: 0; font-size: rem.convert(22px); line-height: 1.2; overflow-wrap: anywhere; }
   .wishlistPhoto { display: block; width: 100%; object-fit: cover; border-radius: rem.convert(5px); }

@@ -6,7 +6,7 @@ final class CollectionService
     public function __construct(private AuthRepository $db,private PlantRepository $plants,private PlantDomainService $domain) {}
     public function list(string $owner,array $query):array
     {
-        PlantFields::keys($query,['limit','offset','search','state','section','sort','hidden','needsReplant','due','timezone','asOf']);
+        PlantFields::keys($query,['limit','offset','search','state','section','sort','direction','hidden','needsReplant','due','timezone','asOf']);
         foreach($query as $value)if(!is_string($value)||strlen($value)>2048)throw new HttpError(422,'invalid_query');
         foreach(['limit','offset']as $key)if(isset($query[$key])&&!ctype_digit($query[$key]))throw new HttpError(422,'invalid_page');
         $limit=(int)($query['limit']??50);$offset=(int)($query['offset']??0);if($limit<1||$limit>100||$offset<0||$offset>100000)throw new HttpError(422,'invalid_page');
@@ -20,11 +20,15 @@ final class CollectionService
         if($section!=='all'){$where.=' AND is_wishlisted=?';$args[]=(int)($section==='wishlist');}
         foreach(['needsReplant','due']as $key)if(isset($query[$key])&&!in_array($query[$key],['true','false'],true))throw new HttpError(422,'invalid_filter');
         if(($query['needsReplant']??'false')==='true')$where.=' AND replanted=1';
-        $orders=['date'=>"COALESCE(created_at,CAST(acquired_at AS DATETIME)) DESC",'newest'=>"COALESCE(created_at,CAST(acquired_at AS DATETIME)) DESC",'name'=>'name COLLATE '.($state==='sold'?'utf8mb4_ru_0900_as_cs':'utf8mb4_ru_0900_ai_ci'),
-            'watering'=>"JSON_UNQUOTE(JSON_EXTRACT(care_state,'$.wateringLog[last]')) ASC",'price'=>'COALESCE(price,0) ASC','priceAsc'=>'COALESCE(sale_price,0) ASC','priceDesc'=>'COALESCE(sale_price,0) DESC','oldest'=>'sold_at ASC','recent'=>'sold_at DESC','check'=>'id'];
+        $orders=['date'=>"COALESCE(created_at,CAST(acquired_at AS DATETIME))",'newest'=>"COALESCE(created_at,CAST(acquired_at AS DATETIME))",'name'=>'name COLLATE '.($state==='sold'?'utf8mb4_ru_0900_as_cs':'utf8mb4_ru_0900_ai_ci'),
+            'watering'=>"JSON_UNQUOTE(JSON_EXTRACT(care_state,'$.wateringLog[last]'))",'price'=>'COALESCE(price,0)','priceAsc'=>'COALESCE(sale_price,0)','priceDesc'=>'COALESCE(sale_price,0)','oldest'=>'sold_at','recent'=>'sold_at','check'=>'id'];
         if(!isset($orders[$sort]))throw new HttpError(422,'invalid_sort');
-        if($state==='sold'&&in_array($sort,['newest','date'],true))$orders[$sort]='sold_at DESC';
-        if($state==='trash')$orders[$sort]='deleted_at DESC';$pin=in_array($state,['active','wishlist'],true)?'pinned DESC,':'';
+        if($state==='sold'&&in_array($sort,['newest','date'],true))$orders[$sort]='sold_at';
+        $descending=$state==='trash'||in_array($sort,['newest','date','priceDesc','recent'],true);
+        $direction=$query['direction']??($descending?'desc':'asc');
+        if(!in_array($direction,['asc','desc'],true))throw new HttpError(422,'invalid_direction');
+        $column=$state==='trash'?'deleted_at':$orders[$sort];
+        $order='pinned DESC,'.$column.' '.strtoupper($direction).',id';
         $deadlineSort=$sort==='check'&&$state!=='trash';$forecast=$deadlineSort||($query['due']??'false')==='true';
         $accountNow = null;
         if ($offset === 0 || ($forecast && !isset($query['timezone']))) {
@@ -36,17 +40,24 @@ final class CollectionService
             if(!in_array($timezone,\DateTimeZone::listIdentifiers(),true))throw new HttpError(422,'invalid_timezone');
             $now=new \DateTimeImmutable('now',new \DateTimeZone($timezone));if(isset($query['asOf'])){$raw=Validation::instant($query['asOf']);$now=(new \DateTimeImmutable($raw,new \DateTimeZone('UTC')))->setTimezone(new \DateTimeZone($timezone));}
             // Only bounded operative projection; no archive or notes for unselected cards.
-            $rows=$this->db->execute('SELECT '.PlantRepository::COLUMNS.' FROM plants WHERE '.$where.' ORDER BY '.$pin.'id',$args)->fetchAll();
+            $sql='SELECT '.PlantRepository::COLUMNS.' FROM plants WHERE '.$where;
+            if(!$deadlineSort)$sql.=' ORDER BY '.$order;
+            $rows=$this->db->execute($sql,$args)->fetchAll();
             $rank=[];foreach($rows as $row){$care=json_decode($row['care_state'],true);if(!is_array($care))$care=[];$rank[$row['id']]=ReadOnlyForecast::calculate(array_replace($care,['wateringSettings'=>json_decode($row['watering_settings']??'null',true),'wateringCheckOverride'=>json_decode($row['watering_check_override']??'null',true)]),$now);}
             if(($query['due']??'false')==='true')$rows=array_values(array_filter($rows,static fn($r)=>in_array($rank[$r['id']]['state'],['today','overdue'],true)));
-            if($deadlineSort)usort($rows,static function($a,$b)use($rank,$pin){$p=$pin!==''?((int)$b['pinned']<=>(int)$a['pinned']):0;return $p?: (($rank[$a['id']]['daysUntilCheck']??PHP_INT_MAX)<=>($rank[$b['id']]['daysUntilCheck']??PHP_INT_MAX))?:strcmp($a['id'],$b['id']);});
-            elseif(($query['due']??'false')==='true'){
-                $ids=array_column($rows,'id');if($ids){$marks=implode(',',array_fill(0,count($ids),'?'));$rows=$this->db->execute('SELECT '.PlantRepository::COLUMNS." FROM plants WHERE publication_state='published' AND user_id=? AND id IN (".$marks.') ORDER BY '.$pin.$orders[$sort].',id',[$owner,...$ids])->fetchAll();}
-            }
+            if($deadlineSort)usort($rows,static function($a,$b)use($rank,$direction){
+                $pin=(int)$b['pinned']<=>(int)$a['pinned'];
+                if($pin)return $pin;
+                $left=$rank[$a['id']]['daysUntilCheck'];
+                $right=$rank[$b['id']]['daysUntilCheck'];
+                if($left===null||$right===null)$result=($left===null)<=>($right===null);
+                else $result=$direction==='asc'?($left<=>$right):($right<=>$left);
+                return $result?:strcmp($a['id'],$b['id']);
+            });
             $total=count($rows);$rows=array_slice($rows,$offset,$limit);
         }else{
             $total=(int)$this->db->execute('SELECT COUNT(*) FROM plants WHERE '.$where,$args)->fetchColumn();
-            $rows=$this->db->execute('SELECT '.PlantRepository::COLUMNS.' FROM plants WHERE '.$where.' ORDER BY '.$pin.$orders[$sort].",id LIMIT $limit OFFSET $offset",$args)->fetchAll();
+            $rows=$this->db->execute('SELECT '.PlantRepository::COLUMNS.' FROM plants WHERE '.$where.' ORDER BY '.$order." LIMIT $limit OFFSET $offset",$args)->fetchAll();
         }
         $counts = $offset === 0 ? ['navigation' => $this->navigation($owner, $accountNow)] : [];
         return $counts + ['items'=>$this->plants->hydrate($owner,$rows,$now??$accountNow),'total'=>$total,'limit'=>$limit,'offset'=>$offset,'quota'=>$this->domain->usage($owner)];

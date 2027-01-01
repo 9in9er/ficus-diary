@@ -95,7 +95,7 @@ async function check(browser, width) {
     if (pathname === '/plants') await page.getByRole('listitem', { name: plant.name }).waitFor();
     else if (pathname === '/wishlist') await page.getByRole('listitem', { name: wish.name }).waitFor();
     else if (pathname === '/care') {
-      await page.getByRole('heading', { name: 'Уход' }).waitFor();
+      await page.getByRole('group', { name: 'Раздел ухода' }).waitFor();
       await page.getByRole('listitem', { name: plant.name }).waitFor();
     }
     else if (pathname === '/account') await page.getByRole('heading', { name: 'Личный кабинет' }).waitFor();

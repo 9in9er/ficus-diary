@@ -43,3 +43,30 @@ do{
 check(count($seen)===(int)$db->execute('SELECT COUNT(*) FROM care_events WHERE plant_id=? AND deleted=0',['care_probe'])->fetchColumn(),'history keyset covers entire nondeleted archive');
 rejects(fn()=>$history->page('domain_other',['plantId'=>'care_probe']),'history scoped to session owner',404);
 rejects(fn()=>$history->page('domain_owner',['cursor'=>'invalid']),'malformed history cursor rejected',422);
+
+$clocked=new \Ficus\Next\CareService($db,$repo,$mutations,static fn()=>new DateTimeImmutable('2026-03-08T12:00:00Z'));
+$repo->create('domain_owner','feed_probe','Synthetic feeding');
+$feed=static function(array $command,int $version,?string $key=null)use($clocked,$domainSession){
+    return $clocked->mutate($domainSession['token'],'POST /api/v1/plants/feed_probe/care',$key??bin2hex(random_bytes(16)),'feed_probe',$command,$version);
+};
+$paired=['kind'=>'waterAndFertilize'];
+$pairKey=bin2hex(random_bytes(16));
+$receipt=$feed($paired,1,$pairKey);
+check(count($receipt['data']['eventIds'])===2&&$receipt['data']['revision']===2&&$receipt==$feed($paired,1,$pairKey),'paired care is one replayable change');
+$logs=$clocked->projection('domain_owner','feed_probe');
+check($logs['wateringLog']===['2026-03-08T12:00:00.000Z']&&$logs['wateringLog']===$logs['fertilizingLog'],'paired events share one timestamp');
+rejects(fn()=>$feed($paired,1),'paired care checks revision',409);
+$feed(['kind'=>'water','at'=>'2026-03-08T11:00:00.000Z'],2);
+$attach=['kind'=>'fertilizeWatering','wateringAt'=>'2026-03-08T11:00:00.000Z'];
+rejects(fn()=>$feed(['kind'=>'fertilizeWatering','wateringAt'=>'2026-03-08T10:00:00.000Z'],3),'cannot attach to absent watering',409);
+$attachKey=bin2hex(random_bytes(16));
+$attached=$feed($attach,3,$attachKey);
+check($attached==$feed($attach,3,$attachKey)&&count($attached['data']['eventIds'])===1,'attachment replay adds one event');
+rejects(fn()=>$feed(['kind'=>'fertilizeWatering','wateringAt'=>'2026-03-05'],4),'cannot attach to another day',409);
+rejects(fn()=>$feed($attach,4),'cannot attach twice',409);
+$logs=$clocked->projection('domain_owner','feed_probe');
+check(count($logs['wateringLog'])===2&&$logs['wateringLog']===$logs['fertilizingLog'],'attachment keeps existing watering');
+$collision='2026-03-08T09:00:00.000Z';
+$feed(['kind'=>'fertilize','at'=>$collision],4);
+rejects(fn()=>$feed(['kind'=>'waterAndFertilize','at'=>$collision],5),'second event conflict',409);
+check($clocked->projection('domain_owner','feed_probe')['wateringLog']===$logs['wateringLog'],'failed fertilizer rolls watering back');

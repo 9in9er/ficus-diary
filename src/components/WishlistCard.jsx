@@ -46,7 +46,7 @@ export default function WishlistCard({ plant, actions, editor, isTrash, isPendin
         ) : <div className='wishlistCardLayout'>
           <div className='wishlistCardHeader'>
             <h3 className='wishlistName'>{plant.name}</h3>
-            <div className='wishlistCardActions'>
+            <div className={isTrash ? 'wishlistCardActions' : 'wishlistCardControls'}>
               {isTrash ? <>
                 <button className='btn btnRestore' type='button' aria-label='Восстановить' title='Восстановить' disabled={isPending} onClick={() => runAction(() => actions.restorePlant(plant.id), 'Не удалось восстановить растение.')}><span><img src={recycleIcon} alt='' /></span></button>
                 <button className='btn btnDelete' type='button' aria-label='Удалить навсегда' title={'Окончательное удаление недоступно'} disabled><span><img src={trashIcon} alt='' /></span></button>
@@ -56,22 +56,24 @@ export default function WishlistCard({ plant, actions, editor, isTrash, isPendin
                   const acquired = await runAction(() => actions.acquireWish(plant.id), 'Не удалось перенести растение в коллекцию. Попробуйте ещё раз.');
                   if (acquired) onAcquired();
                 }}><span><img src={checkIcon} alt='' /></span>Уже у меня</button>
-                {isDotsMenuOpen && <div className='wishlistMoreActions' id={menuId} role='group' aria-label='Дополнительные действия'>
-                  <button className='btn btnEdit' type='button' aria-label='Редактировать' title='Редактировать' disabled={isPending} onClick={() => {
-                    setIsDotsMenuOpen(false);
-                    setEditError('');
-                    editor.startEdit(plant);
-                  }}><span><img src={pencilIcon} alt='' /></span></button>
-                  <button className='btn btnDelete' type='button' aria-label='Удалить' title='Удалить' disabled={isPending} onClick={() => {
-                    setIsDotsMenuOpen(false);
-                    runAction(() => actions.handleDeletePlant(plant.id), 'Не удалось переместить растение в корзину.');
-                  }}><span><img src={trashIcon} alt='' /></span></button>
-                </div>}
-                <button className='btn btnDotsMenu' type='button' aria-label='Действия с растением' title='Действия с растением'
-                  aria-expanded={isDotsMenuOpen} aria-controls={isDotsMenuOpen ? menuId : undefined} disabled={isPending}
-                  onClick={() => setIsDotsMenuOpen((value) => !value)}>
-                  <span><img src={isDotsMenuOpen ? closeIcon : dotsMenuIcon} alt='' /></span>
-                </button>
+                <div className='btnsWrap cardBtns' id={menuId} role='group' aria-label='Дополнительные действия'>
+                  {isDotsMenuOpen && <>
+                    <button className='btn btnEdit' type='button' aria-label='Редактировать' title='Редактировать' disabled={isPending} onClick={() => {
+                      setIsDotsMenuOpen(false);
+                      setEditError('');
+                      editor.startEdit(plant);
+                    }}><span><img src={pencilIcon} alt='' /></span></button>
+                    <button className='btn btnDelete' type='button' aria-label='Удалить' title='Удалить' disabled={isPending} onClick={() => {
+                      setIsDotsMenuOpen(false);
+                      runAction(() => actions.handleDeletePlant(plant.id), 'Не удалось переместить растение в корзину.');
+                    }}><span><img src={trashIcon} alt='' /></span></button>
+                  </>}
+                  <button className='btn btnDotsMenu' type='button' aria-label='Действия с растением' title='Действия с растением'
+                    aria-expanded={isDotsMenuOpen} aria-controls={menuId} disabled={isPending}
+                    onClick={() => setIsDotsMenuOpen((value) => !value)}>
+                    <span><img src={isDotsMenuOpen ? closeIcon : dotsMenuIcon} alt='' /></span>
+                  </button>
+                </div>
               </>}
             </div>
           </div>

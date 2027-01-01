@@ -375,6 +375,7 @@
                             margin-top: rem.convert(15px);
                         }
 
+                        .plantCareButtons { display: contents; }
                         .plantCareAction {
                             flex: 0 0 rem.convert(40px);
                             width: rem.convert(40px);
@@ -851,7 +852,7 @@
             }
         }
 
-        .plantListWrap:not(.plantListWrap--columns-4, .plantListWrap--columns-5:not(.plantListWrap--compact)) .plantWrap .btnsWrap.cardBtns {
+        .plantListWrap:not(.plantListWrap--columns-4, .plantListWrap--columns-5:not(.plantListWrap--compact)) .plantWrap:not(.wishlistCard) .btnsWrap.cardBtns {
             position: static;
             margin-top: rem.convert(15px);
             flex-wrap: wrap;

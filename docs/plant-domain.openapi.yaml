@@ -14,6 +14,7 @@ paths:
         - {name: section, in: query, schema: {enum: [all, collection, wishlist]}}
         - {name: hidden, in: query, schema: {enum: [visible, only, all]}}
         - {name: sort, in: query, schema: {enum: [date, name, watering, check, recent, oldest, priceAsc, priceDesc, newest, price]}}
+        - {name: direction, in: query, schema: {enum: [asc, desc]}, description: Defaults to the legacy order for the selected criterion.}
         - {name: needsReplant, in: query, schema: {type: boolean}}
         - {name: due, in: query, schema: {type: boolean}}
         - {name: timezone, in: query, schema: {type: string}}
@@ -98,7 +99,7 @@ paths:
     get: {responses: {'200': {description: 'Envelope data: timezone, preferences object, revision'}}}
     patch:
       parameters: [{$ref: '#/components/parameters/Csrf'}, {$ref: '#/components/parameters/Origin'}, {$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/Revision'}]
-      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false, properties: {timezone: {type: string}, preferences: {type: object, description: 'Only plantsSortMode, wishlistSortMode, plantsGridColumns, wishlistGridColumns, plantsMobileCompact'}}}}}}
+      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false, properties: {timezone: {type: string}, preferences: {type: object, description: 'Only plantsSortMode, wishlistSortMode, plantsSortDirection (asc or desc), wishlistSortDirection (asc or desc), plantsGridColumns, wishlistGridColumns, plantsMobileCompact'}}}}}}
       responses: {'200': {description: 'Envelope data: revision'}}
 components:
   securitySchemes: {session: {type: apiKey, in: cookie, name: __Host-ficus_session}}

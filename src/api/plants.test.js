@@ -11,7 +11,7 @@ function pagedSetup(sort = 'date') {
   }));
   const matching = query => rows.filter(row => belongs(row, 'collection') && !row.hidden && (!query.due || row.forecast.state === 'today') && row.name.includes(query.search))
     .sort((a, b) => {
-      if (query.sort === 'watering') return a.wateringLog[0].localeCompare(b.wateringLog[0]);
+      if (query.sort === 'watering') return a.wateringLog[0].localeCompare(b.wateringLog[0]) * (query.direction === 'desc' ? -1 : 1);
       if (query.sort === 'check') return a.forecast.daysUntilCheck - b.forecast.daysUntilCheck;
       return a.id.localeCompare(b.id);
     });
@@ -260,4 +260,19 @@ test('a revision conflict cancels recent focus reuse', async () => {
   s.store.onFocus();
   expect(s.api.settings).toHaveBeenCalledTimes(3);
   await s.store.refresh(); s.store.dispose();
+});
+
+test('reverse watering keeps search and filter across a care change and subsequent pages', async () => {
+  const s = pagedSetup('watering');
+  await s.store.start();
+  await s.store.setQuery({ search: 'p', due: true, direction: 'desc' });
+  await s.store.load(true);
+  expect(s.state().items[0].id).toBe('p150');
+  s.change('p150', { wateringLog: ['2025-01-01T00:00:00.000Z'] });
+  await s.store.care('p150', { kind: 'waterAndFertilize' }, 1);
+  expect(s.state().nextOffset).toBe(99);
+  await s.store.load(true);
+  await s.store.load(true);
+  expect(s.api.list).toHaveBeenLastCalledWith(expect.objectContaining({ direction: 'desc', search: 'p', due: true }), 149, expect.anything());
+  expect(s.state().items.map(row => row.id)).toEqual(s.matching(s.store.query).map(row => row.id));
 });

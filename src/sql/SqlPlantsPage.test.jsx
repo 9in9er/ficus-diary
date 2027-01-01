@@ -345,19 +345,30 @@ test.each(['off', 'today', 'learning', 'empty'])('uses server soil state and ori
   expect(s.data.bodies).toHaveLength(0);
 });
 
+test('care shows both histories and keeps a single pair of primary actions', async () => {
+  const at = new Date().toISOString();
+  setup([makePlant({ wateringLog: [at], wateringAt: at, fertilizingLog: [at] })], false, true, '/care');
+  const row = within(await screen.findByRole('listitem', { name: 'Фикус' }));
+  expect(row.getByRole('button', { name: 'Полить' })).toBeEnabled();
+  expect(row.getByRole('button', { name: 'Удобрить' })).toBeEnabled();
+  fireEvent.click(row.getByRole('button', { name: /Подкормка.*сегодня/ }));
+  expect(screen.getByRole('dialog', { name: 'История подкормок' })).toBeInTheDocument();
+});
+
 test('returning to care with a retained multi-page dashboard renders before effects subscribe', async () => {
   const items = Array.from({ length: 51 }, (_, i) => makePlant({ id: 'p' + i, name: 'Fixture ' + i, photoKey: null, photoThumbKey: null }));
   setup(items, false, true, '/plants');
   await screen.findByRole('listitem', { name: 'Fixture 0' });
   fireEvent.click(screen.getByRole('link', { name: /Уход/ }));
-  await screen.findByRole('heading', { name: 'Уход' });
+  await screen.findByRole('group', { name: 'Раздел ухода' });
   await screen.findByRole('listitem', { name: 'Fixture 0' });
   await screen.findByRole('button', { name: 'Показать ещё' });
   fireEvent.click(screen.getByRole('link', { name: 'Мои растения' }));
   await screen.findByRole('listitem', { name: 'Fixture 0' });
   fireEvent.click(screen.getByRole('link', { name: /Уход/ }));
   await screen.findByRole('button', { name: 'Показать ещё' });
-  expect(screen.getByRole('heading', { name: 'Уход' })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Уход' })).not.toBeInTheDocument();
+  expect(screen.getByRole('checkbox', { name: 'Выбрать показанные (50)' })).toBeInTheDocument();
 });
 
 test('collection forms omit description and links while edits retain both stored fields', async () => {
@@ -383,4 +394,36 @@ test('wishlist creation retains its published description and link fields', asyn
   const form = screen.getByRole('form', { name: 'Данные растения в вишлисте' });
   expect(within(form).getByLabelText('Описание')).toBeInTheDocument();
   expect(within(form).getByLabelText('Ссылки')).toBeInTheDocument();
+});
+
+test('collection fertilizer submits one combined care command', async () => {
+  const s = setup();
+  fireEvent.click(await screen.findByRole('button', { name: 'Удобрить' }));
+  await waitFor(() => expect(s.data.bodies).toHaveLength(1));
+  expect(s.data.bodies[0]).toMatchObject({ path: '/api/v1/plants/p1/care', body: { kind: 'waterAndFertilize' }, headers: { 'If-Match': '1' } });
+});
+
+test.each([
+  ['Добавить подкормку к поливу', 'fertilizeWatering'],
+  ['Новый полив с подкормкой', 'waterAndFertilize'],
+])('care row offers today’s watering or a new one: %s', async (label, kind) => {
+  const wateringAt = new Date().toISOString();
+  const s = setup([makePlant({ wateringLog: [wateringAt], wateringAt })], false, true, '/care');
+  fireEvent.click(await screen.findByRole('button', { name: 'Удобрить' }));
+  expect(s.data.bodies).toHaveLength(0);
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: label }));
+  await waitFor(() => expect(s.data.bodies).toHaveLength(1));
+  expect(s.data.bodies[0].body).toEqual(kind === 'fertilizeWatering' ? { kind, wateringAt } : { kind });
+});
+
+test('direction survives search and starts a fresh page with the saved criterion', async () => {
+  const s = setup();
+  await screen.findByRole('listitem', { name: 'Фикус' });
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Фик' } });
+  const latest = () => s.transport.mock.calls.map(([url]) => new URL(url)).filter(url => url.pathname === '/api/v1/plants').at(-1).searchParams;
+  await waitFor(() => expect(latest().get('search')).toBe('Фик'));
+  fireEvent.click(screen.getByRole('button', { name: 'Сортировать по возрастанию' }));
+  await waitFor(() => expect(latest().get('direction')).toBe('asc'));
+  expect(Object.fromEntries(latest())).toMatchObject({ sort: 'date', search: 'Фик', offset: '0' });
+  expect(s.data.settings.preferences.plantsSortDirection).toBe('asc');
 });

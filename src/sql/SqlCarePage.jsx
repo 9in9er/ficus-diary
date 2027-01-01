@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { PlantSearch } from '../components/PlantsToolbar';
 import CareRow from '../components/CareRow';
 import Footer from '../components/Footer';
 import ModalDialog from '../components/ModalDialog';
@@ -17,10 +18,15 @@ const groups = {
   overdue: 'Просроченные проверки', today: 'Проверить сегодня',
   upcoming: 'Предстоящие проверки', unplanned: 'Без рассчитанного прогноза',
 };
-const modes = [['attention', 'Требуют внимания'], ['upcoming', 'Предстоящие'], ['all', 'Все растения']];
+const tabs = [['tasks', 'Задачи'], ['statistics', 'Статистика'], ['history', 'История']];
 const filters = [
-  ['overdue', 'Просрочено', 'attention'], ['today', 'Сегодня', 'attention'],
-  ['upcoming', 'В ближайшие 7 дней', 'upcoming'], ['wateredToday', 'Полито сегодня', 'all'],
+  { label: 'Требуют внимания', mode: 'attention', count: 'attention' },
+  { label: 'Просрочено', mode: 'attention', filter: 'overdue', count: 'overdue' },
+  { label: 'Сегодня', mode: 'attention', filter: 'today', count: 'today' },
+  { label: 'Предстоящие', mode: 'upcoming' },
+  { label: 'Ближайшие 7 дней', mode: 'upcoming', filter: 'upcoming', count: 'upcoming' },
+  { label: 'Полито сегодня', mode: 'all', filter: 'wateredToday', count: 'wateredToday' },
+  { label: 'Все растения', mode: 'all', count: 'total' },
 ];
 const skipLabels = { unavailable: 'Недоступны', changed: 'Конфликты', unsupported: 'Без прогноза', later: 'Более поздний срок сохранён' };
 
@@ -118,6 +124,7 @@ export default function SqlCarePage() {
   }
   const record = (plant, command, revision = plant.revision) => store.care(plant.id, command, revision);
   const actionsFor = plant => ({
+    handleFertilizePlant: (id, command, revision) => record(plant, command, revision),
     handleWaterPlant: () => record(plant, { kind: 'water' }),
     deleteWateringEntry: (id, log, at) => record(plant, operativeDelete(plant, 'watering', at)),
     deleteSoilCheck: (id, at) => record(plant, operativeDelete(plant, 'soilCheck', at)),
@@ -138,30 +145,33 @@ export default function SqlCarePage() {
   const date = page && new Date(page.asOf);
 
   return <><main className='mainBlock plantsPage carePage'>
-    <section className='plantsToolbar'><PlantsPageHeader careDueCount={page?.counts.attention} /></section>
-    <div className='careHeading'><h2>Уход</h2>{date && <time dateTime={page.asOf}>{date.toLocaleDateString('ru-RU', {
-      timeZone: page.timezone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
-    })}</time>}</div>
-    <div className='careTabs' role='group' aria-label='Раздел ухода'>
-      <button className='btn' aria-pressed={tab === 'tasks'} onClick={() => setTab('tasks')}>Задачи</button>
-      <button className='btn' aria-pressed={tab === 'statistics'} disabled={busy} onClick={() => setTab('statistics')}>Статистика</button>
-      <button className='btn' aria-pressed={tab === 'history'} disabled={busy} onClick={() => setTab('history')}>История</button>
-    </div>
+    <section className='plantsToolbar'>
+      <PlantsPageHeader careDueCount={page?.counts.attention} />
+      <div className='careHeading'>
+        <div className='careTabs' role='group' aria-label='Раздел ухода'>
+          {tabs.map(([key, label]) => <button key={key} className='btn' aria-pressed={tab === key}
+            disabled={busy && key !== 'tasks'} onClick={() => setTab(key)}>{label}</button>)}
+        </div>
+        {date && <time dateTime={page.asOf}>{date.toLocaleDateString('ru-RU', {
+          timeZone: page.timezone, weekday: 'short', day: 'numeric', month: 'long',
+        })}</time>}
+      </div>
+      {tab === 'tasks' && <>
+        <PlantSearch value={search} disabled={busy} onChange={value => { setSelected(new Set()); setSearch(value); }} />
+        <div className='plantsToolbarFilters' role='group' aria-label='Фильтры ухода'>
+          {filters.map(({ label, mode, filter = '', count }) => {
+            const active = care.query.mode === mode && care.query.filter === filter;
+            return <button key={label} className={`btn filterChip${active ? ' filterChip--active' : ''}`}
+              aria-pressed={active} disabled={busy} onClick={() => changeQuery({ mode, filter: active ? '' : filter })}>
+              {label}{count && page && <span>{page.counts[count]}</span>}
+            </button>;
+          })}
+        </div>
+      </>}
+    </section>
     {tab === 'statistics' && <SqlStatistics analytics={analytics} />}
     {tab === 'history' && <SqlHistory analytics={analytics} store={store} care={care} timezone={page?.timezone || plantState.settings?.timezone} />}
     {tab === 'tasks' && <>
-    {page && <div className='careStats' role='group' aria-label='Быстрые фильтры'>{filters.map(([key, label, mode]) =>
-      <button key={key} className='btn careStat' aria-pressed={care.query.filter === key} disabled={busy}
-        onClick={() => changeQuery({ mode, filter: care.query.filter === key ? '' : key })}>
-        <span>{label}</span><strong>{page.counts[key]}</strong>
-      </button>)}</div>}
-    <div className='careControls'>
-      <div role='group' aria-label='Показать растения'>{modes.map(([mode, label]) =>
-        <button key={mode} className='btn' aria-pressed={care.query.mode === mode} disabled={busy}
-          onClick={() => changeQuery({ mode, filter: '' })}>{label}</button>)}</div>
-      <input type='search' className='input' aria-label='Поиск растений по названию' placeholder='Поиск по названию…'
-        value={search} disabled={busy} onChange={event => { setSelected(new Set()); setSearch(event.target.value); }} />
-    </div>
     {(!state || state.loading) && <p role='status'>Загрузка растений…</p>}
     {state?.error && <p role='alert'>{plantError(state.error)} <button onClick={reload}>Повторить загрузку</button></p>}
     {error && <p className='careResult' role='alert'>{plantError(error)}{' '}
@@ -172,7 +182,7 @@ export default function SqlCarePage() {
     <BulkProgress care={care} bulk={bulk} actionBusy={pending !== null} />
     {page && !state.loading && !state.error && !tasks.length && <p className='careEmpty'>Нет растений по выбранному фильтру.</p>}
     {tasks.length > 0 && <label className='careSelectAll'><input ref={selectAll} type='checkbox' checked={allSelected} disabled={busy || state.loading}
-      onChange={() => setSelected(new Set(allSelected ? [] : tasks.map(task => task.id)))} />Выбрать все ({tasks.length})</label>}
+      onChange={() => setSelected(new Set(allSelected ? [] : tasks.map(task => task.id)))} />Выбрать показанные ({tasks.length})</label>}
     {Object.entries(groups).map(([key, title]) => {
       const rows = tasks.filter(task => task.group === key);
       return rows.length > 0 && <section key={key} className='careGroup' aria-label={title}>
