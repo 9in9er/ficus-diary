@@ -23,6 +23,70 @@ foreach($settings as $name=>$value){
 }
 try {
     check(!AccountDeletion::enabled($config),'production switch cannot grant production permissions to loopback tests');
+    $betaDir=$journalDir.DIRECTORY_SEPARATOR.'beta';
+    mkdir($betaDir,0700);
+    putenv('FICUS_DELETION_JOURNAL_DIR='.realpath($betaDir));
+    putenv('FICUS_DELETION_WITNESS_DIR');
+    putenv('FICUS_ACCOUNT_DELETION=beta-init');
+    $beta=new DeletionJournal();
+    $beta->initialize();
+    $requests=$betaDir.DIRECTORY_SEPARATOR.'requests.ledger';
+    $localHeads=$betaDir.DIRECTORY_SEPARATOR.'heads.ledger';
+    $genesis=file_get_contents($requests);
+    putenv('FICUS_ACCOUNT_DELETION=beta');
+    $member='fixture_beta_restore';
+    $oldSession=$makeDeletionOwner($member);
+    $db->execute('CREATE TEMPORARY TABLE beta_user AS SELECT * FROM users WHERE id=?',[$member]);
+    $db->execute('CREATE TEMPORARY TABLE beta_session AS SELECT * FROM sessions WHERE user_id=?',[$member]);
+    $pdo->beginTransaction();
+    $db->execute('SELECT id FROM auth_policy WHERE id=1 FOR UPDATE');
+    $db->user($member,true);
+    AccountDeletion::request($db,$member);
+    $pdo->commit();
+    check(count($beta->entries())===1,'beta accepts without operator or independent volume');
+    rejects(fn()=>AccountDeletion::requireApproval($foreign),'beta worker requires a matching request');
+    $finish=static function(string $id)use($deletionWorker,$ageDeletionJobs){
+        for($i=0;$i<50;$i++){
+            $step=$deletionWorker()->run($id,5);
+            if($step['phase']==='cleanup')$ageDeletionJobs($id);
+            if($step['phase']==='done')return;
+        }
+        throw new RuntimeException('Restored worker failed to drain');
+    };
+    $finish($member);
+    check(!$db->user($member)&&$deletionWorker()->run($member,5)['phase']==='done','beta worker completes and retries safely');
+    $factory=require dirname(__DIR__).'/next-bootstrap.php';
+    check($factory($config) instanceof \Ficus\Next\Api,'beta HTTP permits a reconciled database');
+    $db->execute('DELETE FROM account_deletions WHERE owner_digest=?',[AccountDeletion::digest($member)]);
+    $db->execute('INSERT INTO users SELECT * FROM beta_user');
+    $db->execute('INSERT INTO sessions SELECT * FROM beta_session');
+    rejects(fn()=>$factory($config),'beta HTTP blocks a stale SQL snapshot');
+    $latest=file_get_contents($requests);
+    $latestHeads=file_get_contents($localHeads);
+    file_put_contents($requests,$genesis);
+    rejects(fn()=>AccountDeletion::replay($db,new DeletionJournal(),10),'beta detects a truncated local ledger');
+    file_put_contents($localHeads,$genesis);
+    // Both files match the old database. Only an external maintenance decision distinguishes this case.
+    AccountDeletion::assertReady($db,new DeletionJournal());
+    putenv('FICUS_ACCOUNT_DELETION=beta-locked');
+    rejects(fn()=>$factory($config),'beta full rollback stays offline even with matching old SQL and ledgers');
+    rejects(fn()=>AccountDeletion::replay($db,new DeletionJournal(),10),'beta full rollback cannot authorize replay');
+    putenv('FICUS_ACCOUNT_DELETION=beta-recovery');
+    file_put_contents($requests,$latest);
+    file_put_contents($localHeads,$latestHeads);
+    $beta=new DeletionJournal();
+    rejects(fn()=>$beta->initialize(),'beta recovery cannot initialize');
+    check(AccountDeletion::replay($db,$beta,1)===1&&AccountDeletion::replay($db,$beta,1)===0,'beta selective replay is idempotent');
+    AccountDeletion::assertReady($db,$beta);
+    rejects(fn()=>$factory($config),'beta recovery keeps HTTP offline after reconciliation');
+    rejects(fn()=>$authSessions->resolve($oldSession['token']),'beta restored session revoked',401);
+    putenv('FICUS_ACCOUNT_DELETION=beta');
+    check($factory($config) instanceof \Ficus\Next\Api,'beta HTTP reopens after replay');
+    $finish($member);
+    AccountDeletion::assertReady($db,$beta);
+    check(!$db->user($member)&&$db->user($foreign)['status']==='active','beta restored account purged without affecting other owners');
+    $db->execute('DELETE FROM account_deletions WHERE owner_digest=?',[AccountDeletion::digest($member)]);
+    foreach(['FICUS_DELETION_JOURNAL_DIR','FICUS_DELETION_WITNESS_DIR','FICUS_ACCOUNT_DELETION'] as $name)putenv("$name=".$settings[$name]);
     $journal=new DeletionJournal();
     rejects(fn()=>AccountDeletion::assertReady($db,$journal),'missing journal blocks restore');
     $journal->initialize();
@@ -87,15 +151,7 @@ try {
     check(AccountDeletion::replay($db,$journal,10)===1&&AccountDeletion::replay($db,$journal,10)===0,'replay closes the commit gap exactly once');
     $journal->exchange('confirm',$sign('save'));
     $journal->entries(null,true);
-    $finish=static function()use($deletionWorker,$done,$ageDeletionJobs){
-        for($i=0;$i<50;$i++){
-            $page=$deletionWorker()->run($done,5);
-            if($page['phase']==='cleanup')$ageDeletionJobs($done);
-            if($page['phase']==='done')return;
-        }
-        throw new RuntimeException('Restored worker failed to drain');
-    };
-    $finish();
+    $finish($done);
     check(!$db->user($done)&&!is_file($deletionFiles->path($key)),'synthetic SQL and file deletion completes');
 
     // Restore pre-request identities, credentials, sessions and matching photo.
@@ -148,7 +204,7 @@ try {
         rejects(fn()=>AccountDeletion::assertReady($db,$journal),'restored live identity conflicts with completed mark');
     } finally { $pdo->rollBack(); }
     putenv('FICUS_ACCOUNT_DELETION=operator');
-    $finish();
+    $finish($done);
     check(!is_file($deletionFiles->path($key))&&$db->user($foreign)['status']==='active'
         &&$admin&&$db->user($admin)['status']==='active','restored photo removed with second account and admin intact');
     AccountDeletion::assertReady($db,$journal);
@@ -158,7 +214,7 @@ try {
         foreach(glob($vault.DIRECTORY_SEPARATOR.'*') as $path)unlink($path);
         rmdir($vault);
     }
-    foreach([$journalDir,$witnessDir] as $dir){
+    foreach([$betaDir,$journalDir,$witnessDir] as $dir){
         foreach(glob($dir.DIRECTORY_SEPARATOR.'*.ledger') as $path)unlink($path);
         rmdir($dir);
     }
