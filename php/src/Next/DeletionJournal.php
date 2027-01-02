@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace Ficus\Next;
 
-/** Outside the SQL/photo restore set. The witness lives on independent storage. */
+/** Outside the SQL/photo restore set. Only production requires a separate device. */
 final readonly class DeletionJournal
 {
     private string $log;
@@ -11,14 +11,23 @@ final readonly class DeletionJournal
 
     public function __construct()
     {
-        $this->log=self::directory('FICUS_DELETION_JOURNAL_DIR').DIRECTORY_SEPARATOR.'requests.ledger';
-        $this->witness=self::operatorMode()?null:self::directory('FICUS_DELETION_WITNESS_DIR').DIRECTORY_SEPARATOR.'heads.ledger';
+        $mode=getenv('FICUS_ACCOUNT_DELETION');
+        if($mode==='beta-locked')throw new \RuntimeException('Unverified host restore');
+        $directory=self::directory('FICUS_DELETION_JOURNAL_DIR');
+        $this->log=$directory.DIRECTORY_SEPARATOR.'requests.ledger';
+        // Local heads detect a torn write, never a coordinated host rollback.
+        $local=in_array($mode,['beta','beta-recovery','beta-init'],true);
+        $this->witness=match(true){
+            self::operatorMode()=>null,
+            $local=>$directory.DIRECTORY_SEPARATOR.'heads.ledger',
+            default=>self::directory('FICUS_DELETION_WITNESS_DIR').DIRECTORY_SEPARATOR.'heads.ledger',
+        };
         $key=base64_decode(getenv('FICUS_DELETION_KEY_BASE64')?:'',true);
-        if(($this->witness!==null&&dirname($this->log)===dirname($this->witness))
+        if((!$local&&$this->witness!==null&&dirname($this->log)===dirname($this->witness))
             ||$key===false||strlen($key)!==32||$key===AuthConfig::environment()->key){
             throw new \RuntimeException('Invalid journal configuration');
         }
-        if($this->witness!==null&&getenv('FICUS_SQL_TESTS')!=='isolated'){
+        if(!$local&&$this->witness!==null&&getenv('FICUS_SQL_TESTS')!=='isolated'){
             $primary=stat(dirname($this->log));
             $remote=stat(dirname($this->witness));
             if(!$primary||!$remote||$primary['dev']===$remote['dev'])throw new \RuntimeException('Independent witness required');
@@ -31,10 +40,11 @@ final readonly class DeletionJournal
         $path=getenv($name);
         if(!$path||realpath($path)!==$path||!is_dir($path)||is_link($path)
             ||(PHP_OS_FAMILY!=='Windows'&&(fileperms($path)&0077)!==0))throw new \RuntimeException();
-        foreach([dirname(__DIR__,3),getenv('FICUS_PUBLIC_ROOT'),getenv('FICUS_PHOTO_STORAGE_ROOT')] as $root){
+        foreach([dirname(__DIR__,3),getenv('FICUS_PUBLIC_ROOT'),$_SERVER['DOCUMENT_ROOT']??null,getenv('FICUS_PHOTO_STORAGE_ROOT')] as $root){
             if(!$root)continue;
             $root=realpath($root);
-            if(!$root||str_starts_with($path.DIRECTORY_SEPARATOR,$root.DIRECTORY_SEPARATOR))throw new \RuntimeException();
+            if(!$root||str_starts_with($path.DIRECTORY_SEPARATOR,$root.DIRECTORY_SEPARATOR)
+                ||str_starts_with($root.DIRECTORY_SEPARATOR,$path.DIRECTORY_SEPARATOR))throw new \RuntimeException();
         }
         return $path;
     }
@@ -42,6 +52,7 @@ final readonly class DeletionJournal
     /** Explicit, one-time provisioning. Never create missing files on read/replay. */
     public function initialize(): void
     {
+        if(in_array(getenv('FICUS_ACCOUNT_DELETION'),['beta','beta-recovery'],true))throw new \RuntimeException();
         $mask=umask(0077);
         try {
             $genesis=hash_hmac('sha256','ficus-deletions-v1',$this->key)."\n";
@@ -74,7 +85,7 @@ final readonly class DeletionJournal
         return in_array(getenv('FICUS_ACCOUNT_DELETION'),['operator','operator-recovery'],true);
     }
 
-    /** Verify the entire chain, including genesis. A host witness is only used in strict mode. */
+    /** Verify the entire chain, including genesis. */
     private function verify(string $bytes,?string $heads): array
     {
         $head=hash_hmac('sha256','ficus-deletions-v1',$this->key);

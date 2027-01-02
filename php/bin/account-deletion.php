@@ -37,14 +37,18 @@ try{
         putenv('FICUS_PUBLIC_ROOT='.dirname($private).'/public');
     }
     if(!$isolated&&(!isset($env['FICUS_ACCOUNT_DELETION'],$env['FICUS_SQL_READ_ONLY'],$env['FICUS_DB_SOCKET'])
-        ||!in_array($env['FICUS_ACCOUNT_DELETION'],['production','recovery','operator','operator-recovery'],true))){
+        ||!in_array($env['FICUS_ACCOUNT_DELETION'],['production','recovery','operator','operator-recovery','beta-init','beta','beta-recovery'],true))){
         echo "{\"error\":\"account_deletion_disabled\"}\n";
         exit(2);
     }
     $mode=getenv('FICUS_ACCOUNT_DELETION');
     $config=Config::environment();
-    $recovery=in_array($mode,['recovery','operator-recovery'],true)&&getenv('FICUS_SQL_READ_ONLY')==='1'
-        &&in_array($command,['initialize','check','replay','status','restore'],true);
+    $recovery=getenv('FICUS_SQL_READ_ONLY')==='1' && match($mode){
+        'beta-init'=>$command==='initialize',
+        'beta-recovery'=>in_array($command,['check','replay','status'],true),
+        'recovery','operator-recovery'=>in_array($command,['initialize','check','replay','status','restore'],true),
+        default=>false,
+    };
     if($isolated?(!AccountDeletion::enabled($config)||!str_starts_with($config->database,'ficus_test_')
         ||!in_array($command,['status','run','retry-files'],true))
         :(!isset($env)||$config->unixSocket===null||getenv('FICUS_SQL_TESTS')!==false
